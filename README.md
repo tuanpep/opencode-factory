@@ -1,6 +1,6 @@
-# OpenCode agent plugins
+# opencode-factory
 
-An OpenCode plugin collection for CI workflows, code review, rigorous engineering skills, and branch audits.
+OpenCode plugin for daily development: a known-home edit, a blind review, and one Plane issue at a time.
 
 ## Plugins
 
@@ -13,13 +13,14 @@ An OpenCode plugin collection for CI workflows, code review, rigorous engineerin
 ## Prerequisites
 
 - [OpenCode V2](https://opencode.ai/v2/docs/)
+- Agents follow [SETUP.md](SETUP.md). That page is the command sequence. This README is the map.
 
 ## Install OpenCode plugins
 
 On an OpenCode V2 host, install the package globally:
 
 ```bash
-opencode plugin add github:tuanpep/opencode-pstack
+opencode plugin add github:tuanpep/opencode-factory
 ```
 
 That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes `WORKFLOW.md` when the bundle changes. The plugin adds the bundled workflow to `code`, `deep`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
@@ -33,7 +34,7 @@ To use an unpublished local clone, add its absolute directory to the `plugins` a
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
-  "plugins": ["/absolute/path/to/opencode-pstack"],
+  "plugins": ["/absolute/path/to/opencode-factory"],
   "default_agent": "code"
 }
 ```
@@ -56,7 +57,7 @@ To limit which bundles are copied, set plugin options in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:tuanpep/opencode-pstack", "options": { "plugins": ["pstack"] } }
+    { "package": "github:tuanpep/opencode-factory", "options": { "plugins": ["pstack"] } }
   ]
 }
 ```
@@ -71,7 +72,7 @@ Use Tab to select `code`, `deep`, `review`, `factory`, or `pure`. Set `default_a
 
 `research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. `review` may call the thermos leaves on a high-risk diff. Leaves cannot spawn. `deep` is the only primary that delegates, and it verifies the result itself. Run `/setup-pstack` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Coding agents allow shell commands without prompting; see [workflow configuration](opencode-workflow/README.md).
 
-Available workflow commands include `/setup-pstack`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. See [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
+Available workflow commands include `/setup-pstack`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
 
 Select `factory`, then run one station. [`/factory-intake PROJ-123`](opencode-workflow/README.md#factory-intake) writes a packet from one Ready Plane issue and starts triage. It comments on the issue only with `--comment`. [`/factory-triage`](opencode-workflow/README.md#factory-pilot) classifies that packet and does not rerun the command. [`/factory-repro`](opencode-workflow/README.md#factory-repro) runs only when the packet revision matches HEAD, then one command and one failing test. [`/factory-fix`](opencode-workflow/README.md#factory-fix) makes that named test pass and does not commit. `review` judges that diff afterward.
 
@@ -88,12 +89,14 @@ Run `node scripts/check-host.mjs` to inspect your local OpenCode version, legacy
 
 ## Update
 
-After a GitHub release, update the installed package and restart OpenCode:
+When `github:tuanpep/opencode-factory` is already in `plugins`:
 
 ```bash
-opencode plugin update github:tuanpep/opencode-pstack
+opencode plugin update github:tuanpep/opencode-factory
 opencode service restart
 ```
+
+Update prints `Updated Server plugin "opencode-factory"`. If it prints `Plugin is not configured`, run `opencode plugin add github:tuanpep/opencode-factory` first. Do not pass `--standalone` to either plugin command. Quit an already-open OpenCode window and start it again. The full sequence is [SETUP.md](SETUP.md).
 
 For a local clone, pull the changes and restart the service.
 

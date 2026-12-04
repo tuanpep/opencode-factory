@@ -1,11 +1,11 @@
 # Set up pstack
 
-In this page you install the plugin, pick which models pstack uses, and run your first task. Setup is one command plus a short conversation.
+Agents use [SETUP.md](../../../SETUP.md). Follow that command sequence. This page is the short human version.
 
 ## Install the plugin
 
 ```bash
-opencode plugin add github:tuanpep/opencode-pstack
+opencode plugin add github:tuanpep/opencode-factory
 ```
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../../../README.md#install-opencode-plugins) to install only pstack or to install into a project `.opencode/` directory.
@@ -26,4 +26,4 @@ See also the [pstack README](../../README.md) and the full [pstack guide](./READ
 
 ## First task
 
-Once models are mapped, start on `code` for a known change. For a Ready Plane issue, select `factory` and type the one command it names: `/factory-intake`, `/factory-triage`, `/factory-repro`, or `/factory-fix`. Use `/poteto-mode` only for an explicit playbook.
+Once models are mapped, run `/init` in a repository that has no `AGENTS.md`. Then start on `code` for a known change. For a Ready Plane issue, select `factory` and type the one command it names: `/factory-intake`, `/factory-triage`, `/factory-repro`, or `/factory-fix`. Use `/poteto-mode` only for an explicit playbook.

@@ -7,7 +7,7 @@ import { registerFactoryRepro } from './opencode-workflow/factory-repro.js'
 import { registerFactoryTriage } from './opencode-workflow/factory-triage.js'
 
 export default {
-  id: 'opencode-pstack',
+  id: 'opencode-factory',
   async setup(ctx) {
     const plugins = ctx.options?.plugins?.length ? ctx.options.plugins : undefined
     installPlugins({

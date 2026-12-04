@@ -23,5 +23,5 @@ test('ignores platform line endings but reports missing installed agents', () =>
 
 test('flags duplicate v2 plugin registrations', () => {
   const findings = inspectHost({ version: '2.0.0', config: { plugins: ['github:tuanpep/opencode-pstack', { package: 'github:tuanpep/opencode-pstack' }] }, ...assets })
-  assert.match(findings.join('\n'), /Multiple opencode-pstack/)
+  assert.match(findings.join('\n'), /Multiple opencode-factory/)
 })

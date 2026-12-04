@@ -1,7 +1,7 @@
 {
-  "name": "opencode-pstack",
-  "version": "0.2.0",
-  "description": "OpenCode plugin pack for pstack, thermos, and the bundled workflow",
+  "name": "opencode-factory",
+  "version": "0.3.0",
+  "description": "OpenCode factory plugin for daily development, review, and Plane issue stations",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -34,10 +34,10 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tuanpep/opencode-pstack.git"
+    "url": "git+https://github.com/tuanpep/opencode-factory.git"
   },
   "scripts": {
-    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs",
+    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs scripts/init-repo.test.mjs",
     "verify": "node scripts/verify-opencode.mjs"
   }
 }

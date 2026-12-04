@@ -14,8 +14,12 @@ export function inspectHost({ version, config = {}, installedWorkflow, installed
   const legacy = ['plugin', 'agent', 'permission', 'instructions', 'subagent_depth'].filter((key) => Object.hasOwn(config, key))
   if (legacy.length) findings.push(`Legacy config keys detected: ${legacy.join(', ')}. Review before migrating; no configuration was changed.`)
   const plugins = Array.isArray(config.plugins) ? config.plugins : []
-  if (plugins.filter((entry) => JSON.stringify(entry).includes('opencode-pstack')).length > 1) {
-    findings.push('Multiple opencode-pstack plugin entries detected. Keep one after confirming which package is active.')
+  const pluginEntry = (entry) => {
+    const text = JSON.stringify(entry)
+    return text.includes('opencode-factory') || text.includes('opencode-pstack')
+  }
+  if (plugins.filter(pluginEntry).length > 1) {
+    findings.push('Multiple opencode-factory plugin entries detected. Keep one after confirming which package is active.')
   }
   if (installedWorkflow !== undefined && differs(installedWorkflow, expectedWorkflow)) {
     findings.push('Installed WORKFLOW.md differs from the bundled copy. V2 injects the bundled text; avoid treating the installed copy as authoritative.')

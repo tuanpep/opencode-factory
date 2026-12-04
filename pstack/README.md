@@ -15,7 +15,7 @@ fork it. improve it. make it yours. PRs are welcome!
 ## install for OpenCode
 
 ```bash
-opencode plugin add github:tuanpep/opencode-pstack
+opencode plugin add github:tuanpep/opencode-factory
 ```
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../README.md#install-opencode-plugins) to install only pstack or to install into a project `.opencode/` directory.

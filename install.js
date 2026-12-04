@@ -3,9 +3,11 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-export const PLUGIN_PACKAGE_NAME = 'opencode-pstack'
+export const PLUGIN_PACKAGE_NAME = 'opencode-factory'
 export const PLUGIN_SPECIFIERS = [
   PLUGIN_PACKAGE_NAME,
+  'github:tuanpep/opencode-factory',
+  'opencode-pstack',
   'github:tuanpep/opencode-pstack',
   'tuanpep-opencode-plugins',
   'github:tuanpep/plugins',

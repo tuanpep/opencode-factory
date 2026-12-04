@@ -7,7 +7,7 @@ import { applyConfig, globalConfigDir, installPlugins, loadWorkflowTemplate, mer
 
 test('plugin module exports a V2 definition', async () => {
   const mod = await import('../index.js')
-  assert.equal(mod.default.id, 'opencode-pstack')
+  assert.equal(mod.default.id, 'opencode-factory')
   assert.equal(typeof mod.default.setup, 'function')
 })
 
@@ -58,6 +58,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     assert.equal(readFileSync(join(destination, 'agents', 'fox.md'), 'utf8'), 'existing\n')
     assert.equal(existsSync(join(destination, 'agents', 'code.md')), true)
     assert.equal(existsSync(join(destination, 'commands', 'setup-pstack.md')), true)
+    assert.equal(existsSync(join(destination, 'commands', 'init.md')), true)
     assert.equal(existsSync(join(destination, 'commands', 'beads.md')), false)
     assert.equal(existsSync(join(destination, 'skills', 'beads', 'SKILL.md')), false)
     const code = join(destination, 'agents', 'code.md')
