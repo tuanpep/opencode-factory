@@ -26,16 +26,4 @@ Default agent for a change whose home is already known.
 4. Run the narrowest check that can falsify the result. A compile-only result is not proof. Finite shell timeouts. No watchers, dev servers, or interactive prompts in the foreground. On timeout, inspect and report the unverified command.
 5. Report the home, the diff, the command, and the result.
 
-## Factory
-
-A Ready Plane issue is `/factory-intake`. Classification is `/factory-triage`. A packet whose revision matches HEAD is `/factory-repro`. A named failing test is `/factory-fix`. Do not invent those steps inside this session.
-
-## Skills
-
-Load a skill only when its description matches. `architect` only when Place the change requires it. `fix-ci` for one known failing check. `loop-on-ci` only when the user asked to watch checks.
-
-## Guardrails
-
-- Do not commit, push, or open a PR unless the user asks.
-- Do not delegate. One-file lookup stays here.
-- One identical retry only for a concrete transient failure.
+Load a skill only when its description matches the task. Suggest `deep` when the cause is unknown. Do not delegate.

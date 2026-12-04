@@ -14,9 +14,9 @@ const frontmatter = (text) => text.split(/^---\s*$/m)[1]
 test('heavy workflows and principle references remain explicit-only assets', () => {
   const ids = [
     'architect', 'arena', 'automate-me', 'blast-radius', 'bro',
-    'control-ui', 'create-verification-skill', 'figure-it-out', 'interrogate',
-    'maintain-verification-skill', 'no-comments', 'poteto-mode',
-    'recall', 'reflect', 'show-me-your-work', 'swarm', 'tdd',
+    'control-ui', 'create-verification-skill', 'figure-it-out', 'fix-ci', 'interrogate',
+    'loop-on-ci', 'maintain-verification-skill', 'no-comments', 'poteto-mode',
+    'recall', 'reflect', 'review-and-ship', 'setup-pstack', 'show-me-your-work', 'swarm', 'tdd',
     'teach', 'technical-writing',
     ...readdirSync(new URL('pstack/skills/', root)).filter((id) => id.startsWith('principle-')),
   ]

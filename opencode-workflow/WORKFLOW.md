@@ -14,7 +14,7 @@ Leaves do not spawn. `@research` returns read-only evidence. `@worker` owns one 
 
 ## Factory
 
-The user types the station command. `factory` names that command and does not start it. `/factory-intake` writes one packet from a Ready Plane issue and starts triage. `/factory-triage` classifies that packet and does not rerun the command. `/factory-repro` runs only when the packet revision matches HEAD, then one command and one failing test. `/factory-fix intake/PROJ-123.md --test <one command>` makes that test pass and does not commit. `review` is a later session.
+Station commands are `/factory-intake`, `/factory-triage`, `/factory-repro`, and `/factory-fix`. The user types the command. Do not invent a station inside `code` or `deep`.
 
 ## Daily loop
 

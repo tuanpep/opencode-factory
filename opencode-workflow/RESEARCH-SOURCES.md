@@ -26,7 +26,7 @@ Reviewed 2026-10-02. Updated 2026-10-12 with the harness, context, and skills so
 
 | Source | What it establishes | Local implementation / follow-up |
 |---|---|---|
-| [OpenCode V2 plugins](https://opencode.ai/v2/docs/plugins/) and [plugin-building API](https://opencode.ai/v2/docs/build/plugins/) | Package registration and `setup` lifecycle; the `context` hook changes model-request context. | `../index.js` injects only for `code`, `deep`, and `review`. `../scripts/install.test.mjs` mocks that hook; a live V2 integration test is still needed. |
+| [OpenCode V2 plugins](https://opencode.ai/v2/docs/plugins/) and [plugin-building API](https://opencode.ai/v2/docs/build/plugins/) | Package registration and `setup` lifecycle; the `context` hook changes model-request context. | `../index.js` injects only for `code`, `deep`, `review`, and `factory`. `../scripts/install.test.mjs` mocks that hook; a live V2 integration test is still needed. |
 | [OpenCode V2 agents](https://opencode.ai/v2/docs/agents/) and [permissions](https://opencode.ai/v2/docs/permissions/) | V2 `agents` and ordered `permissions` rules (`shell`, `subagent`, `skill`); V1 names differ. Shell access is not a sandbox. | `opencode/agent/*.md`, `opencode.json.template`, and `../scripts/check-host.mjs`. Check effective permission behavior on V2, not just YAML text. |
 | [OpenCode V2 plugin management](https://opencode.ai/v2/docs/plugins/#manage) | V2 `plugin add`, `plugin update`, and package registration. | `../README.md` assumes V2. A local `opencode --version` of 1.x must not be treated as verification of V2 hooks. |
 

@@ -1,6 +1,7 @@
 ---
 name: setup-pstack
 description: Configure pstack's role map and installed OpenCode V2 subagent models. Use for /setup-pstack, "configure pstack models", or changing pstack's model choices.
+disable-model-invocation: true
 ---
 
 # Setup pstack

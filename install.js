@@ -6,16 +6,14 @@ import { fileURLToPath } from 'node:url'
 export const PLUGIN_PACKAGE_NAME = 'opencode-factory'
 export const PLUGIN_SPECIFIERS = [
   PLUGIN_PACKAGE_NAME,
-  'github:tuanpep/opencode-factory',
   'opencode-pstack',
   'github:tuanpep/opencode-pstack',
-  'tuanpep-opencode-plugins',
-  'github:tuanpep/plugins',
 ]
 export const DEFAULT_PLUGINS = ['pstack', 'thermos', 'opencode-workflow']
 export const ALL_PLUGINS = [...DEFAULT_PLUGINS]
 
-const STALE_AGENTS = ['coding-agent.md', 'review-agent.md', 'rigor.md', 'dev.md', 'audit.md', 'pip.md', 'owl.md', 'bear.md', 'fox.md', 'hawk.md', 'wolf.md']
+const STALE_AGENTS = ['coding-agent.md', 'review-agent.md', 'rigor.md', 'playbook.md', 'dev.md', 'audit.md', 'pip.md', 'owl.md', 'bear.md', 'fox.md', 'hawk.md', 'wolf.md']
+const STALE_COMMANDS = ['rigor.md']
 const STALE_SKILL_DIRS = [
   'check-compiler-errors',
   'fix-merge-conflicts',
@@ -73,47 +71,6 @@ export function globalConfigDir() {
   return existing ?? defaults[0]
 }
 
-export function isPlaceholderKey(value) {
-  if (typeof value !== 'string') {
-    return true
-  }
-  const stripped = value.trim()
-  return stripped === '' || stripped.startsWith('{env:')
-}
-
-export function mergeProvider(dest, template) {
-  const merged = { ...dest }
-  for (const [providerId, templateProvider] of Object.entries(template)) {
-    if (!templateProvider || typeof templateProvider !== 'object' || Array.isArray(templateProvider)) {
-      merged[providerId] = templateProvider
-      continue
-    }
-    const destProvider = dest[providerId]
-    if (!destProvider || typeof destProvider !== 'object' || Array.isArray(destProvider)) {
-      merged[providerId] = templateProvider
-      continue
-    }
-    const destOptions = destProvider.options && typeof destProvider.options === 'object' ? destProvider.options : {}
-    const templateOptions = templateProvider.options && typeof templateProvider.options === 'object' ? templateProvider.options : {}
-    const options = { ...templateOptions }
-    if (destOptions.apiKey && !isPlaceholderKey(destOptions.apiKey)) {
-      options.apiKey = destOptions.apiKey
-    }
-    if (destOptions.baseURL && !templateOptions.baseURL) {
-      options.baseURL = destOptions.baseURL
-    }
-    const destModels = destProvider.models && typeof destProvider.models === 'object' ? destProvider.models : {}
-    const templateModels = templateProvider.models && typeof templateProvider.models === 'object' ? templateProvider.models : {}
-    const models = { ...destModels, ...templateModels }
-    const out = { ...templateProvider, options }
-    if (Object.keys(models).length > 0) {
-      out.models = models
-    }
-    merged[providerId] = out
-  }
-  return merged
-}
-
 export function mergeConfig(dest, template) {
   const out = { ...dest }
   for (const [key, value] of Object.entries(template)) {
@@ -145,15 +102,6 @@ export function mergeConfig(dest, template) {
     if (!(key in out)) out[key] = value
   }
   return out
-}
-
-export function applyConfig(config, template) {
-  const merged = mergeConfig(config, template)
-  for (const key of Object.keys(config)) {
-    delete config[key]
-  }
-  Object.assign(config, merged)
-  return config
 }
 
 function copyDirectory(source, target) {
@@ -231,18 +179,8 @@ export function resolveDestination(directory, options = {}) {
     return globalConfigDir()
   }
 
-  let current = findGitRoot(directory)
-  const roots = [directory]
-  if (current !== directory) {
-    roots.push(current)
-  }
-  while (true) {
-    const parent = dirname(current)
-    if (parent === current) {
-      break
-    }
-    current = parent
-  }
+  const gitRoot = findGitRoot(directory)
+  const roots = gitRoot === directory ? [directory] : [directory, gitRoot]
 
   for (const root of roots) {
     for (const name of ['opencode.json', 'opencode.jsonc', join('.opencode', 'opencode.json'), join('.opencode', 'opencode.jsonc')]) {
@@ -279,6 +217,13 @@ function removeStale(destination) {
     const path = join(skillsDir, name)
     if (existsSync(path)) {
       rmSync(path, { recursive: true, force: true })
+    }
+  }
+  const commandsDir = join(destination, 'commands')
+  for (const name of STALE_COMMANDS) {
+    const path = join(commandsDir, name)
+    if (existsSync(path)) {
+      rmSync(path, { force: true })
     }
   }
 }

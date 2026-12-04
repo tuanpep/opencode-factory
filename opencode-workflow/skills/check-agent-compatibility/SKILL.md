@@ -5,6 +5,7 @@ description: >-
   validation loop, and docs reliability. Use when the user runs /compat,
   asks how agent-friendly a repo is, or wants the highest-leverage AGENTS.md
   and bootstrap fixes.
+disable-model-invocation: true
 ---
 
 # Check agent compatibility

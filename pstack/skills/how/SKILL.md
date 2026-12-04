@@ -1,6 +1,6 @@
 ---
 name: how
-description: "Use for /how, \"how does X work\", and placement / ownership / layering questions (\"where should this live\", \"which package owns this\", \"is this the right layer\"). Explains subsystem architecture, runtime flow, onboarding mental models. Can critique architecture. Do not use as a default pre-edit walkthrough for a local or already-traced change. Use why for motivation."
+description: "Use for /how or a question about how a subsystem runs. Not a pre-edit walkthrough. Use why for motivation."
 ---
 
 # How

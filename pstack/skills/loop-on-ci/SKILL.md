@@ -1,6 +1,7 @@
 ---
 name: loop-on-ci
 description: Monitor PR checks and iterate on failures until green when the user explicitly requests ongoing monitoring. For a focused fix of an existing failure, use fix-ci instead.
+disable-model-invocation: true
 ---
 
 # Loop on CI

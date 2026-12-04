@@ -1,6 +1,7 @@
 ---
 name: review-and-ship
 description: "Use for /ship or an explicit request to review and ship changes. Review, fix, and verify the branch; commit, push, or open or update a PR only when the user authorizes that action. Use the review agent for read-only review."
+disable-model-invocation: true
 ---
 
 # Review and ship

@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, 
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { applyConfig, globalConfigDir, installPlugins, loadWorkflowTemplate, mergeConfig, packageRoot, samePath } from '../install.js'
+import { globalConfigDir, installPlugins, loadWorkflowTemplate, mergeConfig, packageRoot, samePath } from '../install.js'
 
 test('plugin module exports a V2 definition', async () => {
   const mod = await import('../index.js')
@@ -91,14 +91,6 @@ test('mergeConfig preserves existing configuration and V2 leaf restrictions', ()
   assert.equal('tail_turns' in (template.compaction ?? {}), false)
 })
 
-test('applyConfig mutates the runtime config object', () => {
-  const config = { plugins: ['other'], default_agent: 'build' }
-  applyConfig(config, loadWorkflowTemplate())
-  assert.equal(config.default_agent, 'build')
-  assert.deepEqual(config.plugins, ['other'])
-  assert.equal(config.agents.research.mode, 'subagent')
-})
-
 test('workflow can be excluded from plugin context injection', async () => {
   const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
   const original = process.env.OPENCODE_CONFIG_DIR
@@ -169,6 +161,9 @@ test('installPlugins removes stale owned files', () => {
     writeFileSync(join(destination, 'agents', 'pip.md'), 'stale\n')
     writeFileSync(join(destination, 'agents', 'owl.md'), 'stale\n')
     writeFileSync(join(destination, 'agents', 'bear.md'), 'stale\n')
+    writeFileSync(join(destination, 'agents', 'playbook.md'), 'stale\n')
+    mkdirSync(join(destination, 'commands'), { recursive: true })
+    writeFileSync(join(destination, 'commands', 'rigor.md'), 'stale\n')
     writeFileSync(join(destination, 'skills', 'weekly-review', 'SKILL.md'), 'stale\n')
     installPlugins({ destination, plugins: ['pstack'], cleanup: true })
     assert.equal(existsSync(join(destination, 'agents', 'coding-agent.md')), false)
@@ -181,6 +176,8 @@ test('installPlugins removes stale owned files', () => {
     assert.equal(existsSync(join(destination, 'agents', 'pip.md')), false)
     assert.equal(existsSync(join(destination, 'agents', 'owl.md')), false)
     assert.equal(existsSync(join(destination, 'agents', 'bear.md')), false)
+    assert.equal(existsSync(join(destination, 'agents', 'playbook.md')), false)
+    assert.equal(existsSync(join(destination, 'commands', 'rigor.md')), false)
     assert.equal(existsSync(join(destination, 'skills', 'weekly-review')), false)
   } finally {
     rmSync(destination, { recursive: true, force: true })

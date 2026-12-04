@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 const repositoryRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
 const expectedAgents = {
-  pstack: ['playbook', 'research', 'worker', 'expert', 'comments', 'ci-watcher'],
+  pstack: ['research', 'worker', 'expert', 'comments', 'ci-watcher'],
   thermos: ['thermos-quality', 'thermos-review'],
   'opencode-workflow': [
     'code',
@@ -49,6 +49,8 @@ const deletedAssets = [
   'opencode-workflow/opencode/agent/fox.md',
   'opencode-workflow/opencode/agent/hawk.md',
   'opencode-workflow/opencode/agent/wolf.md',
+  'opencode-workflow/opencode/command/rigor.md',
+  'pstack/opencode/agent/playbook.md',
 ]
 
 const legacyHostPatterns = [

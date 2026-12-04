@@ -1,6 +1,7 @@
 ---
 name: fix-ci
 description: Diagnose currently failing PR checks and apply focused fixes. Use loop-on-ci instead when the user explicitly asks to monitor and iterate until checks are green.
+disable-model-invocation: true
 ---
 
 # Fix CI

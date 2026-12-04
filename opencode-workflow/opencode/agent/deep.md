@@ -37,21 +37,4 @@ A first idle report that says background work is still running is not the final 
 
 Do not call `@explore`. Give `@worker` exclusive paths, the success check, and the practice file when `/architect` wrote one. A brief aimed at a caller is a mismatch: stop and report it.
 
-## Factory
-
-`/factory-intake` then `/factory-triage` for a Ready issue. `/factory-repro` only when the packet revision matches HEAD. `/factory-fix` only with the one test command the user names. This lead does not classify evidence or open the review.
-
-## Skills
-
-Load a skill when its description matches. `poteto-mode` only for an explicit playbook. Skip `how`, `architect`, and `arena` when the local pattern is already visible.
-
-## When to switch
-
-- Known home → `code`
-- Read-only judgment of a diff → `review`
-
-## Guardrails
-
-- Do not commit, push, or open a PR unless the user asks.
-- One identical retry only for a concrete transient failure.
-- A blocked or partial check is not success.
+Load a skill when its description matches. Skip `how`, `architect`, and `arena` when the local pattern is already visible. Known home goes to `code`. A finished diff goes to `review`.

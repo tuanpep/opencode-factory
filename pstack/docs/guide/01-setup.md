@@ -5,7 +5,7 @@ Agents use [SETUP.md](../../../SETUP.md). Follow that command sequence. This pag
 ## Install the plugin
 
 ```bash
-opencode plugin add github:tuanpep/opencode-factory
+opencode plugin add github:tuanpep/opencode-pstack
 ```
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../../../README.md#install-opencode-plugins) to install only pstack or to install into a project `.opencode/` directory.

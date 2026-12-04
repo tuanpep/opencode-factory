@@ -15,7 +15,7 @@ fork it. improve it. make it yours. PRs are welcome!
 ## install for OpenCode
 
 ```bash
-opencode plugin add github:tuanpep/opencode-factory
+opencode plugin add github:tuanpep/opencode-pstack
 ```
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../README.md#install-opencode-plugins) to install only pstack or to install into a project `.opencode/` directory.
@@ -92,7 +92,7 @@ when invoked it:
 
 the full rules and playbooks live in [`skills/poteto-mode/SKILL.md`](./skills/poteto-mode/SKILL.md).
 
-[`/poteto-mode`](./skills/poteto-mode/SKILL.md) is also a sticky mode: once entered it stays on across turns, applying itself when a playbook matches or the task needs rigor and staying out of the way otherwise. opt out any time by saying so.
+[`/poteto-mode`](./skills/poteto-mode/SKILL.md) applies on the turn you invoke it. Run it again when a later turn should follow a playbook.
 
 Use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for long-running work when your OpenCode configuration provides a loop or wake mechanism. The skill keeps the task rigorous by repeatedly checking its finish condition.
 
@@ -207,8 +207,6 @@ Tab primaries `code` / `deep` / `review` / `factory` ship in [`opencode-workflow
 | `research` | Read-only evidence. Does not spawn. |
 | `worker` | One implementation or test slice. Does not review or spawn. |
 | `expert` | One high-risk judgment. Does not spawn. |
-| `poteto-mode` | Hidden compatibility target. |
-| `playbook` | Hidden compatibility target. |
 | `comments` | Report redundant comments. Does not edit. |
 | `ci-watcher` | One PR check snapshot. Does not watch or spawn. |
 
