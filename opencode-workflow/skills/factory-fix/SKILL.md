@@ -1,6 +1,6 @@
 ---
 name: factory-fix
-description: Make one named failing test pass for a factory packet. Use only via /factory-fix.
+description: Make one named failing test pass for a factory packet. Use only in a factory-fix station session.
 disable-model-invocation: true
 ---
 

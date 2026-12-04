@@ -23,6 +23,9 @@ const expectedAgents = {
 }
 
 const deletedAssets = [
+  'pstack/opencode/command/setup-pstack.md',
+  'pstack/skills/setup-pstack',
+  'opencode-workflow/plane-client.js',
   '.claude-plugin/marketplace.json',
   'cursor-team-kit/.claude-plugin/plugin.json',
   'cursor-team-kit/README.md',
@@ -187,8 +190,9 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
       if (!frontmatter.description) {
         errors.push(`${path} has no OpenCode agent description`)
       }
-      if (!['subagent', 'primary', 'all'].includes(frontmatter.mode)) {
-        errors.push(`${path} has no OpenCode agent mode`)
+      const expectedMode = plugin === 'opencode-workflow' && agentFile === 'factory.md' ? 'primary' : 'subagent'
+      if (frontmatter.mode !== expectedMode) {
+        errors.push(`${path} must use mode: ${expectedMode}; Factory is the only primary agent in the bundled Markdown definitions.`)
       }
       if ((plugin === 'opencode-workflow' && agentFile === 'review.md') ||
           (plugin === 'pstack' && agentFile === 'research.md')) {
@@ -238,7 +242,8 @@ if (!existsSync(templatePath)) {
   errors.push('opencode-workflow is missing opencode.json.template')
 } else {
   try {
-    JSON.parse(readFileSync(templatePath, 'utf8'))
+    const template = JSON.parse(readFileSync(templatePath, 'utf8'))
+    if (template.default_agent !== 'factory') errors.push('The workflow template must default to factory.')
   } catch (error) {
     errors.push(`opencode-workflow opencode.json.template is not valid JSON: ${error}`)
   }
@@ -259,9 +264,24 @@ if (!existsSync(architectCommand)) {
   errors.push('architect command does not load the architect skill')
 }
 
+for (const [command, agent] of [['deep', 'factory'], ['review', 'review']]) {
+  const path = join(workflowRoot, 'opencode', 'command', `${command}.md`)
+  if (!existsSync(path) || getFrontmatter(path).agent !== agent) {
+    errors.push(`/${command} must target ${agent}.`)
+  }
+}
+
+const setupCommand = join(repositoryRoot, 'pstack', 'opencode', 'command', 'setup-factory.md')
+if (!existsSync(setupCommand) || !readFileSync(setupCommand, 'utf8').includes('Load the `setup-factory` skill')) {
+  errors.push('Missing /setup-factory command or its skill reference.')
+}
+if (!existsSync(join(repositoryRoot, 'pstack', 'skills', 'setup-factory', 'SKILL.md'))) {
+  errors.push('Missing setup-factory skill.')
+}
+
 for (const relativePath of deletedAssets) {
   if (existsSync(join(repositoryRoot, relativePath))) {
-    errors.push(`Deleted Claude support asset is present: ${relativePath}`)
+    errors.push(`Retired asset is present: ${relativePath}`)
   }
 }
 

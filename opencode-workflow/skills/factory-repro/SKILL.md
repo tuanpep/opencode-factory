@@ -1,6 +1,6 @@
 ---
 name: factory-repro
-description: Reproduce one factory packet and add a failing test. Use only via /factory-repro.
+description: Reproduce one factory packet and add a failing test. Use only in a factory-repro station session.
 disable-model-invocation: true
 ---
 

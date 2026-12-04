@@ -1,6 +1,6 @@
 # The pstack guide
 
-pstack works best when you stop micromanaging the agent. You describe what you want and how you'll know it's done. `/poteto-mode` picks the playbook, runs the other skills as the steps need them, and shows you the evidence. This guide teaches that habit with realistic prompts.
+pstack works best when you describe what you want and how you'll know it's done. Talk to `factory` for ordinary work; it routes the task and reports the evidence. This guide also illustrates `/poteto-mode` for explicitly chosen playbooks.
 
 Here's what you'll learn:
 
@@ -19,12 +19,12 @@ Read the pages in order the first time. After that, each page stands alone.
 
 ## If you only remember one thing
 
-Give the agent a goal and a way to check it, in your own words:
+Give Factory a goal and a way to check it, in your own words:
 
 ```text
-/poteto-mode the export writes duplicate rows when a retry lands mid-run. repro first, then fix and verify.
+The export writes duplicate rows when a retry lands mid-run. repro first, then fix and verify.
 ```
 
-You don't need to name a playbook or list skills. "repro first" and a checkable outcome are all the routing signal `/poteto-mode` needs. It matches the Bug fix playbook, copies the steps into a todo list, and calls the right skills as each step fires.
+You don't need to name a playbook or list skills. Factory can choose how to investigate, delegate the fix, and verify the result. Use `/poteto-mode` when you explicitly want a playbook.
 
 Next: [Set up pstack](./01-setup.md).

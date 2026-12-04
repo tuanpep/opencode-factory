@@ -1,6 +1,6 @@
 # Factory packet
 
-Issue: PROJ-123 Short title
+Issue: app-a1b2 Short title
 Repository: checkout-name
 
 ## Symptom

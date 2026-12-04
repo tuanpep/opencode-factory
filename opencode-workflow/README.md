@@ -26,7 +26,7 @@ To measure routing changes, replay representative past tasks with `pure` (single
 
 ## Factory pilot
 
-Run `/factory-triage intake/issue-42.md` from the root of a clean, disposable checkout. Use a credential-free environment for repository access. The command takes one relative Markdown path (letters, digits, hyphens, and underscores in path segments, plus dots in the filename; forward slashes; no attachments). Keep the input packet and evidence in the clean checkout. Triage runs in a linked child session whose final reply is delivered to the parent session.
+Ask Factory to triage a suitable packet from the root of a clean, disposable checkout. Factory calls the `factory-triage` tool with a relative packet path such as `intake/issue-42.md`; `/factory-triage intake/issue-42.md` is also available for direct use. Use a credential-free environment for repository access. Paths accept letters, digits, hyphens, and underscores in path segments, plus dots in the filename; use forward slashes and no attachments. Keep the input packet and evidence in the clean checkout. Triage runs in a linked child session whose final reply is delivered to the parent session.
 
 The packet should contain an issue ID and symptom, plus local references to any known duplicates or fixes. If you have reproduction evidence, include the exact revision, command or steps, expected and observed behavior, and an artifact reference if available. Put freshly captured evidence in a locally ignored packet (for example, add `/intake/` to `.git/info/exclude` in a disposable clone) so storing it doesn't change the revision you tested or dirty the checkout. Never put credentials or customer data in packets sent to the model.
 
@@ -34,7 +34,7 @@ The job verifies the checkout revision and classifies **operator-supplied eviden
 
 ## Factory intake
 
-Install `bd` and initialize Beads in the repository first. From a clean disposable checkout, ask Factory to work on a Beads ID, or run `/factory-intake app-a1b2`. Intake reads the issue using `bd show <id> --json --readonly --sandbox`, rejects closed issues, appends `/intake/` to `.git/info/exclude` when missing, writes `intake/app-a1b2.md`, and starts triage. Reproduction fields are copied only when the issue description labels `Revision`, `Command`, `Expected`, or `Observed`. Otherwise those fields stay `unavailable`. The command does not run the recorded command.
+Install `bd` and initialize Beads in the repository first, with permission if not already initialized. From a clean disposable checkout, ask Factory to work on a Beads ID. For a suitable bug Factory can call `factory-intake` with `app-a1b2`; `/factory-intake app-a1b2` is also available directly. Intake reads the issue using `bd show <id> --json --readonly --sandbox`, rejects closed issues, appends `/intake/` to `.git/info/exclude` when missing, writes `intake/app-a1b2.md`, and starts triage. Reproduction fields are copied only when the issue description labels `Revision`, `Command`, `Expected`, or `Observed`. Otherwise those fields stay `unavailable`. The command does not run the recorded command.
 
 Intake checks the Beads ready queue and atomically claims the issue with a session-specific actor before starting triage. A blocked or contested issue is not started. If intake fails after claiming, it reports that the claim was retained so it can be inspected; it does not release another actor's claim. Factory must not close an issue before verification. Existing Beads storage and sync configuration are left intact; no remote is configured automatically.
 
@@ -42,11 +42,11 @@ Factory selects the execution path by task. Small changes use one implementation
 
 ## Factory repro
 
-After the packet names `Revision`, `Command`, `Expected`, and `Observed`, run `/factory-repro intake/app-a1b2.md` from that same clean checkout. The revision must match `HEAD`. The command refuses shell operators, a dirty tree, and a request to switch revisions. The new session may run that one command and add one failing test. It does not change product code, commit, or push.
+After triage and once the packet names `Revision`, `Command`, `Expected`, and `Observed`, Factory can call `factory-repro` with `intake/app-a1b2.md` from that same clean checkout. The direct command is `/factory-repro intake/app-a1b2.md`. The revision must match `HEAD`. The command refuses shell operators, a dirty tree, and a request to switch revisions. The new session may run that one command and add one failing test. It does not change product code, commit, or push.
 
 ## Factory fix
 
-After that failing test exists, run `/factory-fix intake/app-a1b2.md --test <one command>` from the same checkout. The revision must still match `HEAD`. The command accepts a dirty tree and refuses an env file or a chained test command. The new session may change product code until that one test passes. It does not change the test to make it pass, run the packet command, commit, or push.
+After that failing test exists, Factory can call `factory-fix` with the packet and one test command from the same checkout. The direct form is `/factory-fix intake/app-a1b2.md --test <one command>`. The revision must still match `HEAD`. The command accepts a dirty tree and refuses an env file or a chained test command. The new session may change product code until that one test passes. It does not change the test to make it pass, run the packet command, commit, or push. Inspect the child reply before proceeding.
 
 ## Evaluate skill and routing changes
 

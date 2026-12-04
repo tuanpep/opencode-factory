@@ -5,7 +5,7 @@ import { addFactoryTool } from './factory-tool.js'
 import { factoryGitHead, factoryGitStatus, isFactoryPacketPath } from './factory-triage.js'
 
 const id = 'factory-repro'
-const usage = 'Usage: /factory-repro intake/PROJ-123.md'
+const usage = 'Usage: /factory-repro intake/app-a1b2.md'
 const description = 'Reproduce one packet and add a failing test. No product fix, commit, or tracker write.'
 
 export function parseFactoryPacket(text) {
@@ -113,7 +113,7 @@ export async function registerFactoryRepro(ctx, overrides = {}) {
   await addFactoryTool(ctx, {
     name: id,
     description: 'Reproduce one packet and add a failing test. Factory calls this itself after triage when the revision matches HEAD.',
-    properties: { packet: { type: 'string', description: 'Relative packet path, such as intake/PROJ-123.md.' } },
+    properties: { packet: { type: 'string', description: 'Relative packet path, such as intake/app-a1b2.md.' } },
     required: ['packet'],
     run(sessionID, input) {
       return runFactoryRepro(ctx, { sessionID, packet: input.packet, overrides })

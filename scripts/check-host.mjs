@@ -11,8 +11,11 @@ export function inspectHost({ version, config = {}, installedWorkflow, installed
   if (!Number.isInteger(major) || major < 2) {
     findings.push(`Unsupported OpenCode host ${version}: this package targets V2; installation alone does not activate V2 hooks or permissions.`)
   }
-  const legacy = ['plugin', 'agent', 'permission', 'instructions', 'subagent_depth'].filter((key) => Object.hasOwn(config, key))
+  const legacy = ['plugin', 'agent', 'permission', 'subagent_depth'].filter((key) => Object.hasOwn(config, key))
   if (legacy.length) findings.push(`Legacy config keys detected: ${legacy.join(', ')}. Review before migrating; no configuration was changed.`)
+  if (Array.isArray(config.instructions) && config.instructions.some((entry) => typeof entry === 'string' && /(?:^|[\\/])WORKFLOW\.md$/i.test(entry))) {
+    findings.push('instructions names a WORKFLOW.md file. Check whether it duplicates the active Factory context hook before changing it.')
+  }
   const plugins = Array.isArray(config.plugins) ? config.plugins : []
   const pluginEntry = (entry) => {
     const text = JSON.stringify(entry)

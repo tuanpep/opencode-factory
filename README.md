@@ -39,7 +39,7 @@ To use an unpublished local clone, add its absolute directory to the `plugins` a
 }
 ```
 
-Keep any other settings already in that file. Set `default_agent` to `factory` for the single-agent experience; the plugin leaves your current selection intact. OpenCode loads local plugins automatically; restart the service with `opencode service restart` if needed.
+Keep any other settings already in that file. Set `default_agent` to `factory` for the Factory-first experience; the plugin leaves your current selection intact. OpenCode loads local plugins automatically; restart the service with `opencode service restart` if needed.
 
 ## After install
 
@@ -72,7 +72,7 @@ Talk to `factory` about the task. It dispatches work and reports the results; `c
 
 `research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
 
-Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
+Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses the station tools when appropriate. See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
 
 Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. Beads (`bd`) must be installed and initialized in the repository. Station tools start linked child sessions whose final replies return to Factory. Later stages require evidence and successful results; Factory reports blockers instead of assuming success. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
 

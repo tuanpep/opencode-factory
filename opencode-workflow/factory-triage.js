@@ -69,7 +69,7 @@ export async function registerFactoryTriage(ctx) {
   await addFactoryTool(ctx, {
     name: id,
     description: 'Classify one local factory packet. Factory calls this itself after intake.',
-    properties: { packet: { type: 'string', description: 'Relative packet path, such as intake/PROJ-123.md.' } },
+    properties: { packet: { type: 'string', description: 'Relative packet path, such as intake/app-a1b2.md.' } },
     required: ['packet'],
     run(sessionID, input) {
       return runFactoryTriage(ctx, { sessionID, packet: input.packet })

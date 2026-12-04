@@ -27,7 +27,7 @@ Restart OpenCode after installing. Then run `/setup-factory` to map pstack roles
 two steps:
 
 1. run [`/setup-factory`](./skills/setup-factory/SKILL.md) and choose which models you want.
-2. in the bundled OpenCode workflow, use `code` for a known home, `deep` for an unknown cause, `factory` to name one station command, and `review` for a blind read-only review. Use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for an explicit playbook. `pure` provides a single-agent baseline without skills.
+2. talk to `factory` about your task or local Beads issue. Factory routes known-home edits, investigations, and reviews to subagents and uses stations for suitable bugs. Use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for an explicit playbook. `pure` provides a single-agent baseline without skills.
 
 new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs.
 
@@ -35,7 +35,7 @@ the other skills are situational; `/poteto-mode` uses them as needed when invoke
 
 ## usage
 
-for a task that needs a playbook, invoke [`/poteto-mode`](./skills/poteto-mode/SKILL.md). it reads your request, picks from a set of playbooks, and runs the other skills as the steps need them. For ordinary work, start with `code` instead.
+for a task that needs a playbook, invoke [`/poteto-mode`](./skills/poteto-mode/SKILL.md). it reads your request, picks from a set of playbooks, and runs the other skills as the steps need them. For ordinary work, talk to `factory`.
 
 ### use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for playbooks
 
@@ -153,7 +153,7 @@ For verification, use `/verify-this` for a claim, `/control-cli` for terminal in
 
 ### examples
 
-for an explicit playbook, type [`/poteto-mode`](./skills/poteto-mode/SKILL.md) and let it route to the matching workflow. for ordinary changes, use `code` and reach for individual skills as needed.
+for an explicit playbook, type [`/poteto-mode`](./skills/poteto-mode/SKILL.md) and let it route to the matching workflow. for ordinary changes, talk to `factory`.
 
 
 <details>
@@ -200,7 +200,7 @@ automate-me:       /automate-me
 
 ### OpenCode (this plugin's agents)
 
-Tab primaries `code` / `deep` / `review` / `factory` ship in [`opencode-workflow`](../opencode-workflow/). This plugin installs the leaves those primaries may call:
+The `factory` primary and `code`, `deep`, `review`, and `pure` subagents ship in [`opencode-workflow`](../opencode-workflow/). Pstack installs additional leaves Factory may call:
 
 | Agent | Use for |
 |-------|---------|
@@ -210,7 +210,7 @@ Tab primaries `code` / `deep` / `review` / `factory` ship in [`opencode-workflow
 | `comments` | Report redundant comments. Does not edit. |
 | `ci-watcher` | One PR check snapshot. Does not watch or spawn. |
 
-Set `default_agent` to `code` via `opencode-workflow`'s `opencode.json.template`.
+Select `factory`, or set `default_agent` to `factory` in your OpenCode configuration. The package plugin does not change that setting.
 
 ## principles
 
@@ -256,7 +256,7 @@ OpenCode has a plan mode that works well with pstack. but personally, i don't be
 
 type [`/automate-me`](./skills/automate-me/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `poteto-mode`.
 
-models are configurable too. type [`/setup-factory`](./skills/setup-factory/SKILL.md). it detects the models you have access to and writes a small config file (`~/.pstack/models.conf`) mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the config is absent, so you override only what you want.
+models are configurable too. type [`/setup-factory`](./skills/setup-factory/SKILL.md). it selects models for Factory and installed subagents in OpenCode V2 and writes the portable `~/.pstack/models.conf` role map. Per-Task model selection depends on host support; on V2 calls through the same wrapper share its configured model.
 
 ## session history skills
 

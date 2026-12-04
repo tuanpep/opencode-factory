@@ -25,3 +25,9 @@ test('flags duplicate v2 plugin registrations', () => {
   const findings = inspectHost({ version: '2.0.0', config: { plugins: ['github:tuanpep/opencode-pstack', { package: 'github:tuanpep/opencode-pstack' }] }, ...assets })
   assert.match(findings.join('\n'), /Multiple opencode-factory/)
 })
+
+test('accepts V2 instructions but flags a possible Factory workflow duplicate for inspection', () => {
+  const host = { version: '2.4.4', installedWorkflow: 'workflow', installedDeep: 'deep', installedPure: 'pure', ...assets }
+  assert.deepEqual(inspectHost({ ...host, config: { instructions: ['RULES.md'] } }), [])
+  assert.match(inspectHost({ ...host, config: { instructions: ['.opencode/WORKFLOW.md'] } }).join('\n'), /Check whether it duplicates/)
+})

@@ -73,7 +73,7 @@ A Git package and a local path for the same plugin must not both be present. Aft
 ## 4. Leave these settings alone
 
 - Do not add `WORKFLOW.md` to `instructions`. The plugin injects that file for `code`, `deep`, `review`, and `factory`.
-- Keep an existing `instructions` entry such as `RULES.md`. `node scripts/check-host.mjs` may report `Legacy config keys detected: instructions`. That report is not a request to delete the file.
+- Keep existing `instructions` entries such as `RULES.md`; `instructions` is a supported V2 setting. Do not list the bundled `WORKFLOW.md` there when the context hook is enabled.
 - Keep provider keys and `agents.<id>.model` during install. Set `"default_agent": "factory"` when the user wants Factory as the default; the plugin does not overwrite an existing selection.
 - Do not write a model slug you have not seen in `opencode models` or the session catalog.
 
@@ -85,7 +85,7 @@ From a clone of this repository:
 node scripts/check-host.mjs
 ```
 
-Success prints the host version and the config directory. An `instructions` finding is the only expected finding when `RULES.md` is listed there. Any finding that names `WORKFLOW.md`, `deep.md`, or `pure.md` means the installed copy is stale: run step 2 again.
+Success prints the host version and the config directory with no findings; an `instructions` entry for `RULES.md` alone is not a finding. If the check flags a `WORKFLOW.md` entry, confirm it duplicates the active hook before removing it. If it reports a missing or differing installed `WORKFLOW.md`, `deep.md`, or `pure.md`, run step 2 again. Investigate other findings as reported.
 
 These files must exist under the config directory after a successful load:
 

@@ -6,7 +6,7 @@ import { assertReproEvidence, parseFactoryPacket, revisionMatches } from './fact
 import { factoryGitHead, factoryGitStatus, isFactoryPacketPath } from './factory-triage.js'
 
 const id = 'factory-fix'
-const usage = 'Usage: /factory-fix intake/PROJ-123.md --test <one command>'
+const usage = 'Usage: /factory-fix intake/app-a1b2.md --test <one command>'
 const description = 'Make one failing test pass. No commit, push, or tracker write.'
 
 export function parseFactoryFix(text) {
@@ -111,7 +111,7 @@ export async function registerFactoryFix(ctx, overrides = {}) {
     name: id,
     description: 'Make one named failing test pass. Factory calls this itself after repro. It does not commit.',
     properties: {
-      packet: { type: 'string', description: 'Relative packet path, such as intake/PROJ-123.md.' },
+      packet: { type: 'string', description: 'Relative packet path, such as intake/app-a1b2.md.' },
       test: { type: 'string', description: 'One test command, without shell operators.' },
     },
     required: ['packet', 'test'],

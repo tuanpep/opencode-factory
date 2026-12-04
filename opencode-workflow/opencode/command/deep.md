@@ -1,9 +1,9 @@
 ---
-description: Work through a non-trivial engineering task, delegating only when useful, then verify.
-agent: deep
+description: Ask Factory to investigate an uncertain task, then coordinate implementation and verification if requested.
+agent: factory
 ---
 
-Lead the change when the cause or the shape is unknown. Stay in this session when a handoff would repeat the same reading. `@research` for read-only evidence, `@worker` for one implementation or test slice, `@expert` for one high-risk judgment. One hop. No overlapping parallel writes. Do not call `@explore`. Verify here. Do not classify a factory packet or review your own diff.
+Investigate the task as Factory. Dispatch bounded read-only research when the cause or owning code is unclear. If the request calls for changes, hand a cohesive edit to an implementation subagent, or use workers only for independent slices with disjoint paths. Verify the integrated result and review the stable diff. For a read-only request, return findings without editing. Follow Factory's Beads and scheduling rules.
 
 Task:
 $ARGUMENTS
