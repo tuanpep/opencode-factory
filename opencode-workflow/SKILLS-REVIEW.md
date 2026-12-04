@@ -23,7 +23,7 @@ These are review recommendations, not a claim that every proposed discovery chan
 | Bundle and skills | Decision | Reason |
 |---|---|---|
 | opencode-workflow: `check-agent-compatibility`, `continual-learning` | Keep | Distinct compatibility audit and verified-learning jobs. Keep learning separate from automatic memory accumulation. |
-| pstack: `setup-pstack` | Keep | Owns plugin-specific model configuration. |
+| pstack: `setup-factory` | Keep | Owns plugin-specific model configuration. |
 | pstack: `fix-ci`, `loop-on-ci` | Keep | Repairing a known failure differs from an explicitly requested monitoring/repair loop. Do not merge by name similarity. |
 | pstack: `verify-this` | Keep | A claim-level baseline/treatment investigation differs from routine test execution. |
 | pstack: `control-cli`, `cli-for-agents`, `frontend-ui`, `typescript-best-practices` | Keep task-scoped | Concrete environment or implementation expertise. Frontend guidance follows UI behavior, not file extensions alone. |

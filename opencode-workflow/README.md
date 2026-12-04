@@ -13,12 +13,12 @@ For primary documentation and the evidence behind the routing, context, permissi
 | `WORKFLOW.md` | Refreshed from the bundle when the text changes. The package plugin also injects that text into `code`, `deep`, `review`, and `factory` agent-loop requests. Leave it out of `instructions` so OpenCode does not load it a second time. `AGENTS.md` is untouched |
 | `opencode.json.template` | Used by the manual `installPlugins` API, not merged by the package plugin. It supplies `default_agent` and blanket `allow` permissions when absent, plus V2 `agents` leaf `subagent: deny` rules. Existing user settings take precedence except these leaf restrictions. No provider, API key, or model |
 | `opencode-model-routing.example.jsonc` | Copyable V2 subagent routing example with placeholders. It is documentation and is not installed |
-| `opencode/agent/*.md` | Primaries `code`, `deep`, `review`, `factory`, and `pure`, plus `/compat` and `/learn` leaves. `pure` denies skills. `factory` denies edits |
+| `opencode/agent/*.md` | Primary `factory`; `code`, `deep`, `review`, `pure`, `/compat`, and `/learn` are subagents. `pure` denies skills. `factory` delegates edits |
 | `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/compat`, `/learn`, …) |
 | `skills/` | `check-agent-compatibility`, `continual-learning`, `factory-triage`, `factory-repro`, `factory-fix` |
 | `models.conf.example` | A commented role-map placeholder copied to `~/.pstack/models.conf` only if that file is missing |
 
-Pstack ships Task targets in [pstack](../pstack/): `research` for read-only evidence, `worker` for one implementation or test slice, and `expert` for one high-risk judgment. Those three are leaves and cannot spawn further agents. `@mention` them from `deep`. The plugin does not pin these to a vendor or model. Run `/setup-pstack` after install to configure installed subagents. `comments` and `ci-watcher` ship in pstack. Thermo subagents ship in [thermos](../thermos/).
+Pstack ships Task targets in [pstack](../pstack/): `research` for read-only evidence, `worker` for one implementation or test slice, and `expert` for one high-risk judgment. Those three are leaves and cannot spawn further agents. Factory dispatches them as needed. The plugin does not pin these to a vendor or model. Run `/setup-factory` after install to configure installed subagents. `comments` and `ci-watcher` ship in pstack. Thermo subagents ship in [thermos](../thermos/).
 
 Coding agents allow shell commands without prompting; read-only agents keep narrow inspection allowances. Shell access carries the host user's filesystem and network authority; this plugin does not supply a sandbox. Keep irreversible external writes subject to explicit user authorization. Prefer one agent for cohesive tasks; the worker cap is not a quota.
 
@@ -26,7 +26,7 @@ To measure routing changes, replay representative past tasks with `pure` (single
 
 ## Factory pilot
 
-Run `/factory-triage intake/issue-42.md` from the root of a clean, disposable checkout. Use a credential-free environment for repository and tracker access. The command takes one relative Markdown path (letters, digits, hyphens, and underscores in path segments; forward slashes; no attachments). Keep the input packet and evidence in the clean checkout. Open the new **Factory triage** session for the receipt. The command does not change the active agent or send the receipt to the original session's agent.
+Run `/factory-triage intake/issue-42.md` from the root of a clean, disposable checkout. Use a credential-free environment for repository access. The command takes one relative Markdown path (letters, digits, hyphens, and underscores in path segments, plus dots in the filename; forward slashes; no attachments). Keep the input packet and evidence in the clean checkout. Triage runs in a linked child session whose final reply is delivered to the parent session.
 
 The packet should contain an issue ID and symptom, plus local references to any known duplicates or fixes. If you have reproduction evidence, include the exact revision, command or steps, expected and observed behavior, and an artifact reference if available. Put freshly captured evidence in a locally ignored packet (for example, add `/intake/` to `.git/info/exclude` in a disposable clone) so storing it doesn't change the revision you tested or dirty the checkout. Never put credentials or customer data in packets sent to the model.
 
@@ -34,17 +34,19 @@ The job verifies the checkout revision and classifies **operator-supplied eviden
 
 ## Factory intake
 
-From the root of a clean disposable checkout, run `/factory-intake PROJ-123`. The command reads that Plane issue, and continues only when its state name is `Ready` (`--state` selects a different exact name). It appends `/intake/` to `.git/info/exclude` when missing, writes `intake/PROJ-123.md`, and starts `/factory-triage` on that packet. Reproduction lines are copied only when the issue text already labels `Revision`, `Command`, `Expected`, or `Observed`. Otherwise those fields stay `unavailable`. The command does not run the recorded command.
+Install `bd` and initialize Beads in the repository first. From a clean disposable checkout, ask Factory to work on a Beads ID, or run `/factory-intake app-a1b2`. Intake reads the issue using `bd show <id> --json --readonly --sandbox`, rejects closed issues, appends `/intake/` to `.git/info/exclude` when missing, writes `intake/app-a1b2.md`, and starts triage. Reproduction fields are copied only when the issue description labels `Revision`, `Command`, `Expected`, or `Observed`. Otherwise those fields stay `unavailable`. The command does not run the recorded command.
 
-Add `--comment` to post one Plane comment with the packet path and triage session id. The comment contains no verdict and no issue description. Without the flag, Plane is only read. Configure `PLANE_API_KEY`, `PLANE_WORKSPACE_SLUG`, and `PLANE_API_HOST_URL`, or the `plane` server environment in OpenCode config. A `{file:...}` key reference is read from that file. The key is not written into the packet.
+Intake checks the Beads ready queue and atomically claims the issue with a session-specific actor before starting triage. A blocked or contested issue is not started. If intake fails after claiming, it reports that the claim was retained so it can be inspected; it does not release another actor's claim. Factory must not close an issue before verification. Existing Beads storage and sync configuration are left intact; no remote is configured automatically.
+
+Factory selects the execution path by task. Small changes use one implementation agent; a bug with suitable evidence may use the stations; independent implementation slices can run in parallel with disjoint path ownership. The instructed default is at most four active child sessions overall (up to two researchers and three workers within that total), with one coordinated verification run. These are prompt-level limits, not a runtime-enforced semaphore. Use one active Beads issue by default and preserve existing changes.
 
 ## Factory repro
 
-After the packet names `Revision`, `Command`, `Expected`, and `Observed`, run `/factory-repro intake/PROJ-123.md` from that same clean checkout. The revision must match `HEAD`. The command refuses shell operators, a dirty tree, and a request to switch revisions. The new session may run that one command and add one failing test. It does not change product code, commit, push, or comment on Plane.
+After the packet names `Revision`, `Command`, `Expected`, and `Observed`, run `/factory-repro intake/app-a1b2.md` from that same clean checkout. The revision must match `HEAD`. The command refuses shell operators, a dirty tree, and a request to switch revisions. The new session may run that one command and add one failing test. It does not change product code, commit, or push.
 
 ## Factory fix
 
-After that failing test exists, run `/factory-fix intake/PROJ-123.md --test <one command>` from the same checkout. The revision must still match `HEAD`. The command accepts a dirty tree and refuses an env file or a chained test command. The new session may change product code until that one test passes. It does not change the test to make it pass, run the packet command, commit, push, or comment on Plane.
+After that failing test exists, run `/factory-fix intake/app-a1b2.md --test <one command>` from the same checkout. The revision must still match `HEAD`. The command accepts a dirty tree and refuses an env file or a chained test command. The new session may change product code until that one test passes. It does not change the test to make it pass, run the packet command, commit, or push.
 
 ## Evaluate skill and routing changes
 
@@ -72,8 +74,8 @@ Use local fixtures or mocked services for CI and external systems. Do not push, 
 
 ## Configure models
 
-Configure your provider and session model through OpenCode's normal setup. Run `/setup-pstack` to validate slugs, write `~/.pstack/models.conf`, and update `agents.<id>.model` for installed V2 subagents while preserving unrelated config. It removes an agent's model property when you choose inherit-parent/auto, reloads config, and checks `opencode api get /api/agent` (the agents are in its `data` array). `opencode-model-routing.example.jsonc` shows the V2 shape, but its placeholders are not installed. The role map can select models per Task only on hosts that support per-Task model selection: on OpenCode V2, panel calls using the same wrapper share one configured model, so panel diversity is not guaranteed. This setup does not pin Tab primaries or change a session's selected model.
+Configure your provider and session model through OpenCode's normal setup. Run `/setup-factory` to select a strong available reasoning model for Factory, validate slugs, write `~/.pstack/models.conf`, and update `agents.<id>.model` for Factory and installed V2 subagents while preserving unrelated config. It removes an agent's model property when you choose inheritance, reloads config, and checks `opencode api get /api/agent` (the agents are in its `data` array). An explicitly selected session model takes precedence over the Factory agent model; setup does not change the current session's model. `opencode-model-routing.example.jsonc` shows the V2 shape, but its placeholders are not installed. The role map can select models per Task only on hosts that support per-Task model selection: on OpenCode V2, panel calls using the same wrapper share one configured model, so panel diversity is not guaranteed.
 
 ## After install
 
-Restart OpenCode and select `code`, `deep`, `review`, `factory`, or `pure`. Set `default_agent` yourself if you want a different startup selection. The plugin does not change config or overwrite global `AGENTS.md`. OpenCode loads files named in `instructions`; do not add `WORKFLOW.md` there. Run `node scripts/check-host.mjs` from a clone to flag version/config drift before trusting the V2 hook.
+Restart OpenCode and select `factory`. Set `default_agent` to `factory` yourself for startup; the plugin does not change config or overwrite global `AGENTS.md`. OpenCode loads files named in `instructions`; do not add `WORKFLOW.md` there. Run `node scripts/check-host.mjs` from a clone to flag version/config drift before trusting the V2 hook.

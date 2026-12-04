@@ -28,7 +28,7 @@ test('factory repro starts a session that can run only the packet command', asyn
   await command.execute({ sessionID: 'parent', prompt: { text: ' intake/DX-123.md ' } })
   const session = calls.find(([method]) => method === 'create')[1]
   assert.equal(session.agent, 'factory-repro')
-  assert.equal(session.parentID, undefined)
+  assert.equal(session.parentID, 'parent')
   const shell = session.permissions.filter((rule) => rule.action === 'shell')
   assert.deepEqual(shell.filter((rule) => rule.effect === 'allow').map((rule) => rule.resource), [
     'git rev-parse HEAD',

@@ -39,7 +39,7 @@ For each reviewer:
 - `subagent_type`: `research` or `expert` on OpenCode, chosen by risk. Use the configured review agent and model on hosts that support per-Task model selection.
 - `readonly`: `true`
 
-If a configured model slug is rejected as unresolvable, use the parent model for this run and update the user's model map through `/setup-pstack`. Do not invent a replacement slug. If the configured value is `inherit-parent` or `auto`, omit `model` instead.
+If a configured model slug is rejected as unresolvable, use the parent model for this run and update the user's model map through `/setup-factory`. Do not invent a replacement slug. If the configured value is `inherit-parent` or `auto`, omit `model` instead.
 
 Read `references/reviewer-prompt.md` and fill in the template with:
 1. The stated intent

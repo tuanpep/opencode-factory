@@ -1,6 +1,6 @@
 ---
-description: Blind read-only review. Judge the diff and the proof. Do not edit or use the author's reasoning.
-mode: primary
+description: Blind read-only review. Factory dispatches this to judge the diff and the proof. Does not edit.
+mode: subagent
 color: "#eab308"
 permissions:
   - action: edit

@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
+import { addFactoryTool } from './factory-tool.js'
 import { factoryGitHead, factoryGitStatus, isFactoryPacketPath } from './factory-triage.js'
 
 const id = 'factory-repro'
@@ -51,6 +52,39 @@ export function reproPermissions(command) {
   ]
 }
 
+export async function runFactoryRepro(ctx, { sessionID, packet, attachments = false, overrides = {} }) {
+  if (attachments || !isFactoryPacketPath(packet)) throw new Error(usage)
+  const parent = await ctx.session.get({ sessionID })
+  const directory = parent.location?.directory
+  if (typeof directory !== 'string' || !directory) throw new Error('Factory repro needs a session checkout directory.')
+  const git = overrides.git ?? realGit
+  if (git(directory, gitArgs(factoryGitStatus)).trim()) {
+    throw new Error('Checkout is dirty. Factory repro starts from a clean disposable checkout.')
+  }
+  const file = packetFile(directory, packet)
+  const text = (overrides.readFile ?? readFileSync)(file, 'utf8')
+  const fields = assertReproEvidence(parseFactoryPacket(text))
+  const head = git(directory, gitArgs(factoryGitHead)).trim()
+  if (!revisionMatches(head, fields.revision)) {
+    throw new Error('Packet revision does not match HEAD. Factory repro does not switch the checkout.')
+  }
+  const permissions = reproPermissions(fields.command)
+  const repro = await ctx.session.create({
+    parentID: sessionID,
+    agent: id,
+    model: parent.model,
+    permissions,
+    title: `Factory repro: ${packet}`,
+  })
+  await ctx.session.prompt({
+    sessionID: repro.id,
+    text: `Load the factory-repro skill; stop if it cannot load. Reproduce only this local packet: ${packet}. Run only its Command field once, then add one failing test. Do not change product code, commit, or push.`,
+  })
+  const message = `Factory repro is running in child session ${repro.id}. Its final reply will be delivered to this session when it finishes.`
+  await ctx.session.synthetic({ sessionID, text: message })
+  return message
+}
+
 export async function registerFactoryRepro(ctx, overrides = {}) {
   await ctx.agent.transform((editor) => {
     editor.update(id, (agent) => {
@@ -67,42 +101,23 @@ export async function registerFactoryRepro(ctx, overrides = {}) {
       name: id,
       description,
       async execute({ sessionID, prompt }) {
-        const packet = (prompt.text ?? '').trim()
-        if (prompt.files?.length || prompt.agents?.length || prompt.skills?.length || !isFactoryPacketPath(packet)) {
-          throw new Error(usage)
-        }
-        const parent = await ctx.session.get({ sessionID })
-        const directory = parent.location?.directory
-        if (typeof directory !== 'string' || !directory) throw new Error('Factory repro needs a session checkout directory.')
-        const git = overrides.git ?? realGit
-        if (git(directory, gitArgs(factoryGitStatus)).trim()) {
-          throw new Error('Checkout is dirty. Factory repro starts from a clean disposable checkout.')
-        }
-        const file = packetFile(directory, packet)
-        const text = (overrides.readFile ?? readFileSync)(file, 'utf8')
-        const fields = assertReproEvidence(parseFactoryPacket(text))
-        const head = git(directory, gitArgs(factoryGitHead)).trim()
-        if (!revisionMatches(head, fields.revision)) {
-          throw new Error('Packet revision does not match HEAD. Factory repro does not switch the checkout.')
-        }
-        const permissions = reproPermissions(fields.command)
-        const repro = await ctx.session.create({
-          location: parent.location,
-          agent: id,
-          model: parent.model,
-          permissions,
-          title: `Factory repro: ${packet}`,
-        })
-        await ctx.session.prompt({
-          sessionID: repro.id,
-          text: `Load the factory-repro skill; stop if it cannot load. Reproduce only this local packet: ${packet}. Run only its Command field once, then add one failing test. Do not change product code, commit, or push.`,
-        })
-        await ctx.session.synthetic({
+        await runFactoryRepro(ctx, {
           sessionID,
-          text: `Factory repro started in session ${repro.id}. It may run the packet command and add a failing test. Open that session for the result.`,
+          packet: (prompt.text ?? '').trim(),
+          attachments: Boolean(prompt.files?.length || prompt.agents?.length || prompt.skills?.length),
+          overrides,
         })
       },
     })
+  })
+  await addFactoryTool(ctx, {
+    name: id,
+    description: 'Reproduce one packet and add a failing test. Factory calls this itself after triage when the revision matches HEAD.',
+    properties: { packet: { type: 'string', description: 'Relative packet path, such as intake/PROJ-123.md.' } },
+    required: ['packet'],
+    run(sessionID, input) {
+      return runFactoryRepro(ctx, { sessionID, packet: input.packet, overrides })
+    },
   })
 }
 

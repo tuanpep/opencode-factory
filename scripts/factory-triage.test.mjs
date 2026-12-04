@@ -30,8 +30,8 @@ test('factory triage runs in a separate session with a deny-by-default policy', 
   await command.execute({ sessionID: 'parent', prompt: { text: ' intake/issue-42.md ' } })
   assert.deepEqual(calls.map(([method]) => method), ['get', 'create', 'prompt', 'synthetic'])
   const session = calls[1][1]
-  assert.equal(session.parentID, undefined)
-  assert.deepEqual(session.location, { directory: '/fixture' })
+  assert.equal(session.parentID, 'parent')
+  assert.equal(session.location, undefined)
   assert.equal(session.agent, 'factory-triage')
   assert.deepEqual(session.model, { providerID: 'test', id: 'model' })
   assert.deepEqual(session.permissions, agent.permissions)

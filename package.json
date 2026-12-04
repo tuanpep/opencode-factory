@@ -1,7 +1,7 @@
 {
   "name": "opencode-factory",
   "version": "0.3.0",
-  "description": "OpenCode factory plugin for daily development, review, and Plane issue stations",
+  "description": "OpenCode factory plugin for daily development, review, and local Beads issue stations",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -20,7 +20,7 @@
     "opencode-workflow/factory-intake.js",
     "opencode-workflow/factory-repro.js",
     "opencode-workflow/factory-fix.js",
-    "opencode-workflow/plane-client.js",
+    "opencode-workflow/factory-tool.js",
     "opencode-workflow/WORKFLOW.md",
     "opencode-workflow/opencode.json.template",
     "opencode-workflow/models.conf.example"
@@ -37,7 +37,7 @@
     "url": "git+https://github.com/tuanpep/opencode-pstack.git"
   },
   "scripts": {
-    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs scripts/init-repo.test.mjs",
+    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs scripts/init-repo.test.mjs scripts/beads-integration.test.mjs",
     "verify": "node scripts/verify-opencode.mjs"
   }
 }

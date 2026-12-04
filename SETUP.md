@@ -74,7 +74,7 @@ A Git package and a local path for the same plugin must not both be present. Aft
 
 - Do not add `WORKFLOW.md` to `instructions`. The plugin injects that file for `code`, `deep`, `review`, and `factory`.
 - Keep an existing `instructions` entry such as `RULES.md`. `node scripts/check-host.mjs` may report `Legacy config keys detected: instructions`. That report is not a request to delete the file.
-- Do not change `default_agent`, provider keys, or `agents.<id>.model` during install. Set `"default_agent": "code"` only when the user asked for that default.
+- Keep provider keys and `agents.<id>.model` during install. Set `"default_agent": "factory"` when the user wants Factory as the default; the plugin does not overwrite an existing selection.
 - Do not write a model slug you have not seen in `opencode models` or the session catalog.
 
 ## 5. Verify the installed files
@@ -89,7 +89,7 @@ Success prints the host version and the config directory. An `instructions` find
 
 These files must exist under the config directory after a successful load:
 
-- `agents/factory.md` contains `/factory-fix`
+- `agents/factory.md` references `factory-fix`
 - `skills/factory-fix/SKILL.md`
 - `skills/factory-triage/SKILL.md`
 - `skills/factory-repro/SKILL.md`
@@ -126,30 +126,11 @@ Inside OpenCode, `/init` follows the same rule. Use it when the repository does 
 Run this inside OpenCode only when the user asks to map models, or when a configured slug is missing from `opencode models`:
 
 ```text
-/setup-pstack
+/setup-factory
 ```
 
-The command writes `%USERPROFILE%\.pstack\models.conf` on Windows and `~/.pstack/models.conf` elsewhere. It may set `agents.<id>.model` for installed leaves. It does not change the root model or the primary agents `code`, `deep`, `review`, and `factory`.
+The command writes `%USERPROFILE%\.pstack\models.conf` on Windows and `~/.pstack/models.conf` elsewhere. It recommends a strong available reasoning model for Factory and asks for confirmation before setting `agents.factory.model`; it can also set `agents.<id>.model` for installed subagents. It does not change the root or current session model. An explicitly selected session model takes precedence over Factory's configured model.
 
 ## 8. First command
 
-One job per session.
-
-Known home:
-
-```text
-code
-```
-
-Then ask for the change and the check that would prove it.
-
-Ready Plane issue. Select `factory` and type the one command it names:
-
-```text
-/factory-intake PROJ-123
-/factory-triage intake/PROJ-123.md
-/factory-repro intake/PROJ-123.md
-/factory-fix intake/PROJ-123.md --test node --test test/cart.test.js
-```
-
-`/factory-intake` comments on Plane only when the user adds `--comment`. `/factory-fix` does not commit. Judgment is a later `/review`.
+Select `factory` and describe the change, investigation, review, or local Beads issue. Install `bd` and initialize Beads in the repository if you want issue tracking; review `bd init --help` first, as initialization can change repository files. Factory routes the work and reports verification. Stations run as linked child sessions and require their prerequisites; Factory must report when a result is unavailable. Commits and pull requests require an explicit user request.

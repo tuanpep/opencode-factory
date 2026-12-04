@@ -1,8 +1,8 @@
-# Configure this file after installation with /setup-pstack.
+# Configure this file after installation with /setup-factory.
 #
 # The installer copies this placeholder to ~/.pstack/models.conf only when no
 # file exists. It deliberately contains no provider or model slugs. Do not add
-# a line until /setup-pstack has confirmed the model is available to the user.
+# a line until /setup-factory has confirmed the model is available to the user.
 #
 # One role per line:
 # feature, refactoring: <best-price-performance-coding-model>
@@ -25,4 +25,4 @@
 # interrogate reviewers: <model-a>, <model-b>
 #
 # `inherit-parent` or `auto` are also valid values. They run a role on the
-# parent chat model. Re-run /setup-pstack to write a valid complete mapping.
+# parent chat model. Re-run /setup-factory to write a valid complete mapping.

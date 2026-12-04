@@ -20,13 +20,13 @@ opencode plugin add github:tuanpep/opencode-pstack
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../README.md#install-opencode-plugins) to install only pstack or to install into a project `.opencode/` directory.
 
-Restart OpenCode after installing. Then run `/setup-pstack` to map pstack roles to models you can use. The [setup guide](docs/guide/01-setup.md) walks through that conversation.
+Restart OpenCode after installing. Then run `/setup-factory` to map pstack roles to models you can use. The [setup guide](docs/guide/01-setup.md) walks through that conversation.
 
 ## get started
 
 two steps:
 
-1. run [`/setup-pstack`](./skills/setup-pstack/SKILL.md) and choose which models you want.
+1. run [`/setup-factory`](./skills/setup-factory/SKILL.md) and choose which models you want.
 2. in the bundled OpenCode workflow, use `code` for a known home, `deep` for an unknown cause, `factory` to name one station command, and `review` for a blind read-only review. Use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for an explicit playbook. `pure` provides a single-agent baseline without skills.
 
 new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs.
@@ -123,7 +123,7 @@ Use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for long-running work when y
 | [`/swarm`](./skills/swarm/SKILL.md) | you want N parallel workers across different slices or races, then one aggregated report. |
 | [`/interrogate`](./skills/interrogate/SKILL.md) | you have a diff and want several different models to try to break it, including a strict code-quality lens. |
 | [`/automate-me`](./skills/automate-me/SKILL.md) | you want your own `-mode` skill, drafted from how you've actually worked. |
-| [`/setup-pstack`](./skills/setup-pstack/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes a config file. |
+| [`/setup-factory`](./skills/setup-factory/SKILL.md) | you want to pick which models pstack uses per role. detects your models and writes a config file. |
 | [`/reflect`](./skills/reflect/SKILL.md) | a long task landed and you want the recipe captured as a skill edit. |
 | [`/teach`](./skills/teach/SKILL.md) | you want to actually understand a change or subsystem, not just have it summarized. runs how + why and weaves one plain explanation, built up diagram by diagram. |
 | [`/tdd`](./skills/tdd/SKILL.md) | you're fixing a bug and there's a cheap local test path. write the failing test first, then the fix. |
@@ -256,7 +256,7 @@ OpenCode has a plan mode that works well with pstack. but personally, i don't be
 
 type [`/automate-me`](./skills/automate-me/SKILL.md). it mines your recent transcripts, drafts a `<your-name>-mode` skill from how you've actually worked, and routes through pstack underneath. you keep pstack as the base and end up with your own routing skill alongside `poteto-mode`.
 
-models are configurable too. type [`/setup-pstack`](./skills/setup-pstack/SKILL.md). it detects the models you have access to and writes a small config file (`~/.pstack/models.conf`) mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the config is absent, so you override only what you want.
+models are configurable too. type [`/setup-factory`](./skills/setup-factory/SKILL.md). it detects the models you have access to and writes a small config file (`~/.pstack/models.conf`) mapping each role (code, judgment, the review panels) to a model. every skill reads it and falls back to sensible defaults when the config is absent, so you override only what you want.
 
 ## session history skills
 

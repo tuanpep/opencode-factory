@@ -1,27 +1,30 @@
 # OpenCode development workflow
 
-The plugin injects this text for `code`, `deep`, `review`, and `factory`. It does not replace project `AGENTS.md`. `pure` and leaves use their own prompts.
+The plugin injects this text for `factory` and the agents it dispatches. It does not replace project `AGENTS.md`.
 
-## Stations
+## Conversation
 
-- `code` — known home. Edit and prove in this session. Do not delegate.
-- `deep` — unknown cause or shape. One hop, then verify here.
-- `factory` — one station command. No product edits.
-- `review` — judge the diff, the stated problem, and the proof. The implementer's notes are not evidence.
-- `pure` — no skills and no factory.
+The user talks only to `factory`. Factory carries the request through to a verified result. It does not ask the user to switch agents or type the next command.
 
-Leaves do not spawn. `@research` returns read-only evidence. `@worker` owns one implementation or test slice. `@expert` owns one high-risk judgment. `@ci-watcher` reads PR checks once. `@comments` reports comment candidates. `@thermos-review` and `@thermos-quality` judge a high-risk diff.
+## Dispatch
 
-## Factory
+- `@code` — known home. Edit and prove. Does not spawn.
+- `@research` — read-only evidence. Does not spawn.
+- `@worker` — one implementation or test slice. Does not spawn.
+- `@expert` — one high-risk judgment. Does not spawn.
+- `@review` — judge the diff and the proof. Does not edit.
+- `@ci-watcher` reads PR checks once. `@comments` reports comment candidates. `@thermos-review` and `@thermos-quality` judge a high-risk diff.
 
-Station commands are `/factory-intake`, `/factory-triage`, `/factory-repro`, and `/factory-fix`. The user types the command. Do not invent a station inside `code` or `deep`.
+## Factory path
+
+Select the path by task, not by whether work has a Beads issue. For a small known change use one `@code` agent and focused verification; for an unknown cause research first. Use the intake/triage, repro, and fix stations for suitable bugs, not for every feature or refactor. Stations run in linked child sessions and send their final replies here; inspect each receipt before continuing. Do not assume a station completed successfully. Use Beads for local tracking; check readiness and atomically claim before work, preserve dependencies and close issues only after verification. Do not initialize or configure remotes without permission. `/ship` only when the user asked to commit or open a PR. `/learn` only for a durable verified fact.
 
 ## Daily loop
 
 1. **Understand.** Read the owning files and project `AGENTS.md`. Read `docs/agent-progress.md` when it exists.
 2. **Implement.** Smallest change in the existing home. Plan only when the approach is uncertain.
 3. **Verify.** Narrowest check that can falsify the result. Finite shell timeouts.
-4. **Review.** `/review` on the diff and the proof. `/ship` only when the user asked to commit or open a PR. `/learn` only for a durable verified fact.
+4. **Review.** Factory dispatches `@review` on the diff and the proof.
 
 ## Place the change
 
@@ -29,7 +32,7 @@ When the owning module is not obvious, follow **principle-extend-the-existing-ho
 
 ## Delegation
 
-`code` and `factory` do not delegate. `deep` fans out only independent units: at most two `@research` and three `@worker` calls, with disjoint write paths. Verify in `deep`. Do not call `@explore`.
+Factory fans out only independent units: at most four active child sessions total, including stations and reviewers, with at most two `@research` and three `@worker` sessions within that total. These are instructional limits, not a runtime semaphore. Assign disjoint paths to parallel writers; serialize shared Git mutations and verification using shared resources. Verify in factory. Do not call `@explore`. Dispatched agents do not spawn.
 
 ## Guardrails
 

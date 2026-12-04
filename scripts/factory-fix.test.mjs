@@ -21,7 +21,7 @@ test('factory fix allows the named test and not the packet command', async () =>
   await command.execute({ sessionID: 'parent', prompt: { text: 'intake/DX-123.md --test node --test test/cart.test.js' } })
   const session = calls.find(([method]) => method === 'create')[1]
   assert.equal(session.agent, 'factory-fix')
-  assert.equal(session.parentID, undefined)
+  assert.equal(session.parentID, 'parent')
   const allowed = session.permissions.filter((rule) => rule.action === 'shell' && rule.effect === 'allow').map((rule) => rule.resource)
   assert.ok(allowed.includes('node --test test/cart.test.js'))
   assert.equal(allowed.includes('npm test -- cart'), false)

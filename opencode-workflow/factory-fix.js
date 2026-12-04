@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { relative, resolve, sep } from 'node:path'
+import { addFactoryTool } from './factory-tool.js'
 import { assertReproEvidence, parseFactoryPacket, revisionMatches } from './factory-repro.js'
 import { factoryGitHead, factoryGitStatus, isFactoryPacketPath } from './factory-triage.js'
 
@@ -49,6 +50,38 @@ export function fixPermissions(command) {
   ]
 }
 
+export async function runFactoryFix(ctx, { sessionID, text, attachments = false, overrides = {} }) {
+  if (attachments) throw new Error(usage)
+  const { packet, testCommand } = parseFactoryFix(text ?? '')
+  assertOneCommand(testCommand)
+  const parent = await ctx.session.get({ sessionID })
+  const directory = parent.location?.directory
+  if (typeof directory !== 'string' || !directory) throw new Error('Factory fix needs a session checkout directory.')
+  const git = overrides.git ?? realGit
+  assertFixCheckout(git(directory, gitArgs(factoryGitStatus)))
+  const file = packetFile(directory, packet)
+  const packetText = (overrides.readFile ?? readFileSync)(file, 'utf8')
+  const fields = assertReproEvidence(parseFactoryPacket(packetText))
+  const head = git(directory, gitArgs(factoryGitHead)).trim()
+  if (!revisionMatches(head, fields.revision)) {
+    throw new Error('Packet revision does not match HEAD. Factory fix does not switch the checkout.')
+  }
+  const fix = await ctx.session.create({
+    parentID: sessionID,
+    agent: id,
+    model: parent.model,
+    permissions: fixPermissions(testCommand),
+    title: `Factory fix: ${packet}`,
+  })
+  await ctx.session.prompt({
+    sessionID: fix.id,
+    text: `Load the factory-fix skill; stop if it cannot load. Fix only this local packet: ${packet}. The only test command is: ${testCommand}. Do not run the packet Command field. Do not change the test to make it pass, commit, or push.`,
+  })
+  const message = `Factory fix is running in child session ${fix.id}. Its final reply will be delivered to this session when it finishes. It does not commit.`
+  await ctx.session.synthetic({ sessionID, text: message })
+  return message
+}
+
 export async function registerFactoryFix(ctx, overrides = {}) {
   await ctx.agent.transform((editor) => {
     editor.update(id, (agent) => {
@@ -65,38 +98,26 @@ export async function registerFactoryFix(ctx, overrides = {}) {
       name: id,
       description,
       async execute({ sessionID, prompt }) {
-        if (prompt.files?.length || prompt.agents?.length || prompt.skills?.length) throw new Error(usage)
-        const { packet, testCommand } = parseFactoryFix(prompt.text ?? '')
-        assertOneCommand(testCommand)
-        const parent = await ctx.session.get({ sessionID })
-        const directory = parent.location?.directory
-        if (typeof directory !== 'string' || !directory) throw new Error('Factory fix needs a session checkout directory.')
-        const git = overrides.git ?? realGit
-        assertFixCheckout(git(directory, gitArgs(factoryGitStatus)))
-        const file = packetFile(directory, packet)
-        const text = (overrides.readFile ?? readFileSync)(file, 'utf8')
-        const fields = assertReproEvidence(parseFactoryPacket(text))
-        const head = git(directory, gitArgs(factoryGitHead)).trim()
-        if (!revisionMatches(head, fields.revision)) {
-          throw new Error('Packet revision does not match HEAD. Factory fix does not switch the checkout.')
-        }
-        const fix = await ctx.session.create({
-          location: parent.location,
-          agent: id,
-          model: parent.model,
-          permissions: fixPermissions(testCommand),
-          title: `Factory fix: ${packet}`,
-        })
-        await ctx.session.prompt({
-          sessionID: fix.id,
-          text: `Load the factory-fix skill; stop if it cannot load. Fix only this local packet: ${packet}. The only test command is: ${testCommand}. Do not run the packet Command field. Do not change the test to make it pass, commit, or push.`,
-        })
-        await ctx.session.synthetic({
+        await runFactoryFix(ctx, {
           sessionID,
-          text: `Factory fix started in session ${fix.id}. It may change product code until the named test passes. It does not commit. Open that session for the result.`,
+          text: prompt.text ?? '',
+          attachments: Boolean(prompt.files?.length || prompt.agents?.length || prompt.skills?.length),
+          overrides,
         })
       },
     })
+  })
+  await addFactoryTool(ctx, {
+    name: id,
+    description: 'Make one named failing test pass. Factory calls this itself after repro. It does not commit.',
+    properties: {
+      packet: { type: 'string', description: 'Relative packet path, such as intake/PROJ-123.md.' },
+      test: { type: 'string', description: 'One test command, without shell operators.' },
+    },
+    required: ['packet', 'test'],
+    run(sessionID, input) {
+      return runFactoryFix(ctx, { sessionID, text: `${input.packet} --test ${input.test}`, overrides })
+    },
   })
 }
 

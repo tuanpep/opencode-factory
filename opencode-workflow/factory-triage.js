@@ -1,3 +1,5 @@
+import { addFactoryTool } from './factory-tool.js'
+
 const id = 'factory-triage'
 const description = 'Triage one issue from local evidence and return a receipt. No writes or publishing.'
 export const factoryGitHead = 'git rev-parse HEAD'
@@ -12,7 +14,7 @@ const permissions = [
 ]
 
 export function isFactoryPacketPath(packet) {
-  return typeof packet === 'string' && packet.length <= 240 && /^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+\.md$/i.test(packet)
+  return typeof packet === 'string' && packet.length <= 240 && /^(?:[a-z0-9_-]+\/)*[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.md$/i.test(packet)
 }
 
 export async function openFactoryTriage(ctx, { sessionID, packet }) {
@@ -21,13 +23,21 @@ export async function openFactoryTriage(ctx, { sessionID, packet }) {
   }
   const parent = await ctx.session.get({ sessionID })
   const triage = await ctx.session.create({
-    location: parent.location, agent: id, model: parent.model, permissions, title: `Factory triage: ${packet}`,
+    parentID: sessionID, agent: id, model: parent.model, permissions, title: `Factory triage: ${packet}`,
   })
   await ctx.session.prompt({
     sessionID: triage.id,
     text: `Load the factory-triage skill; stop if it cannot load. Triage only this local packet: ${packet}`,
   })
   return triage.id
+}
+
+export async function runFactoryTriage(ctx, { sessionID, packet, attachments = false }) {
+  if (attachments) throw new Error('Usage: /factory-triage path/to/issue.md (one relative path, no attachments)')
+  const triageID = await openFactoryTriage(ctx, { sessionID, packet })
+  const message = `Factory triage is running in child session ${triageID}. Its final reply will be delivered to this session when it finishes.`
+  await ctx.session.synthetic({ sessionID, text: message })
+  return message
 }
 
 export async function registerFactoryTriage(ctx) {
@@ -48,12 +58,21 @@ export async function registerFactoryTriage(ctx) {
       async execute({ sessionID, prompt }) {
         const packet = prompt.text.trim()
         // Programmatic commands receive raw arguments, without Markdown shell expansion.
-        if (prompt.files?.length || prompt.agents?.length || prompt.skills?.length) {
-          throw new Error('Usage: /factory-triage path/to/issue.md (one relative path, no attachments)')
-        }
-        const triageID = await openFactoryTriage(ctx, { sessionID, packet })
-        await ctx.session.synthetic({ sessionID, text: `Factory triage started in session ${triageID}. Open that session for the receipt.` })
+        await runFactoryTriage(ctx, {
+          sessionID,
+          packet,
+          attachments: Boolean(prompt.files?.length || prompt.agents?.length || prompt.skills?.length),
+        })
       },
     })
+  })
+  await addFactoryTool(ctx, {
+    name: id,
+    description: 'Classify one local factory packet. Factory calls this itself after intake.',
+    properties: { packet: { type: 'string', description: 'Relative packet path, such as intake/PROJ-123.md.' } },
+    required: ['packet'],
+    run(sessionID, input) {
+      return runFactoryTriage(ctx, { sessionID, packet: input.packet })
+    },
   })
 }

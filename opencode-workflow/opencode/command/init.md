@@ -15,11 +15,8 @@ Project instructions for coding agents. OpenCode injects the plugin workflow sep
 
 ## Start
 
-- Known change: agent `code`. Name the file and the check.
-- Unknown cause: `/deep`.
-- Ready Plane issue: `/factory-intake PROJ-123`, then the one next command.
-- Judgment: `/review`.
-- Commit or pull request: `/ship` only after the user asks.
+- Talk to `factory` about the change, investigation, review, or local Beads issue. It routes the work and reports verification.
+- Commit, push, or open a pull request only when the user asks.
 
 ## Checks
 

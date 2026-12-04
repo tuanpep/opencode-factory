@@ -1,6 +1,6 @@
 ---
-description: Known-home implementation. Edit and prove the change in this session. Do not delegate.
-mode: primary
+description: Known-home implementation. Factory dispatches this to edit and prove one change. Does not spawn.
+mode: subagent
 color: "#f97316"
 permissions:
   - action: edit
@@ -16,7 +16,7 @@ permissions:
 
 # Code
 
-Default agent for a change whose home is already known.
+Factory dispatched you for a change whose home is already known. Do the edit and the proof here. Do not spawn.
 
 ## Workflow
 

@@ -1,0 +1,47 @@
+import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { claimBeadsIssue, isBeadsIssueReady, readBeadsIssue, runFactoryIntake } from '../opencode-workflow/factory-intake.js'
+
+test('real Beads intake checks dependencies and claims without overwriting another actor', { skip: process.env.FACTORY_TEST_BEADS !== '1', timeout: 120000 }, async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-beads-'))
+  const run = (command, args) => {
+    const result = spawnSync(command, args, { cwd: directory, encoding: 'utf8', timeout: 30000, windowsHide: true })
+    assert.equal(result.status, 0, `${command} ${args.join(' ')} failed: ${result.stderr || result.error}`)
+    return result.stdout
+  }
+  try {
+    run('git', ['init', '-q'])
+    run('bd', ['init', '--non-interactive', '--skip-agents', '--skip-hooks', '-p', 'fac'])
+    const create = (title) => JSON.parse(run('bd', ['create', title, '--json'])).id
+    const blocker = create('Blocker')
+    const blocked = create('Blocked issue')
+    const issue = create('Ready issue')
+    run('bd', ['dep', 'add', blocked, blocker])
+    assert.equal(isBeadsIssueReady(directory, blocked), false)
+    assert.equal(isBeadsIssueReady(directory, issue), true)
+    const childSessions = []
+    const notices = []
+    const ctx = { session: {
+      get: async () => ({ location: { directory }, model: { providerID: 'test', id: 'test' } }),
+      create: async (input) => { childSessions.push(input); return { id: 'ses_triage' } },
+      prompt: async () => {},
+      synthetic: async (input) => { notices.push(input.text) },
+    } }
+    await assert.rejects(runFactoryIntake(ctx, { sessionID: 'ses_blocked', text: blocked }), /not ready|blocked/)
+    assert.equal(childSessions.length, 0)
+    await runFactoryIntake(ctx, { sessionID: 'ses_first', text: issue })
+    const claimed = readBeadsIssue(directory, issue)
+    assert.equal(claimed.status, 'in_progress')
+    assert.equal(claimed.assignee, 'factory-ses_first')
+    assert.equal(childSessions[0].parentID, 'ses_first')
+    assert.match(notices[0], /claimed/)
+    assert.throws(() => claimBeadsIssue(directory, issue, 'ses_second'), /Beads command failed/)
+    assert.equal(readBeadsIssue(directory, issue).assignee, 'factory-ses_first')
+  } finally {
+    rmSync(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

@@ -1,6 +1,6 @@
 ---
-description: General-purpose primary agent without custom skills or workflow routing.
-mode: primary
+description: General-purpose subagent without custom skills or workflow routing.
+mode: subagent
 color: "#a3a3a3"
 permissions:
   - action: skill
