@@ -21,4 +21,4 @@ node scripts/verify-opencode.mjs
 
 ## Learned Workspace Facts
 
-- The package name is `opencode-factory`. Install it as `github:tuanpep/opencode-factory`.
+- The plugin id is `opencode-factory`. Install it from `github:tuanpep/opencode-pstack`. Do not use `github:tuanpep/opencode-factory`; that repository is a separate OpenCode fork.

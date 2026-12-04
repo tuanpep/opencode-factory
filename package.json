@@ -34,7 +34,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tuanpep/opencode-factory.git"
+    "url": "git+https://github.com/tuanpep/opencode-pstack.git"
   },
   "scripts": {
     "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs scripts/init-repo.test.mjs",

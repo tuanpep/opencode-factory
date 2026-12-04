@@ -2,7 +2,7 @@
 
 Follow this page in order. Every step is a command or a file check. Do not open menus, and do not invent model slugs.
 
-OpenCode V2 is required. This package is `opencode-factory`, installed as `github:tuanpep/opencode-factory`.
+OpenCode V2 is required. This package is `opencode-factory`, installed as `github:tuanpep/opencode-pstack`. Do not install `github:tuanpep/opencode-factory`; that repository is a separate OpenCode fork.
 
 ## 0. Check the host
 
@@ -25,13 +25,13 @@ Read `opencode.json` in that directory before editing it. Keep every existing pr
 Fresh install:
 
 ```bash
-opencode plugin add github:tuanpep/opencode-factory
+opencode plugin add github:tuanpep/opencode-pstack
 ```
 
 Success is exit code 0. This line is also success, and it means the package is already present:
 
 ```text
-Plugin "github:tuanpep/opencode-factory" is already configured in <config-dir>\opencode.json
+Plugin "github:tuanpep/opencode-pstack" is already configured in <config-dir>\opencode.json
 ```
 
 Run the add command again if you are unsure. A second run does not add a second entry.
@@ -45,7 +45,7 @@ Do not pass `--standalone` to `plugin add` or `plugin update`. The flag is rejec
 When the package is already in `plugins`:
 
 ```bash
-opencode plugin update github:tuanpep/opencode-factory
+opencode plugin update github:tuanpep/opencode-pstack
 opencode service restart
 opencode reload
 ```
@@ -53,10 +53,10 @@ opencode reload
 Success from update:
 
 ```text
-Updated Server plugin "opencode-factory"
+Updated Server plugin "opencode-pstack"
 ```
 
-If update prints `Plugin is not configured: github:tuanpep/opencode-factory`, run the add command in step 1, then run update again.
+If update prints `Plugin is not configured: github:tuanpep/opencode-pstack`, run the add command in step 1, then run update again.
 
 `reload` refreshes the running server from `opencode.json`. If a window was already open, quit it and start OpenCode again. Restart alone does not update that window.
 
@@ -68,7 +68,7 @@ Use a clone only while changing this repository. Put its absolute path in `plugi
 "plugins": ["C:/absolute/path/to/opencode-factory"]
 ```
 
-A Git package and a local path for the same plugin must not both be present. After the change is released, switch the entry back to `github:tuanpep/opencode-factory` and run step 2.
+A Git package and a local path for the same plugin must not both be present. After the change is released, switch the entry back to `github:tuanpep/opencode-pstack` and run step 2.
 
 ## 4. Leave these settings alone
 

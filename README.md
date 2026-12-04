@@ -1,6 +1,6 @@
 # opencode-factory
 
-OpenCode plugin for daily development: a known-home edit, a blind review, and one Plane issue at a time.
+OpenCode plugin for daily development: a known-home edit, a blind review, and one Plane issue at a time. The plugin id is `opencode-factory`. The GitHub repository remains `tuanpep/opencode-pstack` because `tuanpep/opencode-factory` is a different project.
 
 ## Plugins
 
@@ -20,7 +20,7 @@ OpenCode plugin for daily development: a known-home edit, a blind review, and on
 On an OpenCode V2 host, install the package globally:
 
 ```bash
-opencode plugin add github:tuanpep/opencode-factory
+opencode plugin add github:tuanpep/opencode-pstack
 ```
 
 That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes `WORKFLOW.md` when the bundle changes. The plugin adds the bundled workflow to `code`, `deep`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
@@ -57,7 +57,7 @@ To limit which bundles are copied, set plugin options in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:tuanpep/opencode-factory", "options": { "plugins": ["pstack"] } }
+    { "package": "github:tuanpep/opencode-pstack", "options": { "plugins": ["pstack"] } }
   ]
 }
 ```
@@ -89,14 +89,14 @@ Run `node scripts/check-host.mjs` to inspect your local OpenCode version, legacy
 
 ## Update
 
-When `github:tuanpep/opencode-factory` is already in `plugins`:
+When `github:tuanpep/opencode-pstack` is already in `plugins`:
 
 ```bash
-opencode plugin update github:tuanpep/opencode-factory
+opencode plugin update github:tuanpep/opencode-pstack
 opencode service restart
 ```
 
-Update prints `Updated Server plugin "opencode-factory"`. If it prints `Plugin is not configured`, run `opencode plugin add github:tuanpep/opencode-factory` first. Do not pass `--standalone` to either plugin command. Quit an already-open OpenCode window and start it again. The full sequence is [SETUP.md](SETUP.md).
+Update prints `Updated Server plugin "opencode-pstack"`. If it prints `Plugin is not configured`, run `opencode plugin add github:tuanpep/opencode-pstack` first. Do not pass `--standalone` to either plugin command. Quit an already-open OpenCode window and start it again. The full sequence is [SETUP.md](SETUP.md).
 
 For a local clone, pull the changes and restart the service.
 
