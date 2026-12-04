@@ -1,6 +1,6 @@
 {
   "name": "opencode-pstack",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "OpenCode plugin pack for pstack, thermos, and the bundled workflow",
   "type": "module",
   "main": "index.js",
@@ -16,6 +16,11 @@
     "thermos/opencode",
     "opencode-workflow/skills",
     "opencode-workflow/opencode",
+    "opencode-workflow/factory-triage.js",
+    "opencode-workflow/factory-intake.js",
+    "opencode-workflow/factory-repro.js",
+    "opencode-workflow/factory-fix.js",
+    "opencode-workflow/plane-client.js",
     "opencode-workflow/WORKFLOW.md",
     "opencode-workflow/opencode.json.template",
     "opencode-workflow/models.conf.example"
@@ -32,7 +37,7 @@
     "url": "git+https://github.com/tuanpep/opencode-pstack.git"
   },
   "scripts": {
-    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs",
+    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs",
     "verify": "node scripts/verify-opencode.mjs"
   }
 }

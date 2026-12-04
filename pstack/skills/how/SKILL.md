@@ -96,10 +96,10 @@ Run the full explain flow above (Steps 1-4). You must understand the architectur
 
 ### Step 2. Spawn Critics
 
-After the explanation is complete, spawn the configured architectural critics in one message. On OpenCode, use `worker` for a normal critique and `expert` only where the risk warrants it.
+After the explanation is complete, spawn the configured architectural critics in one message. On OpenCode, use `research` for a normal read-only critique and `expert` only where the risk warrants a judgment.
 
 For each critic:
-- `subagent_type`: `worker` or `expert` on OpenCode, chosen by risk. Use the configured critic model on hosts that support per-Task model selection.
+- `subagent_type`: `research` or `expert` on OpenCode, chosen by risk. Use the configured critic model on hosts that support per-Task model selection.
 - `readonly`: `true`
 
 Read `references/critic-prompt.md` for the prompt template. Each critic gets:

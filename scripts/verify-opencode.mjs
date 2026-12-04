@@ -13,6 +13,7 @@ const expectedAgents = {
     'pure',
     'deep',
     'review',
+    'factory',
     'compat-scan',
     'compat-startup',
     'compat-verify',
@@ -286,8 +287,10 @@ for (const relativePath of new Set(supportedFiles)) {
   }
 }
 
-const testFile = join(repositoryRoot, 'scripts', 'install.test.mjs')
-const test = spawnSync(process.execPath, ['--test', testFile, join(repositoryRoot, 'scripts', 'check-host.test.mjs'), join(repositoryRoot, 'scripts', 'skill-routing.test.mjs')], {
+const testFiles = readdirSync(join(repositoryRoot, 'scripts'))
+  .filter((name) => name.endsWith('.test.mjs'))
+  .map((name) => join(repositoryRoot, 'scripts', name))
+const test = spawnSync(process.execPath, ['--test', ...testFiles], {
   cwd: repositoryRoot,
   stdio: 'inherit',
 })

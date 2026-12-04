@@ -15,7 +15,7 @@ fork it. improve it. make it yours. PRs are welcome!
 ## install for OpenCode
 
 ```bash
-opencode plugin github:tuanpep/opencode-pstack -g
+opencode plugin add github:tuanpep/opencode-pstack
 ```
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../README.md#install-opencode-plugins) to install only pstack or to install into a project `.opencode/` directory.
@@ -27,11 +27,11 @@ Restart OpenCode after installing. Then run `/setup-pstack` to map pstack roles 
 two steps:
 
 1. run [`/setup-pstack`](./skills/setup-pstack/SKILL.md) and choose which models you want.
-2. in the bundled OpenCode workflow, use `code` for clear, cohesive work, `deep` for investigation or uncertain design, and `review` for read-only review. Use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for an explicit playbook or high-risk, cross-cutting work. `pure` provides a single-agent baseline without skills.
+2. in the bundled OpenCode workflow, use `code` for a known home, `deep` for an unknown cause, `factory` to name one station command, and `review` for a blind read-only review. Use [`/poteto-mode`](./skills/poteto-mode/SKILL.md) for an explicit playbook. `pure` provides a single-agent baseline without skills.
 
 new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs.
 
-the other skills are situational; `/poteto-mode` uses them as needed when invoked. in the bundled OpenCode workflow, `research` handles bounded evidence gathering, `worker` handles normal implementation, and `expert` is reserved for trace-backed performance and high-risk reasoning. Those three are leaves: they do not spawn further agents. The lead session orchestrates at most one hop.
+the other skills are situational; `/poteto-mode` uses them as needed when invoked. in the bundled OpenCode workflow, `research` gathers read-only evidence, `worker` owns one implementation or test slice, and `expert` owns one high-risk judgment. Those three are leaves: they do not spawn further agents. `deep` orchestrates at most one hop and verifies the result.
 
 ## usage
 
@@ -200,17 +200,17 @@ automate-me:       /automate-me
 
 ### OpenCode (this plugin's agents)
 
-Tab primaries `code` / `deep` / `review` ship in [`opencode-workflow`](../opencode-workflow/). This plugin installs hidden Task targets, Comment Sicko, and CI watcher:
+Tab primaries `code` / `deep` / `review` / `factory` ship in [`opencode-workflow`](../opencode-workflow/). This plugin installs the leaves those primaries may call:
 
 | Agent | Use for |
 |-------|---------|
-| `research` | Leaf for bounded evidence gathering. Does not spawn. |
-| `worker` | Leaf for normal implementation and focused review. Does not spawn. |
-| `expert` | Leaf for trace-backed performance and high-risk reasoning. Does not spawn. |
+| `research` | Read-only evidence. Does not spawn. |
+| `worker` | One implementation or test slice. Does not review or spawn. |
+| `expert` | One high-risk judgment. Does not spawn. |
 | `poteto-mode` | Hidden compatibility target. |
 | `playbook` | Hidden compatibility target. |
-| `comments` | Comment-only review. |
-| `ci-watcher` | Hidden leaf for PR-attached CI status. Does not spawn. |
+| `comments` | Report redundant comments. Does not edit. |
+| `ci-watcher` | One PR check snapshot. Does not watch or spawn. |
 
 Set `default_agent` to `code` via `opencode-workflow`'s `opencode.json.template`.
 

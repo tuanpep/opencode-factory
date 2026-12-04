@@ -9,12 +9,11 @@
    - **Independent workstreams.** Disjoint files, services, or layers parallelize. Shared writes serialize.
    - **Shared mutable state.** Default to splitting the target (the **separate-before-serializing-shared-state** principle skill). Serialize only for real invariants.
    - **Smallest safe decomposition.** If one owner is best, name why. One owner in this session is the default.
-4. Implement here, inside the home named in step 1. Delegate a unit to `worker` only when it is independent, would flood this context, or needs a different model. Give that unit file paths, the named data shape, and success criteria; review its diff yourself. Use `research` only for bulk evidence this session should not keep. Use `expert` only when a one-way-door design or high-risk boundary needs it. Workers and experts are leaves; they do not spawn. Do not insert a research → expert → worker chain. Arena for implementation only when the user asked or the remaining fork is a one-way door. Comments per **Comments**. Surgical edits, re-ground against the source for upstream-derived files. Port shared-primitive improvements to all consumers and verify each. Commit liberally.
+4. Implement here, inside the home named in step 1. Delegate a unit to `worker` only when it is independent, would flood this context, or needs a different model. Give that unit file paths, the named data shape, and success criteria; review its diff yourself. Use `research` only for bulk evidence this session should not keep. Use `expert` only when a one-way-door design or high-risk boundary needs it. Workers and experts are leaves; they do not spawn. Do not insert a research → expert → worker chain. Arena for implementation only when the user asked or the remaining fork is a one-way door. Comments per **Comments**. Surgical edits, re-ground against the source for upstream-derived files. Port shared-primitive improvements to all consumers and verify each. Commit only when the user explicitly asked.
 5. Verify on the matching surface. "Inconclusive" or wrong-surface is not a pass; flag it.
-6. Rebase into small, ordered commits; stack follow-ups.
-   Use the **sequence-verifiable-units** principle skill, building, verifying, and committing each small unit before the next.
+6. Use the **sequence-verifiable-units** principle skill to build and verify small, ordered units. If the user explicitly asked for commits, commit each unit before the next and stack follow-ups; rebase only when appropriate for that authorized work.
 7. If the design is contested, `interrogate` before shipping.
-8. Run **Opening a PR**.
+8. Run **Opening a PR** only when the user explicitly asked to open a PR.
 
 Code-coupled work (one feature, one migration) stays with one owner in this session. Fan out leaf workers only after the blocking phase, and only for slices that produce independent artifacts. Parent-level fan-out is for audits, cross-subsystem investigations, and competing experiments. Rewrite the checkpoint at phase boundaries; spawn a fresh owner rather than chaining interrupts.
 

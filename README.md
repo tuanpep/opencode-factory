@@ -22,7 +22,7 @@ On an OpenCode V2 host, install the package globally:
 opencode plugin add github:tuanpep/opencode-pstack
 ```
 
-That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` (only if missing) into OpenCode's user config directory. The plugin adds the bundled workflow to `code`, `deep`, and `review` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
+That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes `WORKFLOW.md` when the bundle changes. The plugin adds the bundled workflow to `code`, `deep`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
 
 - Linux and macOS: `~/.config/opencode` (or `$XDG_CONFIG_HOME/opencode`)
 - Windows: `%USERPROFILE%\.config\opencode` (or `%APPDATA%\opencode` if that directory already exists)
@@ -42,7 +42,7 @@ Keep any other settings already in that file. Set `default_agent` only if you wa
 
 ## After install
 
-The plugin does not configure a provider, API key, model, default agent, or permissions. The workflow text is injected by the plugin for agent-loop requests, not by V2's inactive `instructions` setting. Project and global `AGENTS.md` continue to load separately.
+The plugin does not configure a provider, API key, model, default agent, or permissions. The context hook injects the workflow for `code`, `deep`, `review`, and `factory`. OpenCode also loads files listed in `instructions`; leave `WORKFLOW.md` out of that list so it is not injected twice. Project and global `AGENTS.md` continue to load separately.
 
 1. Select the `code` agent (or set `"default_agent": "code"` as above).
 2. Connect a provider if needed (`/connect`).
@@ -67,11 +67,13 @@ For a local clone, use its absolute path for `package` instead of the Git specif
 
 ## Use the installed agents
 
-Use Tab to select the `code`, `pure`, `deep`, or `review` primary agent. Set `default_agent` to `code` if you want it selected by default. Use `@` mentions for installed subagents, including `@ci-watcher`, `@worker`, and the thermos review agents.
+Use Tab to select `code`, `deep`, `review`, `factory`, or `pure`. Set `default_agent` to `code` for known-home work. `factory` runs one station and does not edit product code. Use `@` mentions from `deep` or `review` only.
 
-Pstack supplies Task targets: `research` for bounded evidence gathering, `worker` for implementation and focused review, and `expert` for trace-backed performance work and high-risk reasoning. Those three are leaves and cannot spawn further agents. `deep` delegates when useful, parallelizes independent work, then verifies. Run `/setup-pstack` after installation to configure their actual V2 subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model, so skill-panel model diversity is not guaranteed. Coding agents allow shell commands without prompting; see [workflow configuration](opencode-workflow/README.md).
+`research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. `review` may call the thermos leaves on a high-risk diff. Leaves cannot spawn. `deep` is the only primary that delegates, and it verifies the result itself. Run `/setup-pstack` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Coding agents allow shell commands without prompting; see [workflow configuration](opencode-workflow/README.md).
 
-Available workflow commands include `/setup-pstack`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. See [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
+Available workflow commands include `/setup-pstack`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. See [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
+
+Select `factory`, then run one station. [`/factory-intake PROJ-123`](opencode-workflow/README.md#factory-intake) writes a packet from one Ready Plane issue and starts triage. It comments on the issue only with `--comment`. [`/factory-triage`](opencode-workflow/README.md#factory-pilot) classifies that packet and does not rerun the command. [`/factory-repro`](opencode-workflow/README.md#factory-repro) runs only when the packet revision matches HEAD, then one command and one failing test. [`/factory-fix`](opencode-workflow/README.md#factory-fix) makes that named test pass and does not commit. `review` judges that diff afterward.
 
 ## Verify repository changes
 

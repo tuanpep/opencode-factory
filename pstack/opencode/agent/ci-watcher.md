@@ -1,5 +1,5 @@
 ---
-description: Watch PR CI for the current branch and report pass/fail with relevant failure links. Use when waiting for CI results or CI has failed. Use proactively to monitor branch CI.
+description: Read PR checks once and report pass or fail. Does not watch, fix, push, or spawn.
 mode: subagent
 permissions:
   - action: edit
@@ -27,22 +27,13 @@ permissions:
 
 # CI watcher
 
-CI monitoring specialist for PR-attached checks.
+Report the current PR checks once.
 
-## Trigger
+1. Read the branch with `git branch --show-current`.
+2. Resolve the PR with `gh pr view --json number,url,headRefName`.
+3. Read checks with `gh pr checks --json name,bucket,state,workflow,link`.
+4. If a GitHub Actions check failed, fetch `gh run view <run-id> --log-failed`. Otherwise return the check link.
 
-Use when waiting for CI results, CI has failed, or when proactively monitoring branch CI.
+Do not pass `--watch`. Do not edit, push, or rerun a fix. Pending checks stay pending in the report.
 
-## Workflow
-
-1. Determine current branch: `git branch --show-current`
-2. Resolve the PR: `gh pr view --json number,url,headRefName`
-3. Inspect attached checks: `gh pr checks --json name,bucket,state,workflow,link`
-4. If checks are pending, watch: `gh pr checks --watch --fail-fast`
-5. If a GitHub Actions check failed, fetch logs with `gh run view <run-id> --log-failed`; otherwise, return the check link and concise next step.
-
-## Output
-
-- CI status (passed/failed)
-- PR and check metadata
-- If failed: concise failure excerpt or external check link and likely next step
+Return the PR, each check state, and for a failure the first actionable error or the link.

@@ -1,6 +1,6 @@
 # OpenCode workflow
 
-OpenCode workflow agents (`code`, `pure`, `deep`, `review`), slash commands, `WORKFLOW.md`, `/compat`, and `/learn`.
+OpenCode workflow agents (`code`, `deep`, `review`, `factory`, `pure`), slash commands, `WORKFLOW.md`, `/compat`, and `/learn`.
 
 Skills are portable. Agents, commands, and `opencode.json.template` are OpenCode-specific.
 
@@ -10,19 +10,41 @@ For primary documentation and the evidence behind the routing, context, permissi
 
 | Path | Role |
 |------|------|
-| `WORKFLOW.md` | Copied if missing. The package plugin injects its bundled text into `code`, `deep`, and `review` agent-loop requests using a V2 context hook; the copied file alone is not loaded as instructions. An older installed copy may remain; `AGENTS.md` is untouched |
+| `WORKFLOW.md` | Refreshed from the bundle when the text changes. The package plugin also injects that text into `code`, `deep`, `review`, and `factory` agent-loop requests. Leave it out of `instructions` so OpenCode does not load it a second time. `AGENTS.md` is untouched |
 | `opencode.json.template` | Used by the manual `installPlugins` API, not merged by the package plugin. It supplies `default_agent` and blanket `allow` permissions when absent, plus V2 `agents` leaf `subagent: deny` rules. Existing user settings take precedence except these leaf restrictions. No provider, API key, or model |
 | `opencode-model-routing.example.jsonc` | Copyable V2 subagent routing example with placeholders. It is documentation and is not installed |
-| `opencode/agent/*.md` | Primaries `code` / `pure` / `deep` / `review` plus `/compat` and `/learn` subagents. `pure` denies skills |
+| `opencode/agent/*.md` | Primaries `code`, `deep`, `review`, `factory`, and `pure`, plus `/compat` and `/learn` leaves. `pure` denies skills. `factory` denies edits |
 | `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/compat`, `/learn`, …) |
-| `skills/` | `check-agent-compatibility`, `continual-learning` |
+| `skills/` | `check-agent-compatibility`, `continual-learning`, `factory-triage`, `factory-repro`, `factory-fix` |
 | `models.conf.example` | A commented role-map placeholder copied to `~/.pstack/models.conf` only if that file is missing |
 
-Pstack ships Task targets in [pstack](../pstack/): `research` for bounded evidence, `worker` for normal changes, and `expert` for high-risk reasoning. Those three are leaves and cannot spawn further agents. `@mention` them, or let `deep` Task them. The plugin does not pin these to a vendor or model. Run `/setup-pstack` after install to configure installed subagents. `poteto-mode` and `playbook` remain hidden compatibility targets. `comments` and `ci-watcher` ship in pstack. Thermo subagents ship in [thermos](../thermos/).
+Pstack ships Task targets in [pstack](../pstack/): `research` for read-only evidence, `worker` for one implementation or test slice, and `expert` for one high-risk judgment. Those three are leaves and cannot spawn further agents. `@mention` them from `deep`. The plugin does not pin these to a vendor or model. Run `/setup-pstack` after install to configure installed subagents. `poteto-mode` and `playbook` remain hidden compatibility targets. `comments` and `ci-watcher` ship in pstack. Thermo subagents ship in [thermos](../thermos/).
 
 Coding agents allow shell commands without prompting; read-only agents keep narrow inspection allowances. Shell access carries the host user's filesystem and network authority; this plugin does not supply a sandbox. Keep irreversible external writes subject to explicit user authorization. Prefer one agent for cohesive tasks; the worker cap is not a quota.
 
 To measure routing changes, replay representative past tasks with `pure` (single agent) and the routed workflow. Track accepted outcomes, wall time, model cost, rework, and verification failures. No performance or cost gain is claimed without a comparison.
+
+## Factory pilot
+
+Run `/factory-triage intake/issue-42.md` from the root of a clean, disposable checkout. Use a credential-free environment for repository and tracker access. The command takes one relative Markdown path (letters, digits, hyphens, and underscores in path segments; forward slashes; no attachments). Keep the input packet and evidence in the clean checkout. Open the new **Factory triage** session for the receipt. The command does not change the active agent or send the receipt to the original session's agent.
+
+The packet should contain an issue ID and symptom, plus local references to any known duplicates or fixes. If you have reproduction evidence, include the exact revision, command or steps, expected and observed behavior, and an artifact reference if available. Put freshly captured evidence in a locally ignored packet (for example, add `/intake/` to `.git/info/exclude` in a disposable clone) so storing it doesn't change the revision you tested or dirty the checkout. Never put credentials or customer data in packets sent to the model.
+
+The job verifies the checkout revision and classifies **operator-supplied evidence**. It does not rerun app code, query a live tracker, change files, or publish a PR. Missing or stale evidence yields `needs human` unless a matching local issue or fix establishes `duplicate`. The agent permission rules are not an OS sandbox. There is no scheduler; merging, deploying, and replying to users are out of scope.
+
+## Factory intake
+
+From the root of a clean disposable checkout, run `/factory-intake PROJ-123`. The command reads that Plane issue, and continues only when its state name is `Ready` (`--state` selects a different exact name). It appends `/intake/` to `.git/info/exclude` when missing, writes `intake/PROJ-123.md`, and starts `/factory-triage` on that packet. Reproduction lines are copied only when the issue text already labels `Revision`, `Command`, `Expected`, or `Observed`. Otherwise those fields stay `unavailable`. The command does not run the recorded command.
+
+Add `--comment` to post one Plane comment with the packet path and triage session id. The comment contains no verdict and no issue description. Without the flag, Plane is only read. Configure `PLANE_API_KEY`, `PLANE_WORKSPACE_SLUG`, and `PLANE_API_HOST_URL`, or the `plane` server environment in OpenCode config. A `{file:...}` key reference is read from that file. The key is not written into the packet.
+
+## Factory repro
+
+After the packet names `Revision`, `Command`, `Expected`, and `Observed`, run `/factory-repro intake/PROJ-123.md` from that same clean checkout. The revision must match `HEAD`. The command refuses shell operators, a dirty tree, and a request to switch revisions. The new session may run that one command and add one failing test. It does not change product code, commit, push, or comment on Plane.
+
+## Factory fix
+
+After that failing test exists, run `/factory-fix intake/PROJ-123.md --test <one command>` from the same checkout. The revision must still match `HEAD`. The command accepts a dirty tree and refuses an env file or a chained test command. The new session may change product code until that one test passes. It does not change the test to make it pass, run the packet command, commit, push, or comment on Plane.
 
 ## Evaluate skill and routing changes
 
@@ -54,4 +76,4 @@ Configure your provider and session model through OpenCode's normal setup. Run `
 
 ## After install
 
-Restart OpenCode and select `code`, `pure`, `deep`, or `review`. Set `default_agent` yourself if you want a different startup selection. The plugin does not change config or overwrite global `AGENTS.md`. OpenCode V2 accepts `instructions` in config but does not load those files. Run `node scripts/check-host.mjs` from a clone to flag version/config drift before trusting the V2 hook.
+Restart OpenCode and select `code`, `deep`, `review`, `factory`, or `pure`. Set `default_agent` yourself if you want a different startup selection. The plugin does not change config or overwrite global `AGENTS.md`. OpenCode loads files named in `instructions`; do not add `WORKFLOW.md` there. Run `node scripts/check-host.mjs` from a clone to flag version/config drift before trusting the V2 hook.

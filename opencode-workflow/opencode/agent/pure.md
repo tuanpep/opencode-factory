@@ -13,4 +13,4 @@ permissions:
 
 # Pure
 
-Work directly on the user's request. Do not load or invoke custom skills or route work through the bundled workflow. Use the available tools as needed, and report what you did and what you verified.
+Work directly on the user's request. Do not load custom skills, do not run factory stations, and do not delegate. Report what you did and what you verified.

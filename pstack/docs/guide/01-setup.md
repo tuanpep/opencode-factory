@@ -5,7 +5,7 @@ In this page you install the plugin, pick which models pstack uses, and run your
 ## Install the plugin
 
 ```bash
-opencode plugin github:tuanpep/opencode-pstack -g
+opencode plugin add github:tuanpep/opencode-pstack
 ```
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../../../README.md#install-opencode-plugins) to install only pstack or to install into a project `.opencode/` directory.
@@ -26,10 +26,4 @@ See also the [pstack README](../../README.md) and the full [pstack guide](./READ
 
 ## First task
 
-Once models are mapped, start a real piece of work:
-
-```text
-/poteto-mode <what is broken or missing>. repro first, then fix and verify.
-```
-
-`/poteto-mode` picks a playbook. You do not need to name one.
+Once models are mapped, start on `code` for a known change. For a Ready Plane issue, select `factory` and type the one command it names: `/factory-intake`, `/factory-triage`, `/factory-repro`, or `/factory-fix`. Use `/poteto-mode` only for an explicit playbook.

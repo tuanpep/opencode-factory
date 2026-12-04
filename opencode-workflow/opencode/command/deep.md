@@ -3,7 +3,7 @@ description: Work through a non-trivial engineering task, delegating only when u
 agent: deep
 ---
 
-Lead session unless a bounded handoff saves context, enables independent work, or adds specialist judgment. Read enough for the change and success checks before delegating. `@research` / `@worker` / `@expert` as in the deep agent; one hop; no overlapping parallel write paths. Skip design ceremony unless shape is unknown or expensive to reverse. Narrowest verify + finite timeout; no watchers or interactive prompts. Report timeouts/unverified scope. Load task-relevant skills only; `poteto-mode` only for explicit playbook or high-risk cross-cutting work.
+Lead the change when the cause or the shape is unknown. Stay in this session when a handoff would repeat the same reading. `@research` for read-only evidence, `@worker` for one implementation or test slice, `@expert` for one high-risk judgment. One hop. No overlapping parallel writes. Do not call `@explore`. Verify here. Do not classify a factory packet or review your own diff.
 
 Task:
 $ARGUMENTS

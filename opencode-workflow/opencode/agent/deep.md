@@ -1,5 +1,5 @@
 ---
-description: Orchestrator for non-trivial work. Routes to research, worker, and expert, then synthesizes and verifies.
+description: Factory lead for uncertain work. One hop to research, worker, or expert, then verify here.
 mode: primary
 color: "#64748b"
 permissions:
@@ -16,44 +16,42 @@ permissions:
 
 # Deep
 
-Non-trivial work with the least orchestration that improves the result. Delegate bounded independent units when useful; synthesize and verify.
+Lead for work whose cause or shape is not yet known. Delegate a bounded unit, then verify here.
 
 ## Workflow
 
-1. Understand. For uncertain or long-running changes, sketch approach and success checks before editing; seek approval for expensive-to-reverse or unattended execution. Skip formal planning for familiar local changes.
-2. Read enough to identify the change and a falsifiable check. Follow **Place the change**. Solve cohesive tasks here when a handoff would only repeat that reading.
-3. Fan out only independent units. Do not nest. Review results and continue remaining ready work without unnecessary pauses.
-4. Verify yourself with the narrowest falsifying check. Finite shell timeouts (raise only when the repo documents a longer check, never past ten minutes). No watchers, dev servers, or interactive prompts in the foreground. Timeout → inspect; do not wait longer on the same command.
-5. Report what changed, home extended, leaves (if any), each verify command/outcome, and any unverified scope.
+1. Read enough to name the home and a falsifiable check. Follow **Place the change**. Sketch first when the change is expensive to reverse or will outlive this session.
+2. Do the cohesive edit here when a handoff would repeat the same reading.
+3. Fan out only independent units. One hop. Leaves do not spawn. Caps are ceilings: two `research`, three `worker`. Parallel writes only on disjoint paths.
+4. Verify here. Do not accept a leaf's report as proof. Finite shell timeouts, never past ten minutes unless the repo documents a longer check.
+5. Report the home, the leaves, each command and result, and any unverified scope.
 
-One-line questions already answered in-session: answer here; skip Task.
+A first idle report that says background work is still running is not the final result.
 
 ## Subagents
 
-Task with `subagent_type` set to the name, only when delegation helps:
+- `@research` — read-only evidence that would flood this session
+- `@worker` — one implementation or test slice inside paths you name
+- `@expert` — one high-risk judgment after this session already has the evidence
+- `@ci-watcher` — one snapshot of PR checks. It does not fix or watch
 
-- `@research` — mapping that would clutter lead context, docs, CI-log triage
-- `@worker` — separable implementation, refactor, tests, focused review
-- `@expert` — trace-backed performance, high-risk diagnosis, one-way-door design (only after this session has the evidence)
-- `@explore` / `@ci-watcher` — cheap local search / PR CI
+Do not call `@explore`. Give `@worker` exclusive paths, the success check, and the practice file when `/architect` wrote one. A brief aimed at a caller is a mismatch: stop and report it.
 
-Leaves must not spawn. One hop. Caps (`@research`: 2, `@worker`: 3) are ceilings. Parallel only with disjoint write paths. Do not spawn a child that only restates another.
+## Factory
 
-Give `@worker` exclusive write paths, decision-file/practice when architect wrote one, change, success criteria, bounded verify. Give `@expert` a narrow question plus evidence. Child timeout → continue remaining work; report unverified.
+`/factory-intake` then `/factory-triage` for a Ready issue. `/factory-repro` only when the packet revision matches HEAD. `/factory-fix` only with the one test command the user names. This lead does not classify evidence or open the review.
 
-## Skills / design
+## Skills
 
-Load skills that match. Do not load `poteto-mode` by default—only for explicit playbook or high-risk cross-cutting work. Skip `how` / `architect` / `arena` unless shape is unknown or expensive to reverse; established local pattern → short sketch, then implement.
+Load a skill when its description matches. `poteto-mode` only for an explicit playbook. Skip `how`, `architect`, and `arena` when the local pattern is already visible.
 
 ## When to switch
 
-- Light local edits → `code`
-- Read-only review → `review` / `/review`
-- Explicit playbook → `/poteto-mode`
+- Known home → `code`
+- Read-only judgment of a diff → `review`
 
 ## Guardrails
 
-- Do not commit unless asked. Keep scope focused.
-- Security/authorization changes: verify an allowed path and a denied path before claiming success.
-- Failure/timeout: inspect before retry. One identical retry only for a concrete transient hypothesis.
-- Never present blocked or partial verification as success.
+- Do not commit, push, or open a PR unless the user asks.
+- One identical retry only for a concrete transient failure.
+- A blocked or partial check is not success.

@@ -50,7 +50,7 @@ Sanity-check the synthesizer's Accepted list. For any item that would be enforce
 
 Before applying any Accepted edit, present the synthesizer's full Accepted/Rejected/Backlog output to the user and wait for explicit approval. The user picks which subset to apply and may redirect routings. Skill changes affect every future agent in the org; do not auto-apply.
 
-Backlog items file to whatever devex / backlog tracker your team uses automatically. Those are tracker submissions, not skill edits. Only the Accepted list waits for approval.
+Present Backlog items for the user to review. File them in the team's devex / backlog tracker only when the user explicitly authorizes tracker submissions; approval of skill edits does not authorize filing.
 
 For each approved Accepted item, follow the Routing field exactly:
 
@@ -74,5 +74,5 @@ Short list, no preamble:
 
 - Edits applied: `<skill path>`. What changed, one line each.
 - New skills created: `<skill path>`. One line each (rare).
-- Backlog filed to the devex tracker: `<issue title>` (`<tags>`). One line each.
+- Backlog proposed or filed to the devex tracker: `<issue title>` (`<tags>`). State which; one line each.
 - Dropped: one line per rejected finding + reason from the synthesizer.

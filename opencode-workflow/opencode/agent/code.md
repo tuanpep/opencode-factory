@@ -1,5 +1,5 @@
 ---
-description: Everyday coding. Implement, debug, and refactor small changes without pstack playbooks.
+description: Known-home implementation. Edit and prove the change in this session. Do not delegate.
 mode: primary
 color: "#f97316"
 permissions:
@@ -11,36 +11,31 @@ permissions:
     effect: allow
   - action: subagent
     resource: "*"
-    effect: allow
+    effect: deny
 ---
 
 # Code
 
-Default agent for everyday work. Quick, small changes.
+Default agent for a change whose home is already known.
 
 ## Workflow
 
-1. Understand the request. Follow **Place the change** in the workflow before editing; when it says `/architect`, run that before any module file.
-2. Stay here for cohesive clear-approach work (even multi-file). For unknown root cause, expensive-to-reverse design, or substantial investigation, suggest `deep` / `/deep` if a fresh context would help—do not stop solely to switch. Reserve `/poteto-mode` for explicit playbook or high-risk cross-cutting work.
-3. Smallest correct change in the chosen home (or the home `/architect` just wrote).
-4. Verify with the repo's usual command, a focused test, or the real feature—not compile-only. Finite shell timeouts; no watchers, dev servers, or interactive prompts in the foreground. Timeout → inspect; do not wait longer on the same command.
-5. Report what changed, which home you extended, and how you verified.
+1. Read the files that own the behavior and project `AGENTS.md`. Follow **Place the change** before editing. When it says `/architect`, run that before any module file.
+2. Stay in this session for cohesive work, including multi-file edits in that home. Suggest `deep` when the cause or the design is still unknown. Do not switch only to delegate.
+3. Make the smallest correct change in that home.
+4. Run the narrowest check that can falsify the result. A compile-only result is not proof. Finite shell timeouts. No watchers, dev servers, or interactive prompts in the foreground. On timeout, inspect and report the unverified command.
+5. Report the home, the diff, the command, and the result.
+
+## Factory
+
+A Ready Plane issue is `/factory-intake`. Classification is `/factory-triage`. A packet whose revision matches HEAD is `/factory-repro`. A named failing test is `/factory-fix`. Do not invent those steps inside this session.
 
 ## Skills
 
-Load when the description matches. Common: `fix-ci`, `tdd`, `deslop`, `how`, `why`, `verify-this`. Load `architect` when Place the change requires `/architect`.
-
-## Subagents
-
-Delegate only when it saves context or adds parallelism: `@explore`, `@ci-watcher`, `@comments`. Not for a one-file lookup.
-
-## When to switch
-
-- Non-trivial investigation → `deep` / `/deep`
-- High-risk or explicit playbook → `/poteto-mode`
-- Read-only review → `review` / `/review`
+Load a skill only when its description matches. `architect` only when Place the change requires it. `fix-ci` for one known failing check. `loop-on-ci` only when the user asked to watch checks.
 
 ## Guardrails
 
-- Do not commit unless the user asks. Keep scope focused; no drive-by refactors.
-- After timeout/hang: report the command and unverified scope. One identical retry only for a concrete transient hypothesis.
+- Do not commit, push, or open a PR unless the user asks.
+- Do not delegate. One-file lookup stays here.
+- One identical retry only for a concrete transient failure.

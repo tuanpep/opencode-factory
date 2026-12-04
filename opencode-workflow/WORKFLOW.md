@@ -1,32 +1,39 @@
 # OpenCode development workflow
 
-When the package plugin is active, its V2 context hook adds this text to agent-loop model requests for `code`, `deep`, and `review` only. It does not replace project `AGENTS.md`. `pure`, built-ins, and subagents use their own prompts.
+The plugin injects this text for `code`, `deep`, `review`, and `factory`. It does not replace project `AGENTS.md`. `pure` and leaves use their own prompts.
+
+## Stations
+
+- `code` — known home. Edit and prove in this session. Do not delegate.
+- `deep` — unknown cause or shape. One hop, then verify here.
+- `factory` — one station command. No product edits.
+- `review` — judge the diff, the stated problem, and the proof. The implementer's notes are not evidence.
+- `pure` — no skills and no factory.
+
+Leaves do not spawn. `@research` returns read-only evidence. `@worker` owns one implementation or test slice. `@expert` owns one high-risk judgment. `@ci-watcher` reads PR checks once. `@comments` reports comment candidates. `@thermos-review` and `@thermos-quality` judge a high-risk diff.
+
+## Factory
+
+The user types the station command. `factory` names that command and does not start it. `/factory-intake` writes one packet from a Ready Plane issue and starts triage. `/factory-triage` classifies that packet and does not rerun the command. `/factory-repro` runs only when the packet revision matches HEAD, then one command and one failing test. `/factory-fix intake/PROJ-123.md --test <one command>` makes that test pass and does not commit. `review` is a later session.
 
 ## Daily loop
 
-1. **Understand.** Read relevant files and project `AGENTS.md`. Read `docs/agent-progress.md` when it exists. Do not initialize tracking automatically.
-2. **Implement.** When the owning module is not obvious, follow **principle-extend-the-existing-home**. Familiar one-file changes skip that search. Smallest viable diff in that home. Plan only when the approach is uncertain or the run is long/unattended.
-3. **Verify.** Narrowest check that can falsify the result; broaden for risk. Finite shell timeouts. Distinguish environment failures from product failures.
-4. **Review / ship / learn.** Diff before merge (`/review`, `/thermos` when high-risk). `/ship` only when asked to commit or open a PR. `/learn` only for durable verified facts. Cross-session handoff: `docs/agent-progress.md` when useful.
+1. **Understand.** Read the owning files and project `AGENTS.md`. Read `docs/agent-progress.md` when it exists.
+2. **Implement.** Smallest change in the existing home. Plan only when the approach is uncertain.
+3. **Verify.** Narrowest check that can falsify the result. Finite shell timeouts.
+4. **Review.** `/review` on the diff and the proof. `/ship` only when the user asked to commit or open a PR. `/learn` only for a durable verified fact.
 
 ## Place the change
 
-When the owning module is not obvious, follow **principle-extend-the-existing-home**. Extend the matching sibling module. A UI file does not import the database. An API route may.
-
-A new project, package, or top-level module has no home yet. Stop. Run `/architect` and write no module files until that skill has written its Practice section. Pass chosen paths to workers; a brief aimed at a caller is a mismatch—stop and report.
+When the owning module is not obvious, follow **principle-extend-the-existing-home**. A new project, package, or top-level module has no home yet. Stop. Run `/architect` and write no module files until that skill has written its Practice section.
 
 ## Delegation
 
-One hop only. Stay in the lead when a handoff would repeat reading. `@research` for broad read-only evidence, `@worker` for separable implementation, `@expert` for high-risk or trace-backed reasoning. Parallelize only independent disjoint write paths (ceilings: two research, three workers—not quotas). Synthesize and verify in the lead.
-
-## Design
-
-Most changes need no `how` / `architect` / `arena`. Run that only for a one-way door whose shape is still unknown with two or more structurally distinct designs. No-home → `/architect`. Established local pattern → short sketch, then code.
+`code` and `factory` do not delegate. `deep` fans out only independent units: at most two `@research` and three `@worker` calls, with disjoint write paths. Verify in `deep`. Do not call `@explore`.
 
 ## Guardrails
 
-- Commit, push, PR, deploy, production migration, delete of persistent/external data, customer-facing sends, or other irreversible external writes only when the user explicitly asked. Tool approval is not authorization.
-- No force-push to a shared branch. Keep the diff scoped; no drive-by refactors.
-- Prefer deleting pass-throughs and unused code; keep the layer that owns the behavior.
-- Noisy or finished context → fresh session with a short outcome and verification summary.
-- After timeout/hang: inspect evidence, continue remaining ready work, report the unverified command. One identical retry only for a concrete transient hypothesis—do not raise the same timeout and wait.
+- Commit, push, PR, deploy, production migration, delete of persistent data, or a customer-facing send only when the user asked. Tool approval is not that request.
+- No force-push to a shared branch. Keep the diff scoped.
+- Prefer deleting pass-throughs. Keep the layer that owns the behavior.
+- After a timeout, report the unverified command. One identical retry only for a concrete transient failure.

@@ -24,7 +24,15 @@ test('V2 setup installs assets and activates workflow without changing config or
     writeFileSync(join(destination, 'agents', 'fox.md'), 'existing\n')
     const hooks = []
     const { default: plugin } = await import('../index.js')
-    await plugin.setup({ options: {}, session: { hook: async (name, fn) => hooks.push([name, fn]) } })
+    const registrations = []
+    const registry = { transform: async (fn) => registrations.push(fn) }
+    await plugin.setup({ options: {}, agent: registry, command: registry, session: { hook: async (name, fn) => hooks.push([name, fn]) } })
+    assert.equal(registrations.length, 7)
+    const added = []
+    for (const register of registrations) {
+      await register({ update(_id, apply) { apply({}) }, add(command) { added.push(command.name) } })
+    }
+    assert.deepEqual(added.sort(), ['factory-fix', 'factory-intake', 'factory-repro', 'factory-triage'])
     assert.equal(hooks.length, 1)
     assert.equal(hooks[0][0], 'context')
     const event = { agent: 'code', system: [{ type: 'text', text: 'existing system' }] }
@@ -34,7 +42,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     const pureEvent = { agent: 'pure', system: [{ type: 'text', text: 'existing system' }] }
     hooks[0][1](pureEvent)
     assert.deepEqual(pureEvent.system, [{ type: 'text', text: 'existing system' }])
-    for (const agent of ['deep', 'review']) {
+    for (const agent of ['deep', 'review', 'factory']) {
       const event = { agent, system: [] }
       hooks[0][1](event)
       assert.match(event.system[0].text, /# OpenCode development workflow/)
@@ -46,7 +54,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     }
     assert.equal(readFileSync(config, 'utf8'), '{"plugins":["other"]}\n')
     assert.equal(readFileSync(join(destination, 'AGENTS.md'), 'utf8'), 'user instructions\n')
-    assert.equal(readFileSync(join(destination, 'WORKFLOW.md'), 'utf8'), 'my workflow\n')
+    assert.equal(readFileSync(join(destination, 'WORKFLOW.md'), 'utf8'), readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'))
     assert.equal(readFileSync(join(destination, 'agents', 'fox.md'), 'utf8'), 'existing\n')
     assert.equal(existsSync(join(destination, 'agents', 'code.md')), true)
     assert.equal(existsSync(join(destination, 'commands', 'setup-pstack.md')), true)
@@ -121,6 +129,10 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
     assert.equal(existsSync(join(destination, 'agents', 'worker.md')), true)
     assert.equal(existsSync(join(destination, 'agents', 'thermos-review.md')), true)
     assert.equal(existsSync(join(destination, 'commands', 'review.md')), true)
+    assert.equal(existsSync(join(destination, 'skills', 'factory-triage', 'SKILL.md')), true)
+    assert.equal(existsSync(join(destination, 'skills', 'factory-triage', 'references', 'packet-template.md')), true)
+    assert.equal(existsSync(join(destination, 'skills', 'factory-repro', 'SKILL.md')), true)
+    assert.equal(existsSync(join(destination, 'skills', 'factory-fix', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'WORKFLOW.md')), true)
     const configPath = existsSync(join(destination, 'opencode.json'))
       ? join(destination, 'opencode.json')

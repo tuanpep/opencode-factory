@@ -303,7 +303,8 @@ export function installPlugins(options = {}) {
     if (existsSync(workflow)) {
       mkdirSync(destination, { recursive: true })
       const target = join(destination, 'WORKFLOW.md')
-      if (!existsSync(target)) copyFileSync(workflow, target)
+      const next = readFileSync(workflow)
+      if (!existsSync(target) || !readFileSync(target).equals(next)) copyFileSync(workflow, target)
     }
 
     const template = join(pluginRoot, 'opencode.json.template')

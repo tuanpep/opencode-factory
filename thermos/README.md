@@ -5,7 +5,7 @@
 ## Install
 
 ```bash
-opencode plugin github:tuanpep/opencode-pstack -g
+opencode plugin add github:tuanpep/opencode-pstack
 ```
 
 That command is the same on Windows, macOS, and Linux. See the [repository install section](../README.md#install-opencode-plugins) to install only thermos or to install into a project `.opencode/` directory.

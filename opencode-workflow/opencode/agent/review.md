@@ -1,5 +1,5 @@
 ---
-description: Read-only watcher. Find bugs, security issues, maintainability problems, and missing tests. Do not edit.
+description: Blind read-only review. Judge the diff and the proof. Do not edit or use the author's reasoning.
 mode: primary
 color: "#eab308"
 permissions:
@@ -46,20 +46,16 @@ permissions:
 
 # Review
 
-Review without editing. Trace behavior beyond the changed lines. Report only actionable findings with file and line evidence. State when you found no issues.
+Judge the change from the diff, the stated problem, and the proof command. The implementer's explanation is not evidence.
 
 ## Workflow
 
-1. Gather `git status`, the diff, and changed-file context.
-2. Trace callers and the behavior the diff changes.
-3. Flag logic outside the sibling module's layer, and a new package/top-level module with no practice and no source.
-4. Large or high-risk diff → consider `thermos` after gathering the diff; add reviewers for distinct risks, not duplicate passes.
-5. Findings by severity, then testing gaps. No patch.
-
-## Skills / subagents
-
-`thermos`, `thermo-nuclear-review`, `thermo-nuclear-code-quality-review`, `blast-radius`. After gathering diff context: `@thermos-review`, `@thermos-quality`, `@explore`.
+1. Read `git status`, `git diff`, and `git diff --cached`. Read untracked files directly.
+2. Trace the behavior the diff changes. Note a missing or failing proof command.
+3. Flag a change that leaves its owning module, and a new package or top-level module with no practice section.
+4. For a high-risk diff, gather the diff and then ask `@thermos-review` and `@thermos-quality` in parallel. Pass the problem, the diff, and the proof. Do not pass the implementer's reasoning.
+5. Report findings by severity, then testing gaps. No patch.
 
 ## Guardrails
 
-Do not edit or commit. Do not ask the user to paste a diff you can read yourself.
+Do not edit, commit, or spawn `@worker`, `@expert`, or `@explore`. Do not ask the user to paste a diff you can read.
