@@ -1,7 +1,7 @@
 {
   "name": "opencode-factory",
-  "version": "0.3.1",
-  "description": "OpenCode plugin for supervised software development, code review, and local Beads intake and triage.",
+  "version": "0.4.0",
+  "description": "OpenCode plugin for supervised development, Verify and Replay, code review, and local Beads intake and triage.",
   "type": "module",
   "main": "index.js",
   "exports": {
@@ -32,6 +32,7 @@
     "thermos",
     "opencode-plugin",
     "code-review",
+    "verify-and-replay",
     "beads"
   ],
   "license": "MIT",
@@ -44,7 +45,7 @@
   },
   "homepage": "https://github.com/tuanpep/opencode-pstack#readme",
   "scripts": {
-    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs scripts/init-repo.test.mjs scripts/beads-integration.test.mjs",
+    "test": "node --test scripts/install.test.mjs scripts/check-host.test.mjs scripts/skill-routing.test.mjs scripts/factory-triage.test.mjs scripts/factory-intake.test.mjs scripts/factory-repro.test.mjs scripts/factory-fix.test.mjs scripts/verify-replay.test.mjs scripts/init-repo.test.mjs scripts/beads-integration.test.mjs",
     "verify": "node scripts/verify-opencode.mjs"
   }
 }

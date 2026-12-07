@@ -54,6 +54,8 @@ test('V2 setup installs assets and activates workflow without changing config or
       const event = { agent, system: [] }
       hooks[0][1](event)
       assert.match(event.system[0].text, /# OpenCode development workflow/)
+      assert.ok(event.system[0].text.includes("explicitly requests **compact evidence mode**"))
+      assert.match(event.system[0].text, /summaries do not replace proof/)
     }
     for (const agent of ['research', 'worker', 'build']) {
       const event = { agent, system: [] }

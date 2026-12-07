@@ -201,12 +201,25 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
           ['read', 'README.md', 'allow'],
           ['shell', 'git status', 'allow'],
           ['shell', 'git status --short', 'allow'],
+          ['shell', 'git status --short --branch', 'allow'],
+          ['shell', 'git status --porcelain=v1', 'allow'],
+          ['shell', 'git diff', 'allow'],
+          ['shell', 'git diff --stat', 'allow'],
+          ['shell', 'git diff --name-only', 'allow'],
+          ['shell', 'git diff --check', 'allow'],
+          ['shell', 'git diff --cached', 'allow'],
+          ['shell', 'git diff --cached --stat', 'allow'],
           ['edit', 'README.md', 'deny'],
           ['shell', 'git status && touch changed.txt', 'deny'],
+          ['shell', 'git diff --output=changed.txt', 'deny'],
+          ['shell', 'git diff --check && touch changed.txt', 'deny'],
+          ['shell', 'git log --format=%H', 'deny'],
           ['shell', 'rm -rf src', 'deny'],
         ]
         if (agentFile === 'research.md') {
           expected.push(['subagent', 'explore', 'deny'])
+          expected.push(['shell', 'git log', 'allow'])
+          expected.push(['shell', 'git log -1 --oneline', 'allow'])
           expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs https://example.com', 'allow'])
           expected.push(['shell', 'curl https://example.com', 'deny'])
         }

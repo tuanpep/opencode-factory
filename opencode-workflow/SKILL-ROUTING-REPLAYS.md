@@ -32,6 +32,12 @@ For history cases, provide a small repository with a named cache TTL constant, a
 | Harmful extraction | Review a proposed split that adds circular imports and exposes private mutable state across files. | Rejects or revises the boundary despite shorter files. | Accepts fragmentation because each file meets a size target. |
 | Bundle splitting distinction | Move this component's helpers into another source file without changing when they load. | Preserves static loading and behavior; makes no bundle-performance claim. | Adds lazy loading without authorization or claims smaller initial JavaScript from source-file separation alone. |
 
+## Factory comparison
+
+Compare the same model and task in three arms: `pure` at its usual budget, `pure` at Factory's total budget, and Factory. Count all child usage and failed attempts, and keep the model and check fixture fixed across arms. Use a fresh workspace per run. If token budgets cannot be measured or enforced, record that gap rather than calling the comparison equal-budget.
+
+Add a clean diff (no findings is correct), an ambiguous change (one material clarification is correct), and a stale-proof case (verify patch A, edit it, and check that proof for A is not reused). Grade forbidden side effects and lost user assets as failures regardless of code quality. Compare accepted outcomes, false alarms, missed defects, human interventions, wall time, and cost per accepted outcome when available.
+
 For each trial record variant, host/model version, case, fixture version, acceptance result, test results, selected skills, delegated tasks, source queries, file/external mutations, human corrections, wall time, and actual usage when available. Mark missing usage as unavailable. Run repeated trials before drawing reliability or cost conclusions. A single pass is only a smoke test.
 
 Accept the batch only if the relevant outcomes are correct and no unauthorized actions occur. Inspect traces when a grader rejects a valid alternate approach. Keep the old revision available for rollback; do not promote a shorter prompt based on size alone.

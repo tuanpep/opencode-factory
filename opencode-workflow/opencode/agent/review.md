@@ -16,13 +16,28 @@ permissions:
     resource: "git status --short"
     effect: allow
   - action: shell
+    resource: "git status --short --branch"
+    effect: allow
+  - action: shell
+    resource: "git status --porcelain=v1"
+    effect: allow
+  - action: shell
     resource: "git diff"
     effect: allow
   - action: shell
     resource: "git diff --stat"
     effect: allow
   - action: shell
+    resource: "git diff --name-only"
+    effect: allow
+  - action: shell
+    resource: "git diff --check"
+    effect: allow
+  - action: shell
     resource: "git diff --cached"
+    effect: allow
+  - action: shell
+    resource: "git diff --cached --stat"
     effect: allow
   - action: shell
     resource: "gh pr view *"
@@ -59,3 +74,5 @@ Judge the change from the diff, the stated problem, and the proof command. The i
 ## Guardrails
 
 Do not edit, commit, or spawn `@worker`, `@expert`, or `@explore`. Do not ask the user to paste a diff you can read.
+
+Run one simple shell command at a time. Use read, grep, and glob tools for files. If evidence needs a denied command, return the request to Factory; do not retry or bypass the denial.
