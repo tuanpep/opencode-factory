@@ -23,7 +23,7 @@ On an OpenCode V2 host, install the package globally:
 opencode plugin add github:tuanpep/opencode-pstack
 ```
 
-That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes `WORKFLOW.md` when the bundle changes. The plugin adds the bundled workflow to `code`, `deep`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
+That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes installer-owned files only when they are unchanged locally. Existing files without an ownership record are preserved, including files from earlier installs. The plugin adds the bundled workflow to `code`, `deep`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
 
 - Linux and macOS: `~/.config/opencode` (or `$XDG_CONFIG_HOME/opencode`)
 - Windows: `%USERPROFILE%\.config\opencode` (or `%APPDATA%\opencode` if that directory already exists)
@@ -62,7 +62,7 @@ To limit which bundles are copied, set plugin options in `opencode.json`:
 }
 ```
 
-Valid `plugins` values are `pstack`, `thermos`, and `opencode-workflow`. The default is all three.
+Valid `plugins` values are `pstack`, `thermos`, and `opencode-workflow`. The default is all three. Bundle selection limits what this load installs; it does not remove previously installed global files, which another project may still use.
 
 For a local clone, use its absolute path for `package` instead of the Git specifier.
 
@@ -72,9 +72,9 @@ Talk to `factory` about the task. It dispatches work and reports the results; `c
 
 `research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
 
-Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses the station tools when appropriate. See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
+Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses intake and triage when appropriate. The repro and fix slash commands report a blocker rather than executing issue-supplied commands or accepting an unverified test handoff. See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
 
-Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. Beads (`bd`) must be installed and initialized in the repository. Station tools start linked child sessions whose final replies return to Factory. Later stages require evidence and successful results; Factory reports blockers instead of assuming success. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
+Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. Beads (`bd`) must be installed and initialized in the repository. Intake and triage check permission before starting a linked child session. The child’s final reply returns to Factory. Use the normal supervised development path after triage, with a trusted project test and fresh verification. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
 
 Factory routes by task: a small change can use one implementer and a focused check, while independent research or implementation slices can run concurrently. The default policy is at most four active child sessions overall, including at most two researchers and three workers; this is an instruction, not a hard runtime limit. Parallel writers need disjoint paths, and shared-resource verification is coordinated.
 

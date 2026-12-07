@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { addFactoryTool } from './factory-tool.js'
+import { addFactoryTool, authorizeFactory } from './factory-tool.js'
 import { openFactoryTriage } from './factory-triage.js'
 
 const usage = 'Usage: /factory-intake <beads-id>'
@@ -46,7 +46,7 @@ export async function runFactoryIntake(ctx, { sessionID, text, attachments = fal
   if (typeof directory !== 'string' || !directory) throw new Error('Factory intake needs a session checkout directory.')
   const git = overrides.git ?? realGit
   const files = overrides.files ?? realFiles
-  if (git(directory, ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1']).trim()) {
+  if (git(directory, ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all']).trim()) {
     throw new Error('Checkout is dirty. Factory intake only writes into a clean disposable checkout.')
   }
   const getIssue = overrides.getIssue ?? readBeadsIssue
@@ -66,7 +66,7 @@ export async function runFactoryIntake(ctx, { sessionID, text, attachments = fal
     files.ensureIgnored(excludePath)
     const { fields, symptom } = evidenceFields(typeof issue.description === 'string' ? issue.description : '')
     files.write(packetPath, renderFactoryPacket({ key, title: clip(issue.title.replace(/\s+/g, ' '), 200), repository: basename(directory) || 'unknown', symptom, fields }))
-    if (git(directory, ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1']).trim()) {
+    if (git(directory, ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all']).trim()) {
       files.remove(packetPath)
       throw new Error('Intake packet is visible to git. Add /intake/ to the checkout exclude list and retry.')
     }
@@ -85,6 +85,7 @@ export async function registerFactoryIntake(ctx, overrides = {}) {
     name: 'factory-intake',
     description: 'Read one local Beads issue, write an intake packet, and start triage.',
     async execute({ sessionID, prompt }) {
+      await authorizeFactory(ctx, sessionID, 'factory-intake')
       await run(sessionID, prompt.text ?? '', Boolean(prompt.files?.length || prompt.agents?.length || prompt.skills?.length))
     },
   }))

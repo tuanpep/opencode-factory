@@ -14,7 +14,6 @@ export default {
       destination: globalConfigDir(),
       plugins,
       configure: false,
-      cleanup: false,
     })
     if (!plugins || plugins.includes('opencode-workflow')) {
       await registerFactoryTriage(ctx)

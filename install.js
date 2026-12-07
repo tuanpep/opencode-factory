@@ -1,6 +1,7 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const PLUGIN_PACKAGE_NAME = 'opencode-factory'
@@ -11,21 +12,6 @@ export const PLUGIN_SPECIFIERS = [
 ]
 export const DEFAULT_PLUGINS = ['pstack', 'thermos', 'opencode-workflow']
 export const ALL_PLUGINS = [...DEFAULT_PLUGINS]
-
-const STALE_AGENTS = ['coding-agent.md', 'review-agent.md', 'rigor.md', 'playbook.md', 'dev.md', 'audit.md', 'pip.md', 'owl.md', 'bear.md', 'fox.md', 'hawk.md', 'wolf.md']
-const STALE_COMMANDS = ['rigor.md']
-const STALE_SKILL_DIRS = [
-  'check-compiler-errors',
-  'fix-merge-conflicts',
-  'get-pr-comments',
-  'make-pr-easy-to-review',
-  'new-branch-and-pr',
-  'pr-review-canvas',
-  'run-smoke-tests',
-  'weekly-review',
-  'what-did-i-get-done',
-  'workflow-from-chats',
-]
 
 export function packageRoot() {
   return dirname(fileURLToPath(import.meta.url))
@@ -104,11 +90,11 @@ export function mergeConfig(dest, template) {
   return out
 }
 
-function copyDirectory(source, target) {
+function copyDirectory(source, target, install, safeDirectory) {
   if (!existsSync(source) || !statSync(source).isDirectory()) {
     return
   }
-  mkdirSync(target, { recursive: true })
+  safeDirectory(target)
   for (const entry of readdirSync(source, { withFileTypes: true })) {
     if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db') {
       continue
@@ -116,11 +102,9 @@ function copyDirectory(source, target) {
     const from = join(source, entry.name)
     const to = join(target, entry.name)
     if (entry.isDirectory()) {
-      copyDirectory(from, to)
+      copyDirectory(from, to, install, safeDirectory)
     } else if (entry.isFile()) {
-      if (!existsSync(to) || !readFileSync(to).equals(readFileSync(from))) {
-        copyFileSync(from, to)
-      }
+      install(from, to)
     }
   }
 }
@@ -204,30 +188,6 @@ function mergeJsonFile(templatePath, destPath) {
   writeFileSync(destPath, `${JSON.stringify(mergeConfig(dest, template), null, 2)}\n`, 'utf8')
 }
 
-function removeStale(destination) {
-  const agentsDir = join(destination, 'agents')
-  for (const name of STALE_AGENTS) {
-    const path = join(agentsDir, name)
-    if (existsSync(path)) {
-      rmSync(path, { force: true })
-    }
-  }
-  const skillsDir = join(destination, 'skills')
-  for (const name of STALE_SKILL_DIRS) {
-    const path = join(skillsDir, name)
-    if (existsSync(path)) {
-      rmSync(path, { recursive: true, force: true })
-    }
-  }
-  const commandsDir = join(destination, 'commands')
-  for (const name of STALE_COMMANDS) {
-    const path = join(commandsDir, name)
-    if (existsSync(path)) {
-      rmSync(path, { force: true })
-    }
-  }
-}
-
 export function installPlugins(options = {}) {
   const root = options.root ?? packageRoot()
   const plugins = options.plugins?.length ? options.plugins : DEFAULT_PLUGINS
@@ -242,32 +202,101 @@ export function installPlugins(options = {}) {
       throw new Error(`Unknown plugin directory: ${name}`)
     }
 
-    copyDirectory(join(pluginRoot, 'skills'), join(destination, 'skills'))
-    copyDirectory(join(pluginRoot, 'opencode', 'agent'), join(destination, 'agents'))
-    copyDirectory(join(pluginRoot, 'opencode', 'command'), join(destination, 'commands'))
-
-    const workflow = join(pluginRoot, 'WORKFLOW.md')
-    if (existsSync(workflow)) {
-      mkdirSync(destination, { recursive: true })
-      const target = join(destination, 'WORKFLOW.md')
-      const next = readFileSync(workflow)
-      if (!existsSync(target) || !readFileSync(target).equals(next)) copyFileSync(workflow, target)
-    }
-
-    const template = join(pluginRoot, 'opencode.json.template')
-    if (options.configure !== false && existsSync(template)) {
-      mergeJsonFile(template, configFilePath(destination))
-    }
-
-    const modelsExample = join(pluginRoot, 'models.conf.example')
-    const modelsDest = join(homedir(), '.pstack', 'models.conf')
-    if (samePath(destination, globalConfigDir()) && existsSync(modelsExample) && !existsSync(modelsDest)) {
-      mkdirSync(dirname(modelsDest), { recursive: true })
-      copyFileSync(modelsExample, modelsDest)
-    }
   }
 
-  if (options.cleanup === true) removeStale(destination)
+  mkdirSync(destination, { recursive: true })
+  if (!lstatSync(destination).isDirectory()) throw new Error(`Unsafe installer destination: ${destination}`)
+  const safeDirectory = (directory) => {
+    const parts = relative(destination, directory).split(sep).filter(Boolean)
+    let current = destination
+    for (const part of parts) {
+      if (part === '..') throw new Error('Unsafe installer path')
+      current = join(current, part)
+      try { mkdirSync(current) } catch (error) { if (error.code !== 'EEXIST') throw error }
+      if (!lstatSync(current).isDirectory()) throw new Error(`Unsafe installer directory: ${current}`)
+    }
+  }
+  const lock = join(destination, '.opencode-factory-install.lock')
+  try {
+    mkdirSync(lock)
+  } catch (error) {
+    if (error.code === 'EEXIST') throw new Error(`Installer lock exists: ${lock}; retry after the other installer finishes`)
+    throw error
+  }
+  try {
+    const manifestPath = join(destination, '.opencode-factory-assets.json')
+    if (existsSync(manifestPath) && !lstatSync(manifestPath).isFile()) throw new Error('Unsafe installer manifest')
+    const manifest = existsSync(manifestPath) ? readJson(manifestPath) : {}
+    if (!manifest || Array.isArray(manifest) || typeof manifest !== 'object') throw new Error('Invalid installer asset manifest')
+    const desired = new Set()
+    const initialManifest = JSON.stringify(manifest)
+    const hash = (content) => createHash('sha256').update(content).digest('hex')
+    const install = (source, target) => {
+      const key = relative(destination, target).split(sep).join('/')
+      desired.add(key)
+      const content = readFileSync(source)
+      if (!existsSync(target)) {
+        try {
+          writeFileSync(target, content, { flag: 'wx' })
+          manifest[key] = hash(content)
+        } catch (error) {
+          if (error.code !== 'EEXIST') throw error
+        }
+      } else if (Object.hasOwn(manifest, key) && lstatSync(target).isFile()) {
+        const current = readFileSync(target)
+        if (hash(current) === manifest[key]) {
+          if (!current.equals(content)) {
+            const temporary = join(lock, 'asset')
+            writeFileSync(temporary, content)
+            renameSync(temporary, target)
+          }
+          manifest[key] = hash(content)
+        }
+      }
+    }
+    try {
+      for (const name of plugins) {
+        const pluginRoot = join(root, name)
+        copyDirectory(join(pluginRoot, 'skills'), join(destination, 'skills'), install, safeDirectory)
+        copyDirectory(join(pluginRoot, 'opencode', 'agent'), join(destination, 'agents'), install, safeDirectory)
+        copyDirectory(join(pluginRoot, 'opencode', 'command'), join(destination, 'commands'), install, safeDirectory)
+
+        const workflow = join(pluginRoot, 'WORKFLOW.md')
+        if (existsSync(workflow)) install(workflow, join(destination, 'WORKFLOW.md'))
+
+        const template = join(pluginRoot, 'opencode.json.template')
+        if (options.configure !== false && existsSync(template)) {
+          mergeJsonFile(template, configFilePath(destination))
+        }
+
+        const modelsExample = join(pluginRoot, 'models.conf.example')
+        const modelsDest = join(homedir(), '.pstack', 'models.conf')
+        if (samePath(destination, globalConfigDir()) && existsSync(modelsExample) && !existsSync(modelsDest)) {
+          mkdirSync(dirname(modelsDest), { recursive: true })
+          copyFileSync(modelsExample, modelsDest)
+        }
+      }
+      if (options.reconcile === true) {
+        for (const [key, digest] of Object.entries(manifest)) {
+          if (desired.has(key)) continue
+          const parts = key.split('/')
+          if (/[\\:]/.test(key) || parts.some((part) => !part || part === '.' || part === '..') || !(parts[0] === 'WORKFLOW.md' && parts.length === 1 || ['agents', 'skills', 'commands'].includes(parts[0]) && parts.length > 1)) throw new Error('Invalid installer asset path')
+          const target = join(destination, ...parts)
+          safeDirectory(dirname(target))
+          if (existsSync(target) && lstatSync(target).isFile() && hash(readFileSync(target)) === digest) rmSync(target)
+          delete manifest[key]
+        }
+      }
+    } finally {
+      if (JSON.stringify(manifest) !== initialManifest) {
+        const temporary = join(lock, 'manifest.json')
+        writeFileSync(temporary, `${JSON.stringify(manifest, null, 2)}\n`)
+        renameSync(temporary, manifestPath)
+      }
+    }
+  } finally {
+    rmSync(lock, { recursive: true, force: true })
+  }
   return { destination, plugins }
 }
 

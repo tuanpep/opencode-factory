@@ -14,7 +14,7 @@ No skills were removed. There is no usage evidence sufficient to call any capabi
 2. Reconcile installed agent drift before runtime comparisons. The host check reports installed `deep.md` and `pure.md` differ from this repository. Inspect and preserve intentional customizations; do not blindly overwrite them.
 3. Test changed descriptions with both matching and unrelated requests. Measure the current plugin against a proposed variant, not only against `pure`, which changes multiple factors.
 4. Review explicit-only discovery for heavy or occasional workflows. Retain explicit access. Do not assume hidden metadata prevents loading, and do not advertise token savings before measuring actual requests.
-5. Design safe retirement before deleting skills. `install.js` copies directories and has a fixed stale-asset list, rather than a general ownership manifest. Ordinary plugin setup in `index.js` passes `cleanup: false`. A future retirement needs deliberate migration tests, including preservation of modified user assets.
+5. Design safe retirement before deleting skills. `install.js` tracks files it creates and preserves existing untracked files and local edits. Ordinary plugin setup does not prune global files. Test future retirements against the explicit reconciliation path.
 
 ## Skill decisions
 

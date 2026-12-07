@@ -10,10 +10,10 @@ For primary documentation and the evidence behind the routing, context, permissi
 
 | Path | Role |
 |------|------|
-| `WORKFLOW.md` | Refreshed from the bundle when the text changes. The package plugin also injects that text into `code`, `deep`, `review`, and `factory` agent-loop requests. Leave it out of `instructions` so OpenCode does not load it a second time. `AGENTS.md` is untouched |
+| `WORKFLOW.md` | Refreshed from the bundle only if the installer owns the local file and its contents have not changed. The package plugin also injects that text into `code`, `deep`, `review`, and `factory` agent-loop requests. Leave it out of `instructions` so OpenCode does not load it a second time. `AGENTS.md` is untouched |
 | `opencode.json.template` | Used by the manual `installPlugins` API, not merged by the package plugin. It supplies `default_agent` and blanket `allow` permissions when absent, plus V2 `agents` leaf `subagent: deny` rules. Existing user settings take precedence except these leaf restrictions. No provider, API key, or model |
 | `opencode-model-routing.example.jsonc` | Copyable V2 subagent routing example with placeholders. It is documentation and is not installed |
-| `opencode/agent/*.md` | Primary `factory`; `code`, `deep`, `review`, `pure`, `/compat`, and `/learn` are subagents. `pure` denies skills. `factory` delegates edits |
+| `opencode/agent/*.md` | Primary `factory`; `code`, `deep`, `review`, `pure`, the compatibility reviewers, and `learn` are subagents. `pure` denies skills. `factory` delegates edits |
 | `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/compat`, `/learn`, …) |
 | `skills/` | `check-agent-compatibility`, `continual-learning`, `factory-triage`, `factory-repro`, `factory-fix` |
 | `models.conf.example` | A commented role-map placeholder copied to `~/.pstack/models.conf` only if that file is missing |
@@ -38,15 +38,13 @@ Install `bd` and initialize Beads in the repository first, with permission if no
 
 Intake checks the Beads ready queue and atomically claims the issue with a session-specific actor before starting triage. A blocked or contested issue is not started. If intake fails after claiming, it reports that the claim was retained so it can be inspected; it does not release another actor's claim. Factory must not close an issue before verification. Existing Beads storage and sync configuration are left intact; no remote is configured automatically.
 
+Station tool calls are restricted to Factory. Intake and triage check station and subagent permissions before side effects. The bundled Factory agent asks before a station starts. If you keep a legacy or customized Factory definition, merge the station permission rule to get the same prompt.
+
 Factory selects the execution path by task. Small changes use one implementation agent; a bug with suitable evidence may use the stations; independent implementation slices can run in parallel with disjoint path ownership. The instructed default is at most four active child sessions overall (up to two researchers and three workers within that total), with one coordinated verification run. These are prompt-level limits, not a runtime-enforced semaphore. Use one active Beads issue by default and preserve existing changes.
 
-## Factory repro
+## After triage
 
-After triage and once the packet names `Revision`, `Command`, `Expected`, and `Observed`, Factory can call `factory-repro` with `intake/app-a1b2.md` from that same clean checkout. The direct command is `/factory-repro intake/app-a1b2.md`. The revision must match `HEAD`. The command refuses shell operators, a dirty tree, and a request to switch revisions. The new session may run that one command and add one failing test. It does not change product code, commit, or push.
-
-## Factory fix
-
-After that failing test exists, Factory can call `factory-fix` with the packet and one test command from the same checkout. The direct form is `/factory-fix intake/app-a1b2.md --test <one command>`. The revision must still match `HEAD`. The command accepts a dirty tree and refuses an env file or a chained test command. The new session may change product code until that one test passes. It does not change the test to make it pass, run the packet command, commit, or push. Inspect the child reply before proceeding.
+`/factory-repro` and `/factory-fix` are paused. They do not start a child, run a command, or accept a test result. A packet’s `Command` field is reporter-supplied evidence, not permission to run it. For a supervised fix, choose a trusted project test independently of the packet, verify that it fails for the reported reason before editing product code, then rerun the same test after the fix. Report a blocker if that proof is unavailable.
 
 ## Evaluate skill and routing changes
 
@@ -75,6 +73,10 @@ Use local fixtures or mocked services for CI and external systems. Do not push, 
 ## Configure models
 
 Configure your provider and session model through OpenCode's normal setup. Run `/setup-factory` to select a strong available reasoning model for Factory, validate slugs, write `~/.pstack/models.conf`, and update `agents.<id>.model` for Factory and installed V2 subagents while preserving unrelated config. It removes an agent's model property when you choose inheritance, reloads config, and checks `opencode api get /api/agent` (the agents are in its `data` array). An explicitly selected session model takes precedence over the Factory agent model; setup does not change the current session's model. `opencode-model-routing.example.jsonc` shows the V2 shape, but its placeholders are not installed. The role map can select models per Task only on hosts that support per-Task model selection: on OpenCode V2, panel calls using the same wrapper share one configured model, so panel diversity is not guaranteed.
+
+## Maintain installed assets
+
+Runtime loads add missing assets without pruning the global directory. For explicit maintenance, the `installPlugins` API accepts `reconcile: true` together with the intended destination and bundle selection. Use `configure: false` to leave `opencode.json(c)` alone. Reconciliation removes only unchanged files recorded as installer-owned; legacy and locally modified files are preserved. On upgrade, compare existing `commands/compat.md`, `commands/learn.md`, `commands/poteto-mode.md`, `agents/factory.md`, and `skills/factory-triage/SKILL.md` with the bundled versions. If you customized them, merge the routing, permission, and triage command changes. Otherwise, back up and move the old files out of the config directory, then reload to install the current versions.
 
 ## After install
 

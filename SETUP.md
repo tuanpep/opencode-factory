@@ -85,11 +85,11 @@ From a clone of this repository:
 node scripts/check-host.mjs
 ```
 
-Success prints the host version and the config directory with no findings; an `instructions` entry for `RULES.md` alone is not a finding. If the check flags a `WORKFLOW.md` entry, confirm it duplicates the active hook before removing it. If it reports a missing or differing installed `WORKFLOW.md`, `deep.md`, or `pure.md`, run step 2 again. Investigate other findings as reported.
+Success prints the host version and the config directory with no findings; an `instructions` entry for `RULES.md` alone is not a finding. If the check flags a `WORKFLOW.md` entry, confirm it duplicates the active hook before removing it. If it reports a missing installed asset, reload after checking registration. If an installed asset differs, compare it with the bundle before replacing it: reload preserves local edits and files not recorded as installer-owned. Investigate other findings as reported.
 
 These files must exist under the config directory after a successful load:
 
-- `agents/factory.md` references `factory-fix`
+- `agents/factory.md` describes intake and triage and the supervised development path
 - `skills/factory-fix/SKILL.md`
 - `skills/factory-triage/SKILL.md`
 - `skills/factory-repro/SKILL.md`
@@ -133,4 +133,4 @@ The command writes `%USERPROFILE%\.pstack\models.conf` on Windows and `~/.pstack
 
 ## 8. First command
 
-Select `factory` and describe the change, investigation, review, or local Beads issue. Install `bd` and initialize Beads in the repository if you want issue tracking; review `bd init --help` first, as initialization can change repository files. Factory routes the work and reports verification. Stations run as linked child sessions and require their prerequisites; Factory must report when a result is unavailable. Commits and pull requests require an explicit user request.
+Select `factory` and describe the change, investigation, review, or local Beads issue. Install `bd` and initialize Beads in the repository if you want issue tracking; review `bd init --help` first, as initialization can change repository files. Factory routes the work and reports verification. Intake and triage require permission and return a linked child result. Repro and fix stations are paused; Factory uses a trusted project test in the supervised path instead. Commits and pull requests require an explicit user request.

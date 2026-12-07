@@ -61,6 +61,7 @@ async function harness({ issue, status = '', ready = true, claimError = false, w
   const files = { written: [], ignored: 0, exists: () => false, ensureIgnored() { files.ignored += 1 }, write(path, contents) { if (writeError) throw new Error('disk error'); files.written.push({ path, contents }) }, remove() {} }
   let command
   await registerFactoryIntake({
+    permission: { assert: async () => {} },
     command: { transform: async (fn) => fn({ add: (value) => { command = value } }) },
     session: {
       get: async () => ({ location: { directory: '/repo' }, model: { providerID: 'test', id: 'model' } }),

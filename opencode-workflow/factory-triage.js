@@ -1,9 +1,9 @@
-import { addFactoryTool } from './factory-tool.js'
+import { addFactoryTool, authorizeFactory } from './factory-tool.js'
 
 const id = 'factory-triage'
 const description = 'Triage one issue from local evidence and return a receipt. No writes or publishing.'
 export const factoryGitHead = 'git rev-parse HEAD'
-export const factoryGitStatus = 'git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1'
+export const factoryGitStatus = 'git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all'
 const permissions = [
   { action: '*', resource: '*', effect: 'deny' },
   ...['read', 'glob', 'grep'].map((action) => ({ action, resource: '*', effect: 'allow' })),
@@ -56,6 +56,7 @@ export async function registerFactoryTriage(ctx) {
       name: id,
       description,
       async execute({ sessionID, prompt }) {
+        await authorizeFactory(ctx, sessionID, id)
         const packet = prompt.text.trim()
         // Programmatic commands receive raw arguments, without Markdown shell expansion.
         await runFactoryTriage(ctx, {

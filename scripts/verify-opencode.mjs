@@ -264,7 +264,7 @@ if (!existsSync(architectCommand)) {
   errors.push('architect command does not load the architect skill')
 }
 
-for (const [command, agent] of [['deep', 'factory'], ['review', 'review']]) {
+for (const [command, agent] of [['deep', 'factory'], ['compat', 'factory'], ['learn', 'factory'], ['poteto-mode', 'factory'], ['review', 'review']]) {
   const path = join(workflowRoot, 'opencode', 'command', `${command}.md`)
   if (!existsSync(path) || getFrontmatter(path).agent !== agent) {
     errors.push(`/${command} must target ${agent}.`)

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -28,15 +28,16 @@ test('V2 setup installs assets and activates workflow without changing config or
     const registry = { transform: async (fn) => registrations.push(fn) }
     const toolRegistrations = []
     await plugin.setup({ options: {}, agent: registry, command: registry, tool: { transform: async (fn) => toolRegistrations.push(fn) }, session: { hook: async (name, fn) => hooks.push([name, fn]) } })
-    assert.equal(registrations.length, 7)
     const added = []
+    const agents = []
     for (const register of registrations) {
-      await register({ update(_id, apply) { apply({}) }, add(command) { added.push(command.name) } })
+      await register({ update(id, apply) { agents.push(id); apply({}) }, add(command) { added.push(command.name) } })
     }
     assert.deepEqual(added.sort(), ['factory-fix', 'factory-intake', 'factory-repro', 'factory-triage'])
+    assert.deepEqual(agents, ['factory-triage'])
     const tools = []
     for (const register of toolRegistrations) register({ add(tool) { tools.push(tool) } })
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['factory-fix', 'factory-intake', 'factory-repro', 'factory-triage'])
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['factory-intake', 'factory-triage'])
     for (const tool of tools) {
       await assert.rejects(tool.execute({}, {}), /needs the current factory session/)
     }
@@ -61,7 +62,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     }
     assert.equal(readFileSync(config, 'utf8'), '{"plugins":["other"]}\n')
     assert.equal(readFileSync(join(destination, 'AGENTS.md'), 'utf8'), 'user instructions\n')
-    assert.equal(readFileSync(join(destination, 'WORKFLOW.md'), 'utf8'), readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'))
+    assert.equal(readFileSync(join(destination, 'WORKFLOW.md'), 'utf8'), 'my workflow\n')
     assert.equal(readFileSync(join(destination, 'agents', 'fox.md'), 'utf8'), 'existing\n')
     assert.equal(existsSync(join(destination, 'agents', 'code.md')), true)
     assert.equal(existsSync(join(destination, 'commands', 'setup-factory.md')), true)
@@ -159,7 +160,7 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
   }
 })
 
-test('installPlugins removes stale owned files', () => {
+test('legacy cleanup does not remove untracked files', () => {
   const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
   try {
     mkdirSync(join(destination, 'agents'), { recursive: true })
@@ -179,21 +180,86 @@ test('installPlugins removes stale owned files', () => {
     writeFileSync(join(destination, 'commands', 'rigor.md'), 'stale\n')
     writeFileSync(join(destination, 'skills', 'weekly-review', 'SKILL.md'), 'stale\n')
     installPlugins({ destination, plugins: ['pstack'], cleanup: true })
-    assert.equal(existsSync(join(destination, 'agents', 'coding-agent.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'fox.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'hawk.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'wolf.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'rigor.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'dev.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'audit.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'pip.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'owl.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'bear.md')), false)
-    assert.equal(existsSync(join(destination, 'agents', 'playbook.md')), false)
-    assert.equal(existsSync(join(destination, 'commands', 'rigor.md')), false)
-    assert.equal(existsSync(join(destination, 'skills', 'weekly-review')), false)
+    for (const name of ['coding-agent', 'fox', 'hawk', 'wolf', 'rigor', 'dev', 'audit', 'pip', 'owl', 'bear', 'playbook']) {
+      assert.equal(readFileSync(join(destination, 'agents', `${name}.md`), 'utf8'), 'stale\n')
+    }
+    assert.equal(readFileSync(join(destination, 'commands', 'rigor.md'), 'utf8'), 'stale\n')
+    assert.equal(readFileSync(join(destination, 'skills', 'weekly-review', 'SKILL.md'), 'utf8'), 'stale\n')
   } finally {
     rmSync(destination, { recursive: true, force: true })
+  }
+})
+
+test('ownership refresh and explicit reconciliation preserve custom files', () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
+  const root = mkdtempSync(join(tmpdir(), 'opencode-source-'))
+  try {
+    const agents = join(root, 'pstack', 'opencode', 'agent')
+    mkdirSync(agents, { recursive: true })
+    mkdirSync(join(root, 'thermos'), { recursive: true })
+    mkdirSync(join(destination, 'agents'), { recursive: true })
+    writeFileSync(join(agents, 'owned.md'), 'one')
+    writeFileSync(join(agents, 'edited.md'), 'one')
+    writeFileSync(join(agents, 'legacy.md'), 'one')
+    writeFileSync(join(destination, 'agents', 'legacy.md'), 'one')
+    installPlugins({ root, destination, plugins: ['pstack'], configure: false })
+    writeFileSync(join(destination, 'agents', 'edited.md'), 'custom')
+    writeFileSync(join(agents, 'owned.md'), 'two')
+    writeFileSync(join(agents, 'legacy.md'), 'two')
+    installPlugins({ root, destination, plugins: ['pstack'], configure: false })
+    assert.equal(readFileSync(join(destination, 'agents', 'owned.md'), 'utf8'), 'two')
+    assert.equal(readFileSync(join(destination, 'agents', 'edited.md'), 'utf8'), 'custom')
+    assert.equal(readFileSync(join(destination, 'agents', 'legacy.md'), 'utf8'), 'one')
+    installPlugins({ root, destination, plugins: ['thermos'], configure: false })
+    assert.equal(existsSync(join(destination, 'agents', 'owned.md')), true)
+    installPlugins({ root, destination, plugins: ['thermos'], configure: false, reconcile: true })
+    assert.equal(existsSync(join(destination, 'agents', 'owned.md')), false)
+    assert.equal(readFileSync(join(destination, 'agents', 'edited.md'), 'utf8'), 'custom')
+    assert.equal(readFileSync(join(destination, 'agents', 'legacy.md'), 'utf8'), 'one')
+  } finally {
+    rmSync(destination, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('assets written before a later install error retain ownership', () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
+  const root = mkdtempSync(join(tmpdir(), 'opencode-source-'))
+  try {
+    const bundle = join(root, 'opencode-workflow')
+    mkdirSync(bundle)
+    writeFileSync(join(bundle, 'opencode.json.template'), '{}')
+    writeFileSync(join(bundle, 'WORKFLOW.md'), 'first')
+    writeFileSync(join(destination, 'opencode.json'), 'not JSON')
+    const options = { root, destination, plugins: ['opencode-workflow'] }
+    assert.throws(() => installPlugins(options), SyntaxError)
+    writeFileSync(join(bundle, 'WORKFLOW.md'), 'second')
+    installPlugins({ ...options, configure: false })
+    assert.equal(readFileSync(join(destination, 'WORKFLOW.md'), 'utf8'), 'second')
+  } finally {
+    rmSync(destination, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('reconcile rejects redirected owned directories and invalid manifest paths', () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
+  const outside = mkdtempSync(join(tmpdir(), 'opencode-outside-'))
+  const root = mkdtempSync(join(tmpdir(), 'opencode-source-'))
+  try {
+    mkdirSync(join(root, 'thermos'))
+    writeFileSync(join(outside, 'owned.md'), 'outside')
+    symlinkSync(outside, join(destination, 'agents'), 'junction')
+    const manifest = join(destination, '.opencode-factory-assets.json')
+    writeFileSync(manifest, JSON.stringify({ 'agents/owned.md': 'invalid' }))
+    assert.throws(() => installPlugins({ root, destination, plugins: ['thermos'], reconcile: true }), /Unsafe installer directory/)
+    assert.equal(readFileSync(join(outside, 'owned.md'), 'utf8'), 'outside')
+    writeFileSync(manifest, JSON.stringify({ 'agents/..\\outside': 'invalid' }))
+    assert.throws(() => installPlugins({ root, destination, plugins: ['thermos'], reconcile: true }), /Invalid installer asset path/)
+  } finally {
+    rmSync(destination, { recursive: true, force: true })
+    rmSync(outside, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
   }
 })
 

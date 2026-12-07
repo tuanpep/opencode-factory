@@ -7,6 +7,7 @@ async function register() {
   const agent = {}
   let command
   await registerFactoryTriage({
+    permission: { assert: async () => {} },
     agent: { transform: async (fn) => fn({ update: (id, update) => {
       assert.equal(id, 'factory-triage')
       update(agent)
@@ -39,7 +40,7 @@ test('factory triage runs in a separate session with a deny-by-default policy', 
   assert.deepEqual(deny, { action: '*', resource: '*', effect: 'deny' })
   assert.deepEqual(exceptions.filter((rule) => rule.effect === 'allow').map(({ action, resource }) => [action, resource]), [
     ['read', '*'], ['glob', '*'], ['grep', '*'], ['skill', 'factory-triage'], ['shell', 'git rev-parse HEAD'],
-    ['shell', 'git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1'],
+    ['shell', 'git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all'],
   ])
   assert.ok(exceptions.some((rule) => rule.action === 'read' && rule.resource === '*.env*' && rule.effect === 'deny'))
   assert.equal(calls[2][1].sessionID, 'triage')
