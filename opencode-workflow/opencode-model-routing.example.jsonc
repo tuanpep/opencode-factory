@@ -20,18 +20,6 @@
     "comments": {
       "model": "<low-cost-research-model>"
     },
-    "compat-scan": {
-      "model": "<low-cost-research-model>"
-    },
-    "compat-startup": {
-      "model": "<low-cost-research-model>"
-    },
-    "compat-verify": {
-      "model": "<low-cost-research-model>"
-    },
-    "compat-docs": {
-      "model": "<low-cost-research-model>"
-    },
     "learn": {
       "model": "<best-price-performance-coding-model>"
     },

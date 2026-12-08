@@ -1,0 +1,202 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { BOARD, OPEN_PHASES, PLAN_SECTIONS, checkPlan, currentPhase, parseReport, parseVerdict, phaseOf } from '../src/core/board.ts'
+import { appendFactoryEvent, factoryStatePath } from '../src/core/state.ts'
+import { registerFactoryBoard } from '../src/opencode/board.ts'
+
+function harness({ labels = ['factory:triage'], deny = [], plan } = {}) {
+  const calls = []
+  const events = []
+  const issue = { id: 'app-a1', title: 'x', labels: [...labels] }
+  const tools = {}
+  const ctx = {
+    tool: { transform: async (fn) => fn({ add: (value) => { tools[value.name] = value } }) },
+    permission: { assert: async (input) => { calls.push(['assert', input.action, input.resources[0]]); if (deny.includes(input.action)) throw new Error(`${input.action} denied`) } },
+    session: { get: async ({ sessionID }) => sessionID === 'ses_child' ? { parentID: 'ses_parent' } : { location: { directory: '/repo' } } },
+  }
+  const beads = {
+    show: async () => issue,
+    addLabel: async (_d, _k, label) => { calls.push(['add', label]); issue.labels.push(label) },
+    removeLabel: async (_d, _k, label) => { calls.push(['remove', label]); issue.labels = issue.labels.filter((value) => value !== label) },
+    close: async (_d, _k, reason) => { calls.push(['close', reason]) },
+  }
+  const ready = registerFactoryBoard(ctx, { beads, appendEvent: (directory, event) => events.push({ directory, ...event }), now: () => new Date('2026-12-08T00:00:00Z'), readPlan: () => { if (plan === undefined) throw new Error('ENOENT'); return plan } })
+  const use = (name, input, agent = 'factory', sessionID = 'ses_parent') => tools[name].execute(input, { sessionID, agent, messageID: 'm', id: 't' })
+  const call = (input, agent, sessionID) => use('factory_report_outcome', input, agent, sessionID)
+  return { ready, call, use, tools, calls, events, issue }
+}
+
+const fullPlan = PLAN_SECTIONS.map((section) => `## ${section}\n\nText.\n`).join('\n')
+const asserts = (h) => h.calls.filter(([kind]) => kind === 'assert').map(([, action, resource]) => [action, resource])
+
+test('the board follows Mastra Factory: resting intake, working phases, terminal done and canceled', () => {
+  assert.deepEqual(Object.keys(BOARD), ['intake', 'triage', 'planning', 'building', 'review', 'done', 'canceled'])
+  assert.deepEqual(OPEN_PHASES, ['intake', 'triage', 'planning', 'building', 'review'])
+  for (const [phase, { kind, outcomes }] of Object.entries(BOARD)) {
+    assert.equal(Object.keys(outcomes).length === 0, kind === 'terminal', phase)
+    for (const { to, label } of Object.values(outcomes)) {
+      assert.ok(BOARD[to], `${phase} → ${to}`)
+      assert.ok(label, phase)
+    }
+  }
+  for (const { approve } of Object.values(BOARD.intake.outcomes)) assert.equal(approve, true)
+  for (const phase of OPEN_PHASES) {
+    for (const [outcome, { to, approve }] of Object.entries(BOARD[phase].outcomes)) if (['done', 'canceled'].includes(to)) assert.equal(approve, true, `${phase} → ${outcome}`)
+  }
+  assert.equal(BOARD.planning.outcomes.advance.exit, 'submit_plan')
+  assert.equal(BOARD.review.outcomes.approve.exit, 'factory_record_review_verdict')
+  assert.equal(BOARD.review.outcomes['request-changes'].to, 'building')
+  assert.equal(BOARD.building.outcomes.replan.to, 'planning')
+})
+
+test('three board tools are registered for the right agents', async () => {
+  const h = harness()
+  await h.ready
+  assert.deepEqual(Object.keys(h.tools).sort(), ['factory_record_review_verdict', 'factory_report_outcome', 'submit_plan'])
+})
+
+test('triage report moves the phase, sets ratings, and records one event', async () => {
+  const h = harness({ labels: ['factory:triage', 'severity:low', 'other'] })
+  await h.ready
+  const message = await h.call({ issue: 'app-a1', phase: 'triage', outcome: 'advance', reason: 'Genuine regression.', summary: 'Verdict: reproduced', ratings: { severity: 'high', effort: 'low' } }, 'factory-triage', 'ses_child')
+  assert.match(message.content, /from triage to planning \(advance: Worth fixing; plan it\)/)
+  assert.deepEqual(h.issue.labels.sort(), ['effort:low', 'factory:planning', 'other', 'severity:high'])
+  assert.deepEqual(asserts(h), [['factory_report_outcome', 'triage:advance']])
+  assert.deepEqual(h.events, [{ directory: '/repo', at: '2026-12-08T00:00:00.000Z', issue: 'app-a1', session: 'ses_child', agent: 'factory-triage', source: 'factory_report_outcome', phase: 'triage', outcome: 'advance', to: 'planning', reason: 'Genuine regression.', ratings: { severity: 'high', effort: 'low' }, summary: 'Verdict: reproduced' }])
+})
+
+test('a report for the wrong phase or an unknown outcome changes nothing', async () => {
+  const h = harness({ labels: ['factory:building'] })
+  await h.ready
+  await assert.rejects(h.call({ issue: 'app-a1', phase: 'triage', outcome: 'advance', reason: 'x' }), /is in phase building, not triage/)
+  await assert.rejects(h.call({ issue: 'app-a1', phase: 'building', outcome: 'approve', reason: 'x' }), /not allowed from building. Allowed: review, replan, done, cancel/)
+  await assert.rejects(h.call({ issue: 'app-a1', phase: 'done', outcome: 'cancel', reason: 'x' }), /Unknown Factory phase/)
+  assert.deepEqual(h.calls.filter(([kind]) => kind !== 'assert'), [])
+  assert.deepEqual(h.events, [])
+})
+
+test('legacy plan and build labels are read as planning and building and replaced on the next move', async () => {
+  assert.deepEqual(currentPhase(['factory:build']), { phase: 'building', label: 'factory:build' })
+  assert.equal(phaseOf(['factory:plan']), 'planning')
+  const h = harness({ labels: ['factory:build'] })
+  await h.ready
+  await h.call({ issue: 'app-a1', phase: 'building', outcome: 'review', reason: 'Tests pass.' })
+  assert.deepEqual(h.issue.labels, ['factory:review'])
+})
+
+test('exit-tool outcomes cannot be reported directly', async () => {
+  const planning = harness({ labels: ['factory:planning'] })
+  await planning.ready
+  await assert.rejects(planning.call({ issue: 'app-a1', phase: 'planning', outcome: 'advance', reason: 'x' }), /reported only by submit_plan/)
+  const review = harness({ labels: ['factory:review'] })
+  await review.ready
+  await assert.rejects(review.call({ issue: 'app-a1', phase: 'review', outcome: 'approve', reason: 'x' }), /reported only by factory_record_review_verdict/)
+  assert.deepEqual(planning.issue.labels, ['factory:planning'])
+})
+
+test('submit_plan checks the plan, asks the person, and moves planning to building', async () => {
+  const missing = harness({ labels: ['factory:planning'] })
+  await missing.ready
+  await assert.rejects(missing.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'x' }), /does not exist/)
+  const partial = harness({ labels: ['factory:planning'], plan: '# Plan\n\n## Goal\n\nx\n' })
+  await partial.ready
+  await assert.rejects(partial.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'x' }), /missing sections: Scope, Steps/)
+  const refused = harness({ labels: ['factory:planning'], plan: fullPlan, deny: ['factory_approve'] })
+  await refused.ready
+  await assert.rejects(refused.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'x' }), /factory_approve denied/)
+  assert.deepEqual(refused.issue.labels, ['factory:planning'])
+  const h = harness({ labels: ['factory:planning'], plan: fullPlan })
+  await h.ready
+  await h.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'Fix the parser.' })
+  assert.deepEqual(asserts(h), [['submit_plan', 'planning:advance'], ['factory_approve', 'planning:advance']])
+  assert.deepEqual(h.issue.labels, ['factory:building'])
+  assert.equal(h.events[0].artifact, '.factory/plans/app-a1.md')
+  assert.equal(h.events[0].source, 'submit_plan')
+  await assert.rejects(h.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'x' }, 'code'), /factory agent/)
+})
+
+test('plan sections are matched as headings, case and emphasis aside', () => {
+  const text = PLAN_SECTIONS.map((section) => `### **${section.toUpperCase()}:**`).join('\n')
+  checkPlan('/repo', '.factory/plans/a-1.md', () => text)
+  for (const plan of ['plans/a-1.md', '.factory/plans/../x.md', '.factory/plans/a-1.txt', '/etc/a.md']) {
+    assert.throws(() => checkPlan('/repo', plan, () => text), /needs the plan path/)
+  }
+})
+
+test('review verdicts: approve closes after approval, request-changes returns to building', async () => {
+  const approved = harness({ labels: ['factory:review'] })
+  await approved.ready
+  await approved.use('factory_record_review_verdict', { issue: 'app-a1', verdict: 'approve', reason: 'Verified and reviewed.', followUps: ['Rename helper'] }, 'review', 'ses_child')
+  assert.deepEqual(approved.calls.map(([kind, a, b]) => [kind, a, b].filter(Boolean)), [
+    ['assert', 'factory_record_review_verdict', 'review:approve'], ['assert', 'factory_approve', 'review:approve'],
+    ['add', 'factory:done'], ['remove', 'factory:review'], ['close', 'Verified and reviewed.'],
+  ])
+  assert.deepEqual(approved.events[0].followUps, ['Rename helper'])
+  assert.deepEqual(approved.events[0].blocking, [])
+  const changes = harness({ labels: ['factory:review'] })
+  await changes.ready
+  await changes.use('factory_record_review_verdict', { issue: 'app-a1', verdict: 'request-changes', reason: 'Test passes on base.', blocking: ['Proving test does not fail on base'] })
+  assert.deepEqual(changes.issue.labels, ['factory:building'])
+  assert.equal(asserts(changes).some(([action]) => action === 'factory_approve'), false)
+})
+
+test('a verdict must agree with its findings', () => {
+  assert.throws(() => parseVerdict({ issue: 'a-1', verdict: 'approve', reason: 'x', blocking: ['bug'] }), /cannot approve/)
+  assert.throws(() => parseVerdict({ issue: 'a-1', verdict: 'request-changes', reason: 'x' }), /at least one blocking/)
+  assert.throws(() => parseVerdict({ issue: 'a-1', verdict: 'maybe', reason: 'x' }), /approve or request-changes/)
+  assert.throws(() => parseVerdict({ issue: 'a-1', verdict: 'approve', reason: 'x', followUps: [''] }), /followUps must be a list/)
+})
+
+test('the triage station cannot report other phases and other agents cannot report at all', async () => {
+  const h = harness({ labels: ['factory:planning'] })
+  await h.ready
+  await assert.rejects(h.call({ issue: 'app-a1', phase: 'planning', outcome: 'rest', reason: 'x' }, 'factory-triage'), /reports only triage outcomes/)
+  await assert.rejects(h.call({ issue: 'app-a1', phase: 'planning', outcome: 'rest', reason: 'x' }, 'code'), /factory or factory-triage agent/)
+  await assert.rejects(h.use('factory_record_review_verdict', { issue: 'app-a1', verdict: 'approve', reason: 'x' }, 'code'), /factory or review agent/)
+  assert.deepEqual(h.issue.labels, ['factory:planning'])
+})
+
+test('report input is validated before any Beads call', () => {
+  assert.throws(() => parseReport({ issue: '../x', phase: 'triage', outcome: 'advance', reason: 'x' }), /Beads issue ID/)
+  assert.throws(() => parseReport({ issue: 'a-1', phase: 'building', outcome: 'review', reason: 'x', artifact: '/etc/passwd.md' }), /repo-relative Markdown/)
+  assert.throws(() => parseReport({ issue: 'a-1', phase: 'building', outcome: 'replan', reason: 'x', ratings: { severity: 'high' } }), /only from triage/)
+  assert.throws(() => parseReport({ issue: 'a-1', phase: 'triage', outcome: 'advance', reason: 'x', ratings: { severity: 'huge' } }), /Invalid severity/)
+  assert.throws(() => parseReport({ issue: 'a-1', phase: 'triage', outcome: 'advance', reason: '' }), /reason must be/)
+  assert.throws(() => phaseOf(['factory:planning', 'factory:build']), /several Factory phases/)
+})
+
+test('events are appended inside the Git directory, invisible to git status', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-events-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: directory })
+    appendFactoryEvent(directory, { issue: 'a-1', phase: 'triage' })
+    appendFactoryEvent(directory, { issue: 'a-1', phase: 'planning' })
+    const path = factoryStatePath(directory, 'events.jsonl')
+    assert.match(path, /\.git[\\/]factory[\\/]events\.jsonl$/)
+    assert.deepEqual(readFileSync(path, 'utf8').trim().split('\n').map((line) => JSON.parse(line).phase), ['triage', 'planning'])
+    assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: directory, encoding: 'utf8' }), '')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('artifacts may live in a dot folder but never under .git', () => {
+  assert.equal(parseReport({ issue: 'a-1', phase: 'building', outcome: 'review', reason: 'x', artifact: '.factory/notes/a-1.md' }).artifact, '.factory/notes/a-1.md')
+  for (const artifact of ['.git/plan.md', '../plan.md', '.factory/../x.md', '.factory/plans/a-1.txt']) {
+    assert.throws(() => parseReport({ issue: 'a-1', phase: 'building', outcome: 'review', reason: 'x', artifact }), /repo-relative Markdown/)
+  }
+})
+
+test('under the harness (FACTORY_RUN), the plugin records approvals instead of prompting the host', async () => {
+  const { hostApprover } = await import('../src/opencode/board.ts')
+  const asked = []
+  const ctx = { permission: { assert: async (input) => { asked.push(input.action) } } }
+  assert.equal(hostApprover(ctx, 'ses_a', undefined, { FACTORY_RUN: 'run-1' }), undefined)
+  const approve = hostApprover(ctx, 'ses_a', undefined, {})
+  assert.equal(await approve({ phase: 'planning', outcome: 'advance' }), 'approved')
+  assert.deepEqual(asked, ['factory_approve'])
+})

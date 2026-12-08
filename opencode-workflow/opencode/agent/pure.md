@@ -9,6 +9,9 @@ permissions:
   - action: shell
     resource: "*"
     effect: allow
+  - action: subagent
+    resource: "*"
+    effect: deny
 ---
 
 # Pure

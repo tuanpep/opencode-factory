@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { createInterface } from 'node:readline/promises'
+import { fileURLToPath } from 'node:url'
+import { parseArgs } from 'node:util'
+import { pendingApprovals } from '../core/approvals.ts'
+import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict, type Approver } from '../core/board.ts'
+import { CONFIG_PATH } from '../core/config.ts'
+import { collectBoard, runDaemon, type Board } from '../core/daemon.ts'
+import { tryGit } from '../core/git.ts'
+import { intakeIssue, parseFactoryIntake } from '../core/intake.ts'
+import { runPhase } from '../core/runner.ts'
+import { runFix, runRepro } from '../core/stations.ts'
+import { errorMessage, type Actor } from '../core/types.ts'
+import { createWebBoard } from '../core/web.ts'
+
+const HELP = `factory: run the Factory board on local Beads issues, with or without OpenCode.
+
+Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcomes).join(', ')})`).join('; ')}; then done or canceled.
+
+  factory init                               write a ${CONFIG_PATH} template (commit it yourself)
+  factory intake <issue>                     claim a ready Beads issue, write its packet, put it in triage
+  factory run <issue>                        run the issue's current phase once with the configured runner
+  factory status                             show the board, pending approvals, and recent runs
+  factory approvals                          list approvals waiting for a person
+  factory approve <approval> [--note text]   approve a pending move (interactive terminal only)
+  factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
+  factory daemon [--interval 30] [--once]    keep running working phases, within the configured limits
+  factory serve [--port 4477]                local web board with approve and reject buttons
+
+Commands agents run to end a phase:
+  factory report <issue> <phase> <outcome> --reason <text> [--summary-file <path>] [--artifact <path>]
+                 [--severity <low|medium|high|critical>] [--effort <low|medium|high>] [--impact <low|medium|high>]
+  factory submit-plan <issue> <.factory/plans/issue.md> --reason <text>
+  factory verdict <issue> <approve|request-changes> --reason <text> [--blocking <text>]... [--follow-up <text>]...
+  factory repro <issue> <test-path> [--expect <text>]
+  factory fix <issue>
+
+Options: --dir <path> works in another checkout.`
+
+const options = {
+  dir: { type: 'string' },
+  reason: { type: 'string' },
+  'summary-file': { type: 'string' },
+  artifact: { type: 'string' },
+  severity: { type: 'string' },
+  effort: { type: 'string' },
+  impact: { type: 'string' },
+  note: { type: 'string' },
+  blocking: { type: 'string', multiple: true },
+  'follow-up': { type: 'string', multiple: true },
+  expect: { type: 'string' },
+  interval: { type: 'string' },
+  once: { type: 'boolean' },
+  port: { type: 'string' },
+  help: { type: 'boolean', short: 'h' },
+} as const
+
+type Env = NodeJS.ProcessEnv
+
+function checkout(dir: string | undefined): string {
+  const output = tryGit(resolve(dir ?? '.'), ['rev-parse', '--show-toplevel'], { timeout: 10000 })
+  if (output === undefined) throw new Error('Run factory inside a Git checkout, or pass --dir.')
+  return output.trim()
+}
+
+// Who is acting. A run started by the harness carries FACTORY_RUN; its agent may act only on its own issue.
+function actor(env: Env): Required<Pick<Actor, 'session' | 'agent'>> {
+  return { session: env.FACTORY_RUN ?? 'cli', agent: env.FACTORY_ROLE ?? (env.FACTORY_RUN ? 'factory' : 'person') }
+}
+
+function guardIssue(issue: string, env: Env): void {
+  if (env.FACTORY_ISSUE && env.FACTORY_ISSUE !== issue) throw new Error(`This run works on ${env.FACTORY_ISSUE}; it cannot act on ${issue}.`)
+}
+
+const interactive = (env: Env) => !env.FACTORY_RUN && Boolean(process.stdin.isTTY) && Boolean(process.stdout.isTTY)
+
+async function ask(question: string): Promise<string> {
+  const rl = createInterface({ input: process.stdin, output: process.stdout })
+  try {
+    return (await rl.question(question)).trim()
+  } finally {
+    rl.close()
+  }
+}
+
+// A person at a terminal answers approval prompts directly; anyone else leaves the approval pending.
+function approver(env: Env): Approver | undefined {
+  if (!interactive(env)) return undefined
+  return async (report) => {
+    const answer = await ask(`Approve ${report.issue}: ${report.phase} → ${report.to} (${report.outcome}: ${report.label})? [y/N] `)
+    if (!/^y(es)?$/i.test(answer)) throw new Error('Not approved; nothing changed.')
+    return 'approved'
+  }
+}
+
+function readSummary(path: string | undefined): string | undefined {
+  if (!path) return undefined
+  if (!existsSync(path)) throw new Error(`Summary file not found: ${path}`)
+  return readFileSync(path, 'utf8').slice(0, 8000)
+}
+
+// The first `count` positional arguments, each required.
+function need(args: string[], count: 1, usage: string): [string]
+function need(args: string[], count: 2, usage: string): [string, string]
+function need(args: string[], count: 3, usage: string): [string, string, string]
+function need(args: string[], count: number, usage: string): string[] {
+  const values = args.slice(0, count)
+  if (values.length < count || values.some((value) => !value)) throw new Error(`Usage: ${usage}`)
+  return values
+}
+
+function printBoard(board: Board): string {
+  const lines: string[] = []
+  if (board.approvals.length) {
+    lines.push('Waiting for approval:')
+    for (const { id, report } of board.approvals) lines.push(`  ${id}  ${report.issue} ${report.phase} → ${report.to} (${report.outcome}): ${report.reason}`)
+    lines.push('')
+  }
+  for (const phase of PHASES) {
+    const cards = board.columns[phase]
+    lines.push(`${BOARD[phase].name} (${cards.length})`)
+    for (const card of cards) {
+      lines.push(`  ${card.id}  ${card.title}${card.attempts ? `  [${card.attempts} failed run(s)]` : ''}${card.approvals.length ? '  [awaiting approval]' : ''}`)
+    }
+  }
+  for (const problem of board.problems) lines.push(`! ${problem.id}: ${problem.error}`)
+  if (board.runs.length) {
+    lines.push('', 'Recent runs:')
+    for (const run of board.runs.slice(0, 8)) lines.push(`  ${run.startedAt}  ${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome})` : ''}`)
+  }
+  return lines.join('\n')
+}
+
+const TEMPLATE = {
+  test: ['npm', 'test', '--', '{test}'],
+  timeoutSeconds: 600,
+  env: [],
+  runner: 'opencode',
+  concurrency: 1,
+  maxAttempts: 2,
+  phaseTimeoutSeconds: 3600,
+}
+
+const RATING_FLAGS = ['severity', 'effort', 'impact'] as const
+
+export async function main(argv: string[] = process.argv.slice(2), env: Env = process.env): Promise<string> {
+  const { values, positionals } = parseArgs({ args: argv, options, allowPositionals: true, strict: true })
+  const [command, ...args] = positionals
+  if (!command || values.help || command === 'help') return HELP
+  const directory = checkout(values.dir)
+  const who = actor(env)
+  switch (command) {
+    case 'init': {
+      const path = join(directory, CONFIG_PATH)
+      if (existsSync(path)) throw new Error(`${CONFIG_PATH} already exists.`)
+      writeFileSync(path, `${JSON.stringify(TEMPLATE, null, 2)}\n`)
+      return `Wrote ${CONFIG_PATH}. Set the test command and runner, then commit it: Factory reads only the committed copy.`
+    }
+    case 'intake': {
+      if (env.FACTORY_RUN) throw new Error('A phase run cannot start intake.')
+      const [issue] = need(args, 1, 'factory intake <issue>')
+      const { key } = parseFactoryIntake(issue)
+      const session = `ses_cli_${Date.now().toString(36)}`
+      return (await intakeIssue(directory, { key, session })).message
+    }
+    case 'run': {
+      if (env.FACTORY_RUN) throw new Error('A phase run cannot start another run.')
+      const [issue] = need(args, 1, 'factory run <issue>')
+      const run = await runPhase(directory, issue)
+      return `${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}. Log: ${run.log}`
+    }
+    case 'report': {
+      const [issue, phase, outcome] = need(args, 3, 'factory report <issue> <phase> <outcome> --reason <text>')
+      guardIssue(issue, env)
+      const ratings = Object.fromEntries(RATING_FLAGS.filter((name) => values[name]).map((name) => [name, values[name]]))
+      const report = parseReport(
+        { issue, phase, outcome, reason: values.reason, summary: readSummary(values['summary-file']), artifact: values.artifact, ratings: Object.keys(ratings).length ? ratings : undefined },
+        who.agent,
+      )
+      return moveIssue(directory, report, { approve: approver(env), actor: who })
+    }
+    case 'submit-plan': {
+      const [issue, plan] = need(args, 2, 'factory submit-plan <issue> <plan> --reason <text>')
+      guardIssue(issue, env)
+      const report = parseReport({ issue, phase: 'planning', outcome: 'advance', reason: values.reason, artifact: plan }, who.agent, 'submit_plan')
+      checkPlan(directory, plan)
+      return moveIssue(directory, report, { approve: approver(env), actor: who })
+    }
+    case 'verdict': {
+      const [issue, verdict] = need(args, 2, 'factory verdict <issue> <approve|request-changes> --reason <text>')
+      guardIssue(issue, env)
+      const { report, extra } = parseVerdict({ issue, verdict, reason: values.reason, blocking: values.blocking, followUps: values['follow-up'], summary: readSummary(values['summary-file']) })
+      return moveIssue(directory, report, { approve: approver(env), actor: who, extra })
+    }
+    case 'repro': {
+      const [issue, test] = need(args, 2, 'factory repro <issue> <test-path> [--expect <text>]')
+      guardIssue(issue, env)
+      return runRepro(directory, { session: who.session, input: { issue, test, expect: values.expect } })
+    }
+    case 'fix': {
+      const [issue] = need(args, 1, 'factory fix <issue>')
+      guardIssue(issue, env)
+      return runFix(directory, { session: who.session, input: { issue } })
+    }
+    case 'status':
+      return printBoard(await collectBoard(directory))
+    case 'approvals': {
+      const list = pendingApprovals(directory)
+      return list.length
+        ? list.map(({ id, report }) => `${id}  ${report.issue} ${report.phase} → ${report.to} (${report.outcome}): ${report.reason}`).join('\n')
+        : 'No approvals waiting.'
+    }
+    case 'approve':
+    case 'reject': {
+      // Approval is a person's decision: refuse inside a phase run and without a terminal to confirm at.
+      if (!interactive(env)) throw new Error(`factory ${command} needs a person at an interactive terminal (or use factory serve).`)
+      const [id] = need(args, 1, `factory ${command} <approval>`)
+      const item = pendingApprovals(directory).find((entry) => entry.id === id)
+      if (!item) throw new Error(`No pending approval ${id}.`)
+      const { report } = item
+      const answer = await ask(`${command === 'approve' ? 'Approve' : 'Reject'} ${report.issue}: ${report.phase} → ${report.to} (${report.outcome})? Type the issue ID to confirm: `)
+      if (answer !== report.issue) throw new Error('Not confirmed; nothing changed.')
+      return decideApproval(directory, id, command, { by: 'person (terminal)', note: values.note })
+    }
+    case 'daemon': {
+      if (env.FACTORY_RUN) throw new Error('A phase run cannot start the daemon.')
+      const controller = new AbortController()
+      process.once('SIGINT', () => controller.abort())
+      process.once('SIGTERM', () => controller.abort())
+      await runDaemon(directory, {
+        intervalSeconds: Number(values.interval ?? 30),
+        once: values.once,
+        signal: controller.signal,
+        log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
+      })
+      return 'Daemon stopped.'
+    }
+    case 'serve': {
+      if (env.FACTORY_RUN) throw new Error('A phase run cannot start the web board.')
+      const web = createWebBoard(directory, { port: Number(values.port ?? 4477) })
+      await web.listen()
+      console.log(`Factory board: ${web.url}\nThe token in this address is the only key to approvals; do not share it. Ctrl-C stops the board.`)
+      await new Promise<void>((done) => {
+        process.once('SIGINT', () => done())
+        process.once('SIGTERM', () => done())
+      })
+      web.server.close()
+      return 'Board stopped.'
+    }
+    default:
+      throw new Error(`Unknown command: ${command}\n\n${HELP}`)
+  }
+}
+
+// Run only when executed directly (npm links the bin through a symlink, so compare real paths).
+function isMain(): boolean {
+  const entry = process.argv[1]
+  if (!entry) return false
+  try {
+    return realpathSync(entry) === realpathSync(fileURLToPath(import.meta.url))
+  } catch {
+    return false
+  }
+}
+
+if (isMain()) {
+  main().then(
+    (output) => {
+      if (output) console.log(output)
+    },
+    (error: unknown) => {
+      console.error(`factory: ${errorMessage(error)}`)
+      process.exitCode = 1
+    },
+  )
+}

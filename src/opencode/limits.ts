@@ -1,0 +1,126 @@
+// Runtime limits on the child sessions Factory runs at once.
+// Foreground `subagent` calls count from `execute.before` until `execute.after`.
+// Background calls and station sessions count until the child session records `time.idle`.
+import { isRecord } from '../core/types.ts'
+import type { HostContext, HostSession } from './host.ts'
+
+const agentLimits: Readonly<Record<string, number>> = Object.freeze({ research: 2, worker: 3 })
+export const limits = Object.freeze({ total: 4, agents: agentLimits })
+const limitedAgents = new Set(['factory'])
+
+interface ParentState {
+  /** Foreground tool calls in flight, by call ID. */
+  running: Map<string, string>
+  /** Background child sessions, by session ID. */
+  children: Map<string, string>
+}
+
+const states = new WeakMap<HostContext, Map<string, ParentState>>()
+
+function parentsFor(ctx: HostContext): Map<string, ParentState> {
+  let parents = states.get(ctx)
+  if (!parents) {
+    parents = new Map()
+    states.set(ctx, parents)
+  }
+  return parents
+}
+
+function parentState(ctx: HostContext, parentID: string): ParentState {
+  const parents = parentsFor(ctx)
+  let parent = parents.get(parentID)
+  if (!parent) {
+    parent = { running: new Map(), children: new Map() }
+    parents.set(parentID, parent)
+  }
+  return parent
+}
+
+async function prune(ctx: HostContext, parent: ParentState): Promise<void> {
+  await Promise.all(
+    [...parent.children.keys()].map(async (childID) => {
+      let session: HostSession | undefined
+      try {
+        session = await ctx.session.get({ sessionID: childID })
+      } catch {
+        session = undefined
+      }
+      if (!session || session.time?.idle || session.time?.archived) parent.children.delete(childID)
+    }),
+  )
+}
+
+function counts(parent: ParentState) {
+  const agents = [...parent.running.values(), ...parent.children.values()]
+  const byAgent: Record<string, number> = {}
+  for (const agent of agents) byAgent[agent] = (byAgent[agent] ?? 0) + 1
+  return { total: agents.length, byAgent }
+}
+
+function check(parent: ParentState, agent: string): void {
+  const { total, byAgent } = counts(parent)
+  if (total >= limits.total) {
+    throw new Error(`Factory already has ${total} active child sessions (limit ${limits.total}). Wait for a result before starting another.`)
+  }
+  const cap = limits.agents[agent]
+  if (cap !== undefined && (byAgent[agent] ?? 0) >= cap) {
+    throw new Error(`Factory already has ${byAgent[agent]} active @${agent} sessions (limit ${cap}). Wait for a result before starting another.`)
+  }
+}
+
+// Throws when one more child session for `agent` would pass a limit. Used before stations create sessions.
+export async function assertChildCapacity(ctx: HostContext, parentID: string, agent: string): Promise<void> {
+  const parent = parentState(ctx, parentID)
+  await prune(ctx, parent)
+  check(parent, agent)
+}
+
+// Counts a child session created outside the `subagent` tool, such as a triage station.
+export function trackChildSession(ctx: HostContext, parentID: string, childID: unknown, agent: string): void {
+  if (typeof childID === 'string' && childID) parentState(ctx, parentID).children.set(childID, agent)
+}
+
+interface ToolResult {
+  metadata?: { sessionID?: unknown }
+  content?: unknown
+}
+
+export function childSessionID(result: unknown): string | undefined {
+  const { metadata, content } = (result ?? {}) as ToolResult
+  const id = metadata?.sessionID
+  if (typeof id === 'string' && id) return id
+  const text =
+    typeof content === 'string'
+      ? content
+      : Array.isArray(content)
+        ? content.map((part: { text?: unknown } | null) => (typeof part?.text === 'string' ? part.text : '')).join('\n')
+        : ''
+  return /sessionID:\s*([A-Za-z0-9_-]+)/.exec(text)?.[1]
+}
+
+const inputRecord = (input: unknown): Record<string, unknown> => (isRecord(input) ? input : {})
+
+export async function registerFactoryLimits(ctx: HostContext): Promise<void> {
+  if (!ctx.tool?.hook) return
+  await ctx.tool.hook('execute.before', async (event) => {
+    if (event.tool !== 'subagent' || !limitedAgents.has(event.agent)) return
+    const input = inputRecord(event.input)
+    const agent = typeof input.agent === 'string' ? input.agent : 'unknown'
+    const parent = parentState(ctx, event.sessionID)
+    await prune(ctx, parent)
+    // Continuing a child that is already counted does not add a session.
+    if (typeof input.sessionID === 'string' && parent.children.has(input.sessionID)) return
+    check(parent, agent)
+    parent.running.set(event.id, agent)
+  })
+  await ctx.tool.hook('execute.after', (event) => {
+    if (event.tool !== 'subagent' || !limitedAgents.has(event.agent)) return
+    const parent = parentsFor(ctx).get(event.sessionID)
+    if (!parent) return
+    const agent = parent.running.get(event.id)
+    if (agent === undefined || !parent.running.delete(event.id)) return
+    const input = inputRecord(event.input)
+    if (input.background !== true || event.status !== 'completed') return
+    trackChildSession(ctx, event.sessionID, childSessionID(event.result), agent)
+  })
+}

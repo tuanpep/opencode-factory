@@ -48,11 +48,38 @@ permissions:
     resource: "gh run view *"
     effect: allow
   - action: shell
-    resource: "node *fetch-sources.mjs*"
+    resource: "node *skills?architect?scripts?fetch-sources.mjs *"
     effect: allow
   - action: shell
-    resource: "node.exe *fetch-sources.mjs*"
+    resource: "node.exe *skills?architect?scripts?fetch-sources.mjs *"
     effect: allow
+  - action: shell
+    resource: "node * *fetch-sources.mjs*"
+    effect: deny
+  - action: shell
+    resource: "node.exe * *fetch-sources.mjs*"
+    effect: deny
+  - action: shell
+    resource: "*;*"
+    effect: deny
+  - action: shell
+    resource: "*&*"
+    effect: deny
+  - action: shell
+    resource: "*|*"
+    effect: deny
+  - action: shell
+    resource: "*$(*"
+    effect: deny
+  - action: shell
+    resource: "*`*"
+    effect: deny
+  - action: shell
+    resource: "*>*"
+    effect: deny
+  - action: shell
+    resource: "*<*"
+    effect: deny
   - action: subagent
     resource: "*"
     effect: deny

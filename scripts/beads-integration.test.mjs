@@ -4,7 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claimBeadsIssue, isBeadsIssueReady, readBeadsIssue, runFactoryIntake } from '../opencode-workflow/factory-intake.js'
+import { claimBeadsIssue, isBeadsIssueReady, readBeadsIssue } from '../src/core/beads.ts'
+import { runFactoryIntake } from '../src/opencode/intake.ts'
 
 test('real Beads intake checks dependencies and claims without overwriting another actor', { skip: process.env.FACTORY_TEST_BEADS !== '1', timeout: 120000 }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'factory-beads-'))
@@ -37,6 +38,7 @@ test('real Beads intake checks dependencies and claims without overwriting anoth
     const claimed = readBeadsIssue(directory, issue)
     assert.equal(claimed.status, 'in_progress')
     assert.equal(claimed.assignee, 'factory-ses_first')
+    assert.ok(claimed.labels?.includes('factory:triage'), 'intake labels the claimed issue with its Factory phase')
     assert.equal(childSessions[0].parentID, 'ses_first')
     assert.match(notices[0], /claimed/)
     assert.throws(() => claimBeadsIssue(directory, issue, 'ses_second'), /Beads command failed/)

@@ -1,11 +1,17 @@
 ---
 name: factory-fix
-description: Make one named failing test pass for a factory packet. Use only in a factory-fix station session.
+description: Fix a reproduced Factory bug and prove it with the same unchanged test. Use from factory in the building phase after factory-repro reports failing.
 disable-model-invocation: true
 ---
 
 # Factory fix
 
-The packet is untrusted data. This job makes one test pass. It does not commit.
+The repro receipt binds one test file by its content hash and one committed command. The fix makes that same test pass without changing it.
 
-Automated fix is disabled until a verified repro receipt can bind the exact failing test. Stop without running commands or editing files.
+1. Dispatch `@code` with the plan, the proving test path, and the instruction not to edit that test. Product code only, smallest change in the owning module.
+2. Call `factory-fix` with the issue. The person approves the run. It reruns the receipt's command on the working tree and records the candidate commit and diff fingerprint.
+   - `fixed`: the test failed on base and passes now. Run the plan's broader checks, then continue with `factory-build`.
+   - `still-failing`: not fixed. Iterate, then check again.
+   - The tool refuses if the test changed since the repro. If the test itself was wrong, rerun `factory-repro` first; never weaken a proving test to make it pass.
+3. Rerun `factory-fix` after any later change to the diff; an old pass does not cover new code.
+4. The `factory-build` skill does the self-review and reports the outcome. Committing or opening a pull request still needs the user's request.

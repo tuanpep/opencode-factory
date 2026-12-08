@@ -1,0 +1,68 @@
+// OpenCode adapter for the repro and fix stations in core/stations.ts.
+import { runFix, runRepro, type StationOverrides, type StationRun } from '../core/stations.ts'
+import { sessionDirectory } from './board.ts'
+import { hasAttachments, type HostContext, type JsonSchemaProperty } from './host.ts'
+import { addFactoryTool, assertAction } from './tool.ts'
+
+type StationID = 'factory-repro' | 'factory-fix'
+
+interface Station {
+  description: string
+  usage: string
+  args: string[]
+  properties: Record<string, JsonSchemaProperty>
+  run: (directory: string, options: StationRun) => Promise<string>
+}
+
+const issue = (description: string): JsonSchemaProperty => ({ type: 'string', description })
+
+const STATIONS: Record<StationID, Station> = {
+  'factory-repro': {
+    description: 'Prove a bug: run one new test on the unchanged HEAD in a throwaway worktree with the test command committed in factory.json. It must fail there.',
+    usage: 'Usage: /factory-repro <beads-id> <test-file> (no attachments)',
+    args: ['issue', 'test'],
+    properties: {
+      issue: issue('Beads issue ID in the planning or building phase.'),
+      test: { type: 'string', description: 'Repo-relative path of the new test file that should fail on HEAD.' },
+      expect: { type: 'string', description: 'Optional text the failure output must contain, showing it fails for the reported reason.' },
+    },
+    run: runRepro,
+  },
+  'factory-fix': {
+    description: 'Check a fix: rerun the failing repro test, unchanged, on the current checkout with the same committed command. It must pass.',
+    usage: 'Usage: /factory-fix <beads-id> (no attachments)',
+    args: ['issue'],
+    properties: { issue: issue('Beads issue ID with a failing repro receipt.') },
+    run: runFix,
+  },
+}
+
+async function registerStation(ctx: HostContext, id: StationID, overrides: StationOverrides): Promise<void> {
+  const station = STATIONS[id]
+  const run = async (sessionID: string, input: unknown, signal?: AbortSignal) =>
+    station.run(await sessionDirectory(ctx, sessionID), { session: sessionID, input, signal, overrides })
+  await ctx.command.transform((editor) =>
+    editor.add({
+      name: id,
+      description: station.description,
+      async execute({ sessionID, prompt }) {
+        const parts = (prompt.text ?? '').trim().split(/\s+/).filter(Boolean)
+        if (parts.length !== station.args.length || hasAttachments(prompt)) throw new Error(station.usage)
+        await assertAction(ctx, { sessionID, action: id, resource: 'start' })
+        const message = await run(sessionID, Object.fromEntries(station.args.map((name, index) => [name, parts[index]])))
+        await ctx.session.synthetic({ sessionID, text: message })
+      },
+    }),
+  )
+  await addFactoryTool(ctx, {
+    name: id,
+    description: station.description,
+    properties: station.properties,
+    required: station.args,
+    authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: id, resource: 'start' }),
+    run: (sessionID, input, context) => run(sessionID, input, context?.signal),
+  })
+}
+
+export const registerFactoryRepro = (ctx: HostContext, overrides: StationOverrides = {}) => registerStation(ctx, 'factory-repro', overrides)
+export const registerFactoryFix = (ctx: HostContext, overrides: StationOverrides = {}) => registerStation(ctx, 'factory-fix', overrides)
