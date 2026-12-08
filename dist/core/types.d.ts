@@ -1,0 +1,110 @@
+export type Phase = 'intake' | 'triage' | 'planning' | 'building' | 'review' | 'done' | 'canceled';
+export type WorkingPhase = 'triage' | 'planning' | 'building' | 'review';
+export type PhaseKind = 'resting' | 'working' | 'terminal';
+/** The tool that alone may report an outcome. */
+export type ExitTool = 'submit_plan' | 'factory_record_review_verdict';
+export type ReportTool = 'factory_report_outcome' | ExitTool;
+export interface Transition {
+    label: string;
+    to: Phase;
+    approve?: boolean;
+    exit?: ExitTool;
+}
+export interface PhaseSpec {
+    name: string;
+    kind: PhaseKind;
+    outcomes: Record<string, Transition>;
+}
+export type RatingName = 'severity' | 'effort' | 'impact';
+export interface Rating {
+    name: RatingName;
+    value: string;
+}
+/** One checked outcome report, ready to move an issue. */
+export interface Report extends Transition {
+    issue: string;
+    phase: Phase;
+    outcome: string;
+    reason: string;
+    summary: string;
+    artifact?: string | undefined;
+    ratings: Rating[];
+    source: ReportTool;
+}
+export interface Actor {
+    session?: string;
+    agent?: string;
+    approvedBy?: string;
+}
+export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'failed';
+export interface Approval {
+    id: string;
+    status: ApprovalStatus;
+    requestedAt: string;
+    actor: Actor;
+    extra: Record<string, unknown>;
+    report: Report;
+    decidedAt?: string;
+    decidedBy?: string;
+    note?: string;
+}
+/** One line of events.jsonl. Station events use `ts`; board events use `at`. */
+export interface FactoryEvent {
+    at?: string;
+    ts?: string;
+    issue: string;
+    session?: string;
+    agent?: string;
+    source?: string;
+    station?: string;
+    phase?: string;
+    outcome?: string;
+    to?: string;
+    reason?: string;
+    status?: string;
+    approval?: string;
+    [key: string]: unknown;
+}
+export type RunResult = 'moved' | 'pending-approval' | 'no-outcome';
+export interface RunRecord {
+    id: string;
+    issue: string;
+    phase: string;
+    runner: string;
+    startedAt: string;
+    endedAt: string;
+    exit: number | null;
+    timedOut: boolean;
+    error?: string;
+    result: RunResult;
+    outcome?: string;
+    to?: string;
+    log: string;
+}
+/** The fields of a Beads issue Factory reads. Beads may return more. */
+export interface BeadsIssue {
+    id: string;
+    title?: string;
+    status?: string;
+    labels?: string[];
+    description?: string;
+    assignee?: string;
+    [key: string]: unknown;
+}
+export type MaybePromise<T> = T | Promise<T>;
+export interface BeadsClient {
+    show(directory: string, key: string): MaybePromise<BeadsIssue>;
+    isReady(directory: string, key: string): MaybePromise<boolean>;
+    claim(directory: string, key: string, sessionID: string): MaybePromise<void>;
+    addLabel(directory: string, key: string, label: string): MaybePromise<void>;
+    removeLabel(directory: string, key: string, label: string): MaybePromise<void>;
+    close(directory: string, key: string, reason: string): MaybePromise<void>;
+}
+export type Clock = () => Date;
+export type AppendEvent = (directory: string, event: FactoryEvent) => void;
+/** True for a plain JSON object: not null, not an array. */
+export declare function isRecord(value: unknown): value is Record<string, unknown>;
+/** The message of a caught value, whatever was thrown. */
+export declare function errorMessage(error: unknown): string;
+/** The `code` of a Node system error, if any. */
+export declare function errorCode(error: unknown): string | undefined;

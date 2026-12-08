@@ -62,13 +62,13 @@ If update prints `Plugin is not configured: github:tuanpep/opencode-pstack`, run
 
 ## 3. Local clone
 
-Use a clone only while changing this repository. The plugin is TypeScript in `src/`, compiled to `dist/`. Build it once in the clone (Node.js 22.18 or later):
+Use a clone only while changing this repository. The plugin is TypeScript in `src/`; the compiled `dist/` is committed. Install its dependencies once in the clone (Node.js 22.18 or later):
 
 ```bash
 npm install
 ```
 
-`npm install` runs `npm run build` through `prepare`. Run `npm run build` again after each source change. Then put the clone's absolute path in `plugins` in place of the Git package, and restart:
+After each change to `src/`, run `npm run compile` so `dist/` matches; `npm run check` fails until it does. Then put the clone's absolute path in `plugins` in place of the Git package, and restart:
 
 ```json
 "plugins": ["C:/absolute/path/to/opencode-factory"]

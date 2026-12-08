@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.1
+
+### Fixed
+
+- OpenCode could not install or update to 0.5.0 from GitHub: `opencode plugin update` failed with `git dep preparation failed`. OpenCode's embedded npm builds a Git dependency that defines a `build`, `prepare`, `prepack`, or install script by re-running npm through its own binary, which does not accept npm's arguments. The compiled `dist/` is now committed, the `build` and `prepare` scripts are gone (`npm run compile` replaces `build`), and a test fails if any of those scripts returns.
+
+### Changed
+
+- `npm run check` also fails when the committed `dist/` differs from a fresh compile of `src/` (`npm run check-dist`).
+- A local clone needs `npm install` only for its runtime dependencies; it no longer builds anything.
+
 ## 0.5.0
 
 ### Added
@@ -16,7 +27,7 @@
 
 ### Changed
 
-- The plugin is written in TypeScript under `src/` and compiled to `dist/`. `package.json` `main`, `exports`, and `bin` point at `dist/`. Installing from GitHub builds `dist/` through the `prepare` script. A local clone needs `npm install` before OpenCode can load it.
+- The plugin is written in TypeScript under `src/` and compiled to `dist/`. `package.json` `main`, `exports`, and `bin` point at `dist/`. Installing from GitHub was meant to build `dist/` through a `prepare` script; that failed under OpenCode (fixed in 0.5.1).
 - `factory.json` and repro receipts are validated with `zod`. `opencode.jsonc` is read with `jsonc-parser`.
 - Intake labels the issue `factory:triage`, excludes `/.factory/` as well as `/intake/`, and can resume its own interrupted triage claim.
 

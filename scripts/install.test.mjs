@@ -350,6 +350,15 @@ test('configure refuses to drop comments from opencode.jsonc and leaves an alrea
   }
 })
 
+test('a GitHub install needs no build step', () => {
+  // OpenCode's embedded npm cannot run a git dependency's build, and npm tries one whenever any of these scripts exist.
+  const pkg = JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8'))
+  for (const name of ['build', 'prepare', 'prepack', 'preinstall', 'install', 'postinstall']) {
+    assert.equal(pkg.scripts?.[name], undefined, `package.json must not define a "${name}" script`)
+  }
+  assert.equal(existsSync(join(packageRoot(), 'dist', 'index.js')), true, 'dist/ must be committed; run npm run compile')
+})
+
 test('the published package ships the built plugin, its CLI, and every source module it imports', () => {
   const pkg = JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8'))
   const published = (path) => pkg.files.some((entry) => path === entry || path.startsWith(`${entry}/`))

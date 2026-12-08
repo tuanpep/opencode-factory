@@ -1,6 +1,6 @@
 {
   "name": "opencode-factory",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "OpenCode plugin and standalone factory CLI: a Beads-backed phase board with approvals, Verify and Replay, code review, and local intake and triage.",
   "type": "module",
   "main": "dist/index.js",
@@ -50,12 +50,12 @@
   },
   "homepage": "https://github.com/tuanpep/opencode-pstack#readme",
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "compile": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "prepare": "npm run build",
     "test": "node --test scripts/*.test.mjs",
     "verify": "node scripts/verify-opencode.mjs",
-    "check": "npm run typecheck && npm run verify"
+    "check-dist": "node scripts/check-dist.mjs",
+    "check": "npm run typecheck && npm run check-dist && npm run verify"
   },
   "engines": {
     "node": ">=20"
