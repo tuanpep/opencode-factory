@@ -1,0 +1,65 @@
+import { type FactoryConfig } from './config.ts';
+import { type Approval, type BeadsClient, type FactoryEvent, type Phase, type PhaseKind, type RunRecord } from './types.ts';
+export interface Card {
+    id: string;
+    title: string;
+    status: string | undefined;
+    phase: Phase;
+    labels: string[];
+    approvals: Approval[];
+    attempts: number;
+    lastEvent: FactoryEvent | undefined;
+    lastRun: RunRecord | undefined;
+}
+export interface Board {
+    columns: Record<Phase, Card[]>;
+    approvals: Approval[];
+    problems: {
+        id: string;
+        error: string;
+    }[];
+    runs: RunRecord[];
+}
+export interface CollectOptions {
+    show?: BeadsClient['show'];
+    events?: FactoryEvent[];
+    runs?: RunRecord[];
+}
+export declare function collectBoard(directory: string, { show, events, runs }?: CollectOptions): Promise<Board>;
+export declare function runnable(board: Board, { maxAttempts }: Pick<FactoryConfig, 'maxAttempts'>): Card[];
+export interface Job {
+    phase: Phase;
+    promise: Promise<void> | undefined;
+}
+export interface DaemonOverrides {
+    config?: FactoryConfig;
+    collectBoard?: (directory: string) => Promise<Board>;
+    runPhase?: (directory: string, issue: string, options: {
+        overrides: {
+            config: FactoryConfig;
+        };
+    }) => Promise<RunRecord>;
+}
+export type Log = (line: string) => void;
+export interface TickOptions {
+    running?: Map<string, Job>;
+    overrides?: DaemonOverrides;
+    log?: Log;
+}
+export declare function tick(directory: string, { running, overrides, log }?: TickOptions): Promise<{
+    started: string[];
+    board: Board;
+}>;
+export interface DaemonOptions {
+    intervalSeconds?: number;
+    once?: boolean | undefined;
+    signal?: AbortSignal;
+    log?: Log;
+    overrides?: DaemonOverrides;
+}
+export declare function runDaemon(directory: string, { intervalSeconds, once, signal, log, overrides }?: DaemonOptions): Promise<void>;
+export declare const BOARD_PHASES: {
+    phase: Phase;
+    name: string;
+    kind: PhaseKind;
+}[];

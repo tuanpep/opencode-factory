@@ -1,0 +1,251 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pendingApprovals, requestApproval, settleApproval } from './approvals.js';
+import { isIssueID, realBeads } from './beads.js';
+import { appendFactoryEvent } from './state.js';
+import { errorMessage, isRecord, } from './types.js';
+// The Factory board, after Mastra Factory's Work board (Apache-2.0; see opencode-workflow/LICENSE-MASTRA).
+// Intake is resting: only a person moves an issue out of it, so every intake outcome asks for approval.
+// Each working phase ends with one outcome. `approve` outcomes wait for a person through the host permission prompt.
+// `exit` names the tool that alone may report the outcome: a plan leaves planning only through submit_plan,
+// and a review ends only through factory_record_review_verdict.
+const done = { label: 'Already done; nothing to build', to: 'done', approve: true };
+const cancel = { label: 'Not worth doing', to: 'canceled', approve: true };
+const rest = { label: 'Needs a person before work can go on', to: 'intake' };
+export const BOARD = {
+    intake: {
+        name: 'Intake',
+        kind: 'resting',
+        outcomes: { advance: { label: 'Go ahead and plan', to: 'planning', approve: true }, done, cancel },
+    },
+    triage: {
+        name: 'Triage',
+        kind: 'working',
+        outcomes: { advance: { label: 'Worth fixing; plan it', to: 'planning' }, rest, done, cancel },
+    },
+    planning: {
+        name: 'Planning',
+        kind: 'working',
+        outcomes: { advance: { label: 'Plan approved', to: 'building', approve: true, exit: 'submit_plan' }, rest, done, cancel },
+    },
+    building: {
+        name: 'Building',
+        kind: 'working',
+        outcomes: {
+            review: { label: 'Change ready for review', to: 'review' },
+            replan: { label: 'The plan proved wrong', to: 'planning' },
+            done,
+            cancel,
+        },
+    },
+    review: {
+        name: 'Review',
+        kind: 'working',
+        outcomes: {
+            approve: { label: 'Review approved the change', to: 'done', approve: true, exit: 'factory_record_review_verdict' },
+            'request-changes': { label: 'Review found blocking problems', to: 'building', exit: 'factory_record_review_verdict' },
+            rest,
+            replan: { label: 'The plan proved wrong', to: 'planning' },
+            cancel,
+        },
+    },
+    done: { name: 'Done', kind: 'terminal', outcomes: {} },
+    canceled: { name: 'Canceled', kind: 'terminal', outcomes: {} },
+};
+export const PHASES = Object.keys(BOARD);
+export const OPEN_PHASES = PHASES.filter((phase) => BOARD[phase].kind !== 'terminal');
+// Labels written before the Mastra-aligned names. They are read as the new phase and replaced on the next move.
+const LEGACY_PHASES = { plan: 'planning', build: 'building' };
+export const RATINGS = {
+    severity: ['low', 'medium', 'high', 'critical'],
+    effort: ['low', 'medium', 'high'],
+    impact: ['low', 'medium', 'high'],
+};
+const artifactPattern = /^(?!\.git\/)(?:\.?[a-z0-9_-]+\/)*[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.md$/i;
+export function isPhase(value) {
+    return typeof value === 'string' && Object.hasOwn(BOARD, value);
+}
+export function isOpenPhase(value) {
+    return isPhase(value) && OPEN_PHASES.includes(value);
+}
+// The issue's phase and the label that carries it.
+export function currentPhase(labels) {
+    const found = (Array.isArray(labels) ? labels : []).filter((label) => typeof label === 'string' && label.startsWith('factory:'));
+    if (found.length > 1)
+        throw new Error(`Beads issue carries several Factory phases (${found.join(', ')}); keep one factory:<phase> label and retry.`);
+    const label = found[0];
+    if (label === undefined)
+        return undefined;
+    const name = label.slice(8);
+    return { phase: LEGACY_PHASES[name] ?? name, label };
+}
+export function phaseOf(labels) {
+    return currentPhase(labels)?.phase;
+}
+export function phaseOutcomes(phase) {
+    return isPhase(phase) ? Object.keys(BOARD[phase].outcomes) : [];
+}
+export function describeBoard() {
+    return OPEN_PHASES.map((phase) => `${phase} → ${phaseOutcomes(phase).join(' | ')}`).join('; ');
+}
+function checkText(name, value, max, required) {
+    if (value === undefined && !required)
+        return '';
+    if (typeof value !== 'string' || (required && !value.trim()) || value.length > max) {
+        throw new Error(`${name} must be ${required ? 'non-empty text' : 'text'} of at most ${max} characters.`);
+    }
+    return value.trim();
+}
+const isRatingName = (name) => Object.hasOwn(RATINGS, name);
+// Checks one outcome report. `tool` is the tool reporting it; an outcome with an exit tool comes only from that tool.
+export function parseReport(input, agent, tool = 'factory_report_outcome') {
+    const { issue, phase, outcome, reason, summary, artifact, ratings } = isRecord(input) ? input : {};
+    if (!isIssueID(issue))
+        throw new Error(`${tool} needs a Beads issue ID.`);
+    if (!isOpenPhase(phase))
+        throw new Error(`Unknown Factory phase: ${phase}. Open phases: ${OPEN_PHASES.join(', ')}.`);
+    if (agent === 'factory-triage' && phase !== 'triage')
+        throw new Error('The triage station reports only triage outcomes.');
+    const transition = typeof outcome === 'string' && Object.hasOwn(BOARD[phase].outcomes, outcome) ? BOARD[phase].outcomes[outcome] : undefined;
+    if (!transition || typeof outcome !== 'string')
+        throw new Error(`Outcome ${outcome} is not allowed from ${phase}. Allowed: ${phaseOutcomes(phase).join(', ')}.`);
+    if (transition.exit && transition.exit !== tool)
+        throw new Error(`${phase} → ${outcome} is reported only by ${transition.exit}.`);
+    const text = { reason: checkText('reason', reason, 1000, true), summary: checkText('summary', summary, 8000, false) };
+    if (artifact !== undefined && (typeof artifact !== 'string' || artifact.length > 240 || !artifactPattern.test(artifact))) {
+        throw new Error(`${tool} artifact must be one repo-relative Markdown path.`);
+    }
+    const labels = [];
+    if (ratings !== undefined) {
+        if (phase !== 'triage' || !isRecord(ratings))
+            throw new Error('Ratings are reported only from triage, as { severity, effort, impact }.');
+        for (const [name, value] of Object.entries(ratings)) {
+            if (!isRatingName(name) || typeof value !== 'string' || !RATINGS[name].includes(value))
+                throw new Error(`Invalid ${name} rating: ${value}.`);
+            labels.push({ name, value });
+        }
+    }
+    return { issue, phase, outcome, ...text, artifact, ratings: labels, ...transition, source: tool };
+}
+function actorFields(actor) {
+    return { session: actor.session ?? 'cli', agent: actor.agent ?? 'command' };
+}
+// Moves an issue for a checked report: phase check, approval, ratings, label move, close on done, event.
+// `approve(report)` returns 'approved' or 'pending', or throws when the person refuses. Without it, approval
+// outcomes wait as pending approvals that a person decides with `factory approve` or the web board.
+export async function moveIssue(directory, report, options = {}) {
+    const { approve, actor = {}, extra = {} } = options;
+    const now = options.now ?? (() => new Date());
+    const appendEvent = options.appendEvent ?? appendFactoryEvent;
+    const beads = { ...realBeads, ...options.beads };
+    const issue = await beads.show(directory, report.issue);
+    if (issue?.id !== report.issue)
+        throw new Error('Beads returned an invalid issue.');
+    const current = currentPhase(issue.labels);
+    if (!current || current.phase !== report.phase) {
+        throw new Error(`${report.issue} is in phase ${current?.phase ?? 'none'}, not ${report.phase}. Report an outcome for its current phase; nothing changed.`);
+    }
+    if (report.approve && !actor.approvedBy) {
+        const answer = approve ? await approve(report) : 'pending';
+        if (answer === 'pending') {
+            const id = requestApproval(directory, { report, actor, extra, now });
+            appendEvent(directory, {
+                at: now().toISOString(), issue: report.issue, ...actorFields(actor), source: report.source,
+                phase: report.phase, outcome: report.outcome, to: report.to, reason: report.reason, approval: id, status: 'pending',
+            });
+            return `${report.issue} stays in ${report.phase}: ${report.phase} → ${report.outcome} waits for a person's approval (${id}). Approve it with \`factory approve ${id}\` or on the web board.`;
+        }
+        if (answer !== 'approved')
+            throw new Error(`Approval for ${report.phase}:${report.outcome} was not given.`);
+    }
+    const labels = issue.labels ?? [];
+    for (const { name, value } of report.ratings) {
+        for (const label of labels.filter((label) => label.startsWith(`${name}:`) && label !== `${name}:${value}`))
+            await beads.removeLabel(directory, report.issue, label);
+        if (!labels.includes(`${name}:${value}`))
+            await beads.addLabel(directory, report.issue, `${name}:${value}`);
+    }
+    await beads.addLabel(directory, report.issue, `factory:${report.to}`);
+    await beads.removeLabel(directory, report.issue, current.label);
+    if (report.to === 'done')
+        await beads.close(directory, report.issue, report.reason);
+    appendEvent(directory, {
+        at: now().toISOString(),
+        issue: report.issue, ...actorFields(actor), source: report.source,
+        phase: report.phase, outcome: report.outcome, to: report.to, reason: report.reason,
+        ...(report.artifact ? { artifact: report.artifact } : {}),
+        ...(report.ratings.length ? { ratings: Object.fromEntries(report.ratings.map(({ name, value }) => [name, value])) } : {}),
+        ...(report.summary ? { summary: report.summary } : {}),
+        ...(actor.approvedBy ? { approvedBy: actor.approvedBy } : {}),
+        ...extra,
+    });
+    return `Factory moved ${report.issue} from ${report.phase} to ${report.to} (${report.outcome}: ${report.label}). ${report.reason}`;
+}
+export const PLAN_SECTIONS = ['Goal', 'Scope', 'Steps', 'Proving test', 'Risks', 'Assumptions', 'Open questions'];
+const planPattern = /^\.factory\/plans\/[a-zA-Z0-9][a-zA-Z0-9_.-]*\.md$/;
+// The plan file must exist under .factory/plans/ and carry every section the factory-plan skill names.
+export function checkPlan(directory, plan, read = (path) => readFileSync(path, 'utf8')) {
+    if (typeof plan !== 'string' || !planPattern.test(plan) || plan.includes('..'))
+        throw new Error('submit_plan needs the plan path, .factory/plans/<issue>.md.');
+    let text;
+    try {
+        text = read(join(directory, plan));
+    }
+    catch {
+        throw new Error(`Plan ${plan} does not exist. Write it before submitting.`);
+    }
+    const headings = new Set([...text.matchAll(/^#{1,6}\s+(.+?)\s*$/gm)].map((match) => (match[1] ?? '').replace(/[*_`:]/g, '').trim().toLowerCase()));
+    const missing = PLAN_SECTIONS.filter((section) => !headings.has(section.toLowerCase()));
+    if (missing.length)
+        throw new Error(`Plan ${plan} is missing sections: ${missing.join(', ')}. Add them as headings and submit again.`);
+}
+function listOf(name, value) {
+    if (value === undefined)
+        return [];
+    if (!Array.isArray(value) || value.length > 50 || value.some((item) => typeof item !== 'string' || !item.trim() || item.length > 1000)) {
+        throw new Error(`${name} must be a list of at most 50 findings, each at most 1000 characters.`);
+    }
+    return value.map((item) => item.trim());
+}
+// A review verdict: approve only with no blocking findings; request changes only with at least one.
+export function parseVerdict(input) {
+    const { issue, verdict, reason, blocking, followUps, summary } = isRecord(input) ? input : {};
+    if (verdict !== 'approve' && verdict !== 'request-changes')
+        throw new Error('verdict must be approve or request-changes.');
+    const lists = { blocking: listOf('blocking', blocking), followUps: listOf('followUps', followUps) };
+    if (verdict === 'approve' && lists.blocking.length)
+        throw new Error('A review with blocking findings cannot approve. Use request-changes.');
+    if (verdict === 'request-changes' && !lists.blocking.length) {
+        throw new Error('request-changes needs at least one blocking finding. Record non-blocking findings as followUps and approve.');
+    }
+    const report = parseReport({ issue, phase: 'review', outcome: verdict, reason, summary }, undefined, 'factory_record_review_verdict');
+    return { report, extra: lists };
+}
+// A person's decision on a pending approval. Approving re-checks the phase and applies the recorded move.
+export async function decideApproval(directory, id, decision, { by = 'person', note, ...options } = {}) {
+    const item = pendingApprovals(directory).find((entry) => entry.id === id);
+    if (!item)
+        throw new Error(`No pending approval ${id}.`);
+    const { report } = item;
+    const appendEvent = options.appendEvent ?? appendFactoryEvent;
+    const at = () => (options.now ?? (() => new Date()))().toISOString();
+    if (decision === 'reject') {
+        settleApproval(directory, id, 'rejected', { by, note });
+        appendEvent(directory, {
+            at: at(), issue: report.issue, session: item.actor?.session ?? 'cli', agent: by, source: 'approval',
+            phase: report.phase, outcome: report.outcome, approval: id, status: 'rejected', ...(note ? { reason: note } : {}),
+        });
+        return `Rejected ${report.phase} → ${report.outcome} for ${report.issue}; it stays in ${report.phase}.`;
+    }
+    if (decision !== 'approve')
+        throw new Error('Decide with approve or reject.');
+    try {
+        const message = await moveIssue(directory, report, { ...options, appendEvent, actor: { ...item.actor, approvedBy: by }, extra: { ...item.extra, approval: id } });
+        settleApproval(directory, id, 'approved', { by, note });
+        return message;
+    }
+    catch (error) {
+        settleApproval(directory, id, 'failed', { by, note: errorMessage(error) });
+        throw error;
+    }
+}

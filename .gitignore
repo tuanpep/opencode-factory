@@ -28,7 +28,6 @@ venv/
 *.local.json
 
 # Build outputs
-dist/
 build/
 
 # Logs

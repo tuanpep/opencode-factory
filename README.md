@@ -31,7 +31,7 @@ That registers the plugin in OpenCode and copies skills, agents, commands, and `
 - Windows: `%USERPROFILE%\.config\opencode` (or `%APPDATA%\opencode` if that directory already exists)
 - Override: `OPENCODE_CONFIG_DIR`
 
-To use an unpublished local clone, run `npm install` in it first; that compiles `src/` to `dist/`, which OpenCode loads. Then add its absolute directory to the `plugins` array in `~/.config/opencode/opencode.json`:
+To use an unpublished local clone, run `npm install` in it first to fetch its runtime dependencies; the compiled `dist/` that OpenCode loads is committed. Then add its absolute directory to the `plugins` array in `~/.config/opencode/opencode.json`:
 
 ```jsonc
 {
@@ -127,7 +127,7 @@ npm install
 npm run check
 ```
 
-`npm run check` typechecks `src/` with `tsc`, runs `node --test`, and validates the bundled assets. `npm run build` compiles `src/` to `dist/`, which is what OpenCode loads and what the `factory` command runs; `npm install` builds it through `prepare`, including when OpenCode installs the package from GitHub.
+`npm run check` typechecks `src/` with `tsc`, fails if the committed `dist/` differs from a fresh compile, runs `node --test`, and validates the bundled assets. After changing `src/`, run `npm run compile` and commit `dist/` with the change: OpenCode and the `factory` command load `dist/`. OpenCode installs the package from GitHub with an embedded npm that cannot run a build, so the package defines no `build`, `prepare`, `prepack`, or install script; a test enforces that.
 
 Run `node scripts/check-host.mjs` to inspect your local OpenCode version, legacy config keys, and stale copied workflow/agents without modifying user config. A failure is a blocker to claiming V2 runtime behavior; repository unit tests only exercise a mocked V2 hook, not a running V2 service. Keep credentials and existing model settings intact when migrating configuration.
 
@@ -152,7 +152,7 @@ opencode service restart
 
 Update prints `Updated Server plugin "opencode-pstack"`. If it prints `Plugin is not configured`, run `opencode plugin add github:tuanpep/opencode-pstack` first. Do not pass `--standalone` to either plugin command. Quit an already-open OpenCode window and start it again. The full sequence is [SETUP.md](SETUP.md).
 
-For a local clone, pull the changes, run `npm install` to rebuild `dist/`, and restart the service. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
+For a local clone, pull the changes, run `npm install` if dependencies changed, and restart the service. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
 ## Copyright and provenance
 

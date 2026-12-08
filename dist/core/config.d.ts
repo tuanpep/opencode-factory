@@ -1,0 +1,35 @@
+export declare const CONFIG_PATHS: readonly ['factory.json', '.opencode/factory.json'];
+export declare const CONFIG_PATH: "factory.json";
+export interface RunnerSpec {
+    command: string[];
+    stdin?: boolean;
+    env?: string[];
+}
+export declare const RUNNER_PRESETS: Record<string, RunnerSpec>;
+export interface Runner {
+    name: string;
+    command: string[];
+    stdin: boolean;
+    env: string[];
+}
+export interface FactoryConfig {
+    path: string;
+    test: string[] | undefined;
+    setup?: string[] | undefined;
+    timeoutSeconds: number;
+    env: string[];
+    runner: Runner | undefined;
+    concurrency: number;
+    maxAttempts: number;
+    phaseTimeoutSeconds: number;
+}
+export declare function parseRunner(value: unknown, path?: string): Runner | undefined;
+export interface ParseConfigOptions {
+    path?: string;
+    requireTest?: boolean;
+}
+export declare function parseFactoryConfig(text: string, { path, requireTest }?: ParseConfigOptions): FactoryConfig;
+export declare function readCommittedFile(directory: string, path: string): string | undefined;
+export declare function readFactoryConfig(directory: string, { requireTest }?: {
+    requireTest?: boolean;
+}): FactoryConfig;

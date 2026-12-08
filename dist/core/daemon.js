@@ -1,0 +1,88 @@
+import { pendingApprovals } from './approvals.js';
+import { readBeadsIssue } from './beads.js';
+import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
+import { readFactoryConfig } from './config.js';
+import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.js';
+import { readFactoryEvents } from './state.js';
+import { errorMessage } from './types.js';
+// The board as Factory knows it: every issue in its event log, with its current Beads phase.
+export async function collectBoard(directory, { show = readBeadsIssue, events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
+    const ids = [...new Set(events.map((event) => event.issue).filter((id) => typeof id === 'string'))];
+    const approvals = pendingApprovals(directory);
+    const columns = Object.fromEntries(PHASES.map((phase) => [phase, []]));
+    const problems = [];
+    for (const id of ids) {
+        let issue;
+        let phase;
+        try {
+            issue = await show(directory, id);
+            phase = currentPhase(issue.labels)?.phase;
+        }
+        catch (error) {
+            problems.push({ id, error: errorMessage(error) });
+            continue;
+        }
+        if (!isPhase(phase))
+            continue;
+        const issueEvents = events.filter((event) => event.issue === id);
+        const issueRuns = runs.filter((run) => run.issue === id);
+        columns[phase].push({
+            id, title: issue.title ?? '', status: issue.status, phase,
+            labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
+            approvals: approvals.filter((approval) => approval.report.issue === id),
+            attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events, runs }) : 0,
+            lastEvent: issueEvents.at(-1),
+            lastRun: issueRuns.at(-1),
+        });
+    }
+    return { columns, approvals, problems, runs: runs.slice(-20).reverse() };
+}
+// Issues a daemon tick may run now: working phase, no pending approval, attempts left, not stalled by a person.
+export function runnable(board, { maxAttempts }) {
+    return PHASES.filter((phase) => isWorkingPhase(phase))
+        .flatMap((phase) => board.columns[phase])
+        .filter((card) => card.status !== 'closed' && card.approvals.length === 0 && card.attempts < maxAttempts);
+}
+// One scheduling pass. Building edits the checkout, so at most one building run at a time; other phases run in
+// parallel up to the configured concurrency.
+export async function tick(directory, { running = new Map(), overrides = {}, log = () => { } } = {}) {
+    const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
+    const board = await (overrides.collectBoard ?? collectBoard)(directory);
+    const started = [];
+    for (const card of runnable(board, config)) {
+        if (running.size >= config.concurrency)
+            break;
+        if (running.has(card.id))
+            continue;
+        if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building'))
+            continue;
+        const job = { phase: card.phase, promise: undefined };
+        running.set(card.id, job);
+        log(`run ${card.id} (${card.phase})`);
+        job.promise = (overrides.runPhase ?? runPhase)(directory, card.id, { overrides: { config } })
+            .then((run) => log(`${card.id} ${card.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
+            .catch((error) => log(`${card.id} ${card.phase}: ${errorMessage(error)}`))
+            .finally(() => running.delete(card.id));
+        started.push(card.id);
+    }
+    return { started, board };
+}
+export async function runDaemon(directory, { intervalSeconds = 30, once = false, signal, log = console.log, overrides = {} } = {}) {
+    const running = new Map();
+    do {
+        try {
+            await tick(directory, { running, overrides, log });
+        }
+        catch (error) {
+            log(`tick failed: ${errorMessage(error)}`);
+        }
+        if (once)
+            break;
+        await new Promise((resolve) => {
+            const timer = setTimeout(resolve, intervalSeconds * 1000);
+            signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+        });
+    } while (!signal?.aborted);
+    await Promise.allSettled([...running.values()].map((job) => job.promise));
+}
+export const BOARD_PHASES = PHASES.map((phase) => ({ phase, name: BOARD[phase].name, kind: BOARD[phase].kind }));
