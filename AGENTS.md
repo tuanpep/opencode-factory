@@ -10,8 +10,8 @@ Project instructions for coding agents. OpenCode injects the plugin workflow sep
 ## Checks
 
 ```bash
-node --test scripts/install.test.mjs
-node scripts/verify-opencode.mjs
+npm install
+npm run check
 ```
 
 ## Learned User Preferences

@@ -1,0 +1,139 @@
+import { pendingApprovals } from './approvals.ts'
+import { readBeadsIssue } from './beads.ts'
+import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
+import { readFactoryConfig, type FactoryConfig } from './config.ts'
+import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.ts'
+import { readFactoryEvents } from './state.ts'
+import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type Phase, type PhaseKind, type RunRecord } from './types.ts'
+
+export interface Card {
+  id: string
+  title: string
+  status: string | undefined
+  phase: Phase
+  labels: string[]
+  approvals: Approval[]
+  attempts: number
+  lastEvent: FactoryEvent | undefined
+  lastRun: RunRecord | undefined
+}
+
+export interface Board {
+  columns: Record<Phase, Card[]>
+  approvals: Approval[]
+  problems: { id: string; error: string }[]
+  runs: RunRecord[]
+}
+
+export interface CollectOptions {
+  show?: BeadsClient['show']
+  events?: FactoryEvent[]
+  runs?: RunRecord[]
+}
+
+// The board as Factory knows it: every issue in its event log, with its current Beads phase.
+export async function collectBoard(directory: string, { show = readBeadsIssue, events = readFactoryEvents(directory), runs = readRuns(directory) }: CollectOptions = {}): Promise<Board> {
+  const ids = [...new Set(events.map((event) => event.issue).filter((id) => typeof id === 'string'))]
+  const approvals = pendingApprovals(directory)
+  const columns = Object.fromEntries(PHASES.map((phase) => [phase, [] as Card[]])) as Record<Phase, Card[]>
+  const problems: Board['problems'] = []
+  for (const id of ids) {
+    let issue: BeadsIssue
+    let phase: string | undefined
+    try {
+      issue = await show(directory, id)
+      phase = currentPhase(issue.labels)?.phase
+    } catch (error) {
+      problems.push({ id, error: errorMessage(error) })
+      continue
+    }
+    if (!isPhase(phase)) continue
+    const issueEvents = events.filter((event) => event.issue === id)
+    const issueRuns = runs.filter((run) => run.issue === id)
+    columns[phase].push({
+      id, title: issue.title ?? '', status: issue.status, phase,
+      labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
+      approvals: approvals.filter((approval) => approval.report.issue === id),
+      attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events, runs }) : 0,
+      lastEvent: issueEvents.at(-1),
+      lastRun: issueRuns.at(-1),
+    })
+  }
+  return { columns, approvals, problems, runs: runs.slice(-20).reverse() }
+}
+
+// Issues a daemon tick may run now: working phase, no pending approval, attempts left, not stalled by a person.
+export function runnable(board: Board, { maxAttempts }: Pick<FactoryConfig, 'maxAttempts'>): Card[] {
+  return PHASES.filter((phase) => isWorkingPhase(phase))
+    .flatMap((phase) => board.columns[phase])
+    .filter((card) => card.status !== 'closed' && card.approvals.length === 0 && card.attempts < maxAttempts)
+}
+
+export interface Job {
+  phase: Phase
+  promise: Promise<void> | undefined
+}
+
+export interface DaemonOverrides {
+  config?: FactoryConfig
+  collectBoard?: (directory: string) => Promise<Board>
+  runPhase?: (directory: string, issue: string, options: { overrides: { config: FactoryConfig } }) => Promise<RunRecord>
+}
+
+export type Log = (line: string) => void
+
+export interface TickOptions {
+  running?: Map<string, Job>
+  overrides?: DaemonOverrides
+  log?: Log
+}
+
+// One scheduling pass. Building edits the checkout, so at most one building run at a time; other phases run in
+// parallel up to the configured concurrency.
+export async function tick(directory: string, { running = new Map(), overrides = {}, log = () => {} }: TickOptions = {}): Promise<{ started: string[]; board: Board }> {
+  const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
+  const board = await (overrides.collectBoard ?? collectBoard)(directory)
+  const started: string[] = []
+  for (const card of runnable(board, config)) {
+    if (running.size >= config.concurrency) break
+    if (running.has(card.id)) continue
+    if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building')) continue
+    const job: Job = { phase: card.phase, promise: undefined }
+    running.set(card.id, job)
+    log(`run ${card.id} (${card.phase})`)
+    job.promise = (overrides.runPhase ?? runPhase)(directory, card.id, { overrides: { config } })
+      .then((run) => log(`${card.id} ${card.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
+      .catch((error: unknown) => log(`${card.id} ${card.phase}: ${errorMessage(error)}`))
+      .finally(() => running.delete(card.id))
+    started.push(card.id)
+  }
+  return { started, board }
+}
+
+export interface DaemonOptions {
+  intervalSeconds?: number
+  once?: boolean | undefined
+  signal?: AbortSignal
+  log?: Log
+  overrides?: DaemonOverrides
+}
+
+export async function runDaemon(directory: string, { intervalSeconds = 30, once = false, signal, log = console.log, overrides = {} }: DaemonOptions = {}): Promise<void> {
+  const running = new Map<string, Job>()
+  do {
+    try {
+      await tick(directory, { running, overrides, log })
+    } catch (error) {
+      log(`tick failed: ${errorMessage(error)}`)
+    }
+    if (once) break
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, intervalSeconds * 1000)
+      signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+    })
+  } while (!signal?.aborted)
+  await Promise.allSettled([...running.values()].map((job) => job.promise))
+}
+
+export const BOARD_PHASES: { phase: Phase; name: string; kind: PhaseKind }[] = PHASES.map((phase) => ({ phase, name: BOARD[phase].name, kind: BOARD[phase].kind }))
+

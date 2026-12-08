@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { installPlugins } from '../install.js'
+import { installPlugins } from '../src/install.ts'
 
 const root = new URL('../', import.meta.url)
 const read = (path) => readFileSync(new URL(path, root), 'utf8')
@@ -12,12 +12,11 @@ const frontmatter = (text) => text.split(/^---\s*$/m)[1]
 
 // These are asset-contract checks, not model selection or permission-enforcement tests.
 test('orchestrated slash commands target factory and preserve their safeguards', () => {
-  for (const id of ['compat', 'learn', 'poteto-mode']) {
+  for (const id of ['learn', 'poteto-mode']) {
     const text = read(`opencode-workflow/opencode/command/${id}.md`)
     assert.match(frontmatter(text), /^agent: factory$/m, id)
     assert.match(text, /\$ARGUMENTS/, id)
   }
-  assert.match(read('opencode-workflow/opencode/command/compat.md'), /Do not edit files\. Do not commit\./)
   assert.match(read('opencode-workflow/opencode/command/learn.md'), /Delegate mining and AGENTS\.md edits to `@learn`\. Do not commit unless/)
   assert.match(read('opencode-workflow/opencode/command/poteto-mode.md'), /Load the `poteto-mode` skill in full/)
 })

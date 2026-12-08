@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { globalConfigDir, installPlugins, loadWorkflowTemplate, mergeConfig, packageRoot, samePath } from '../install.js'
+import { globalConfigDir, installPlugins, loadWorkflowTemplate, mergeConfig, packageRoot, samePath, parseJsonc } from '../src/install.ts'
 
 test('plugin module exports a V2 definition', async () => {
-  const mod = await import('../index.js')
+  const mod = await import('../src/index.ts')
   assert.equal(mod.default.id, 'opencode-factory')
   assert.equal(typeof mod.default.setup, 'function')
 })
@@ -23,7 +23,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     mkdirSync(join(destination, 'agents'), { recursive: true })
     writeFileSync(join(destination, 'agents', 'fox.md'), 'existing\n')
     const hooks = []
-    const { default: plugin } = await import('../index.js')
+    const { default: plugin } = await import('../src/index.ts')
     const registrations = []
     const registry = { transform: async (fn) => registrations.push(fn) }
     const toolRegistrations = []
@@ -37,7 +37,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     assert.deepEqual(agents, ['factory-triage'])
     const tools = []
     for (const register of toolRegistrations) register({ add(tool) { tools.push(tool) } })
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['factory-intake', 'factory-triage'])
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['factory-fix', 'factory-intake', 'factory-repro', 'factory-triage', 'factory_record_review_verdict', 'factory_report_outcome', 'submit_plan'])
     for (const tool of tools) {
       await assert.rejects(tool.execute({}, {}), /needs the current factory session/)
     }
@@ -108,7 +108,7 @@ test('workflow can be excluded from plugin context injection', async () => {
   const original = process.env.OPENCODE_CONFIG_DIR
   try {
     process.env.OPENCODE_CONFIG_DIR = destination
-    const { default: plugin } = await import('../index.js')
+    const { default: plugin } = await import('../src/index.ts')
     await plugin.setup({ options: { plugins: ['pstack'] }, session: { hook: () => { throw new Error('unexpected hook') } } })
     assert.equal(existsSync(join(destination, 'WORKFLOW.md')), false)
     assert.equal(existsSync(join(destination, 'skills', 'continual-learning')), false)
@@ -292,4 +292,83 @@ test('globalConfigDir honors OPENCODE_CONFIG_DIR and XDG_CONFIG_HOME', () => {
 
 test('packageRoot is the repository root', () => {
   assert.equal(existsSync(join(packageRoot(), 'pstack', 'skills', 'poteto-mode', 'SKILL.md')), true)
+})
+
+test('a fresh installer lock refuses, a stale one is reclaimed, and setup survives either', async () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-lock-'))
+  const lock = join(destination, '.opencode-factory-install.lock')
+  const original = process.env.OPENCODE_CONFIG_DIR
+  const warn = console.warn
+  const warnings = []
+  try {
+    mkdirSync(lock)
+    assert.throws(() => installPlugins({ destination, plugins: ['thermos'], configure: false }), /Installer lock exists/)
+    process.env.OPENCODE_CONFIG_DIR = destination
+    console.warn = (message) => warnings.push(message)
+    const hooks = []
+    const { default: plugin } = await import('../src/index.ts')
+    await plugin.setup({ options: { plugins: ['thermos'] }, session: { hook: async (name) => hooks.push(name) } })
+    assert.match(warnings.join('\n'), /skipped asset install: Installer lock exists/)
+    assert.equal(existsSync(join(destination, 'agents', 'thermos-review.md')), false)
+    const old = new Date(Date.now() - 10 * 60 * 1000)
+    utimesSync(lock, old, old)
+    installPlugins({ destination, plugins: ['thermos'], configure: false })
+    assert.equal(existsSync(join(destination, 'agents', 'thermos-review.md')), true)
+    assert.equal(existsSync(lock), false)
+  } finally {
+    console.warn = warn
+    if (original === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = original
+    rmSync(destination, { recursive: true, force: true })
+  }
+})
+
+test('JSONC parsing keeps glob strings and comment-like text inside strings', () => {
+  const text = '{\n  // owner note\n  "watch": ["src/**/*.ts", "a//b"], /* block */\n  "url": "http://x/*y*/", "q": "say \\"//hi\\"",\n  "list": [1, 2, // trailing\n  ],\n}\n'
+  const { value, comments } = parseJsonc(text)
+  assert.equal(comments, true)
+  assert.deepEqual(value, { watch: ['src/**/*.ts', 'a//b'], url: 'http://x/*y*/', q: 'say "//hi"', list: [1, 2] })
+  assert.equal(parseJsonc('{"a": "//not a comment"}').comments, false)
+  assert.throws(() => parseJsonc('{"a": /* open'), SyntaxError)
+})
+
+test('configure refuses to drop comments from opencode.jsonc and leaves an already merged file alone', () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-jsonc-'))
+  try {
+    const config = join(destination, 'opencode.jsonc')
+    const original = '{\n  // keep me\n  "watch": ["src/**/*.ts"],\n}\n'
+    writeFileSync(config, original)
+    assert.throws(() => installPlugins({ destination, plugins: ['opencode-workflow'] }), /has comments that rewriting would delete/)
+    assert.equal(readFileSync(config, 'utf8'), original)
+    const merged = mergeConfig({ watch: ['src/**/*.ts'] }, loadWorkflowTemplate())
+    const complete = `// keep me\n${JSON.stringify(merged, null, 2)}\n`
+    writeFileSync(config, complete)
+    installPlugins({ destination, plugins: ['opencode-workflow'] })
+    assert.equal(readFileSync(config, 'utf8'), complete)
+  } finally {
+    rmSync(destination, { recursive: true, force: true })
+  }
+})
+
+test('the published package ships the built plugin, its CLI, and every source module it imports', () => {
+  const pkg = JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8'))
+  const published = (path) => pkg.files.some((entry) => path === entry || path.startsWith(`${entry}/`))
+  assert.equal(pkg.exports['.'].import, './dist/index.js')
+  assert.equal(pkg.bin.factory, 'dist/cli/factory.js')
+  assert.ok(published('dist/index.js'))
+  const seen = new Set()
+  const visit = (path) => {
+    if (seen.has(path)) return
+    seen.add(path)
+    assert.ok(existsSync(join(packageRoot(), path)), `${path} is imported but missing`)
+    const source = readFileSync(join(packageRoot(), path), 'utf8')
+    for (const [, specifier] of source.matchAll(/from '(\.{1,2}\/[^']+)'/g)) {
+      assert.match(specifier, /\.ts$/, `${path} imports ${specifier} without its .ts extension`)
+      visit(join(path, '..', specifier).split('\\').join('/'))
+    }
+  }
+  visit('src/index.ts')
+  visit('src/cli/factory.ts')
+  assert.ok(seen.has('src/opencode/stations.ts'))
+  for (const path of seen) assert.ok(published(path.replace(/^src\//, 'dist/').replace(/\.ts$/, '.js')), `${path} is not published`)
 })

@@ -13,7 +13,7 @@ async function preAuthorizationTool(ctx, tool, authorizeFactory) {
 }
 
 const hash = bytes => createHash('sha256').update(bytes).digest('hex')
-const candidateSource = new URL('../opencode-workflow/factory-tool.js', import.meta.url)
+const candidateSource = new URL('../src/opencode/tool.ts', import.meta.url)
 
 async function diagnostic(register, deny) {
   let registered, handlerCalls = 0, children = 0, error = null

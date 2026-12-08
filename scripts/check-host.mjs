@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { globalConfigDir, packageRoot } from '../install.js'
+import { globalConfigDir, packageRoot, parseJsonc } from '../src/install.ts'
 
 export function inspectHost({ version, config = {}, installedWorkflow, installedDeep, installedPure, expectedWorkflow, expectedDeep, expectedPure }) {
   const findings = []
@@ -45,9 +45,9 @@ function run() {
   let config = {}
   if (configPath) {
     try {
-      config = JSON.parse(readFileSync(configPath, 'utf8'))
+      config = parseJsonc(readFileSync(configPath, 'utf8')).value
     } catch {
-      console.error(`Cannot parse ${configPath} as JSON; inspect it manually (JSONC is not supported by this check).`)
+      console.error(`Cannot parse ${configPath} as JSON or JSONC; inspect it manually.`)
       process.exitCode = 1
       return
     }

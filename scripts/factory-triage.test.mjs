@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { registerFactoryTriage } from '../opencode-workflow/factory-triage.js'
+import { registerFactoryTriage } from '../src/opencode/triage.ts'
 
 async function register() {
   const calls = []
@@ -41,7 +41,9 @@ test('factory triage runs in a separate session with a deny-by-default policy', 
   assert.deepEqual(exceptions.filter((rule) => rule.effect === 'allow').map(({ action, resource }) => [action, resource]), [
     ['read', '*'], ['glob', '*'], ['grep', '*'], ['skill', 'factory-triage'], ['shell', 'git rev-parse HEAD'],
     ['shell', 'git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all'],
+    ['factory_report_outcome', 'triage:*'],
   ])
+  assert.ok(exceptions.some((rule) => rule.action === 'factory_approve' && rule.resource === 'triage:*' && rule.effect === 'ask'))
   assert.ok(exceptions.some((rule) => rule.action === 'read' && rule.resource === '*.env*' && rule.effect === 'deny'))
   assert.equal(calls[2][1].sessionID, 'triage')
   assert.match(calls[2][1].text, /intake\/issue-42\.md$/)

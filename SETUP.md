@@ -62,7 +62,13 @@ If update prints `Plugin is not configured: github:tuanpep/opencode-pstack`, run
 
 ## 3. Local clone
 
-Use a clone only while changing this repository. Put its absolute path in `plugins` in place of the Git package, then restart:
+Use a clone only while changing this repository. The plugin is TypeScript in `src/`, compiled to `dist/`. Build it once in the clone (Node.js 22.18 or later):
+
+```bash
+npm install
+```
+
+`npm install` runs `npm run build` through `prepare`. Run `npm run build` again after each source change. Then put the clone's absolute path in `plugins` in place of the Git package, and restart:
 
 ```json
 "plugins": ["C:/absolute/path/to/opencode-factory"]
@@ -89,19 +95,21 @@ Success prints the host version and the config directory with no findings; an `i
 
 These files must exist under the config directory after a successful load:
 
-- `agents/factory.md` describes intake and triage and the supervised development path
+- `agents/factory.md` describes intake, triage, the board, and the supervised development path
+- `agents/factory-triage.md`
 - `skills/factory-fix/SKILL.md`
+- `skills/factory-plan/SKILL.md`
 - `skills/factory-triage/SKILL.md`
 - `skills/factory-repro/SKILL.md`
 
 Plugin source checks, from the clone:
 
 ```bash
-node --test scripts/install.test.mjs
-node scripts/verify-opencode.mjs
+npm install
+npm run check
 ```
 
-Both exit 0.
+`npm run check` typechecks `src/`, runs the tests, and validates the bundled assets. It exits 0.
 
 ## 6. Init a repository
 
@@ -133,4 +141,4 @@ The command writes `%USERPROFILE%\.pstack\models.conf` on Windows and `~/.pstack
 
 ## 8. First command
 
-Select `factory` and describe the change, investigation, review, or local Beads issue. Install `bd` and initialize Beads in the repository if you want issue tracking; review `bd init --help` first, as initialization can change repository files. Factory routes the work and reports verification. Intake and triage require permission and return a linked child result. Repro and fix stations are paused; Factory uses a trusted project test in the supervised path instead. Commits and pull requests require an explicit user request.
+Select `factory` and describe the change, investigation, review, or local Beads issue. Install `bd` and initialize Beads in the repository if you want issue tracking; review `bd init --help` first, as initialization can change repository files. Factory routes the work and reports verification. Intake and triage require permission and return a linked child result. To let Factory prove bugs and fixes, commit a `factory.json` with the project's test command (see [Repro and fix](opencode-workflow/README.md#repro-and-fix)); without it, those stations report a blocker. Commits and pull requests require an explicit user request.

@@ -1,10 +1,8 @@
 # OpenCode workflow
 
-OpenCode workflow agents (`code`, `deep`, `review`, `factory`, `pure`), slash commands, `WORKFLOW.md`, `/compat`, and `/learn`.
+OpenCode workflow agents (`code`, `deep`, `review`, `factory`, `pure`), slash commands, `WORKFLOW.md`, and `/learn`.
 
 Skills are portable. Agents, commands, and `opencode.json.template` are OpenCode-specific.
-
-For primary documentation and the evidence behind the routing, context, permission, and evaluation choices, see [research sources](RESEARCH-SOURCES.md). This reference is for maintainers; it is not injected into agent sessions.
 
 ## What it installs
 
@@ -13,9 +11,9 @@ For primary documentation and the evidence behind the routing, context, permissi
 | `WORKFLOW.md` | Refreshed from the bundle only if the installer owns the local file and its contents have not changed. The package plugin also injects that text into `code`, `deep`, `review`, and `factory` agent-loop requests. Leave it out of `instructions` so OpenCode does not load it a second time. `AGENTS.md` is untouched |
 | `opencode.json.template` | Used by the manual `installPlugins` API, not merged by the package plugin. It supplies `default_agent` and blanket `allow` permissions when absent, plus V2 `agents` leaf `subagent: deny` rules. Existing user settings take precedence except these leaf restrictions. No provider, API key, or model |
 | `opencode-model-routing.example.jsonc` | Copyable V2 subagent routing example with placeholders. It is documentation and is not installed |
-| `opencode/agent/*.md` | Primary `factory`; `code`, `deep`, `review`, `pure`, the compatibility reviewers, and `learn` are subagents. `pure` denies skills. `factory` delegates edits |
-| `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/compat`, `/learn`, …) |
-| `skills/` | `check-agent-compatibility`, `continual-learning`, `factory-triage`, `factory-repro`, `factory-fix` |
+| `opencode/agent/*.md` | Primary `factory`; `code`, `deep`, `review`, `pure`, and `learn` are subagents. `pure` denies skills. `factory` delegates edits |
+| `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/learn`, …) |
+| `skills/` | `continual-learning`, `factory-triage`, `factory-plan`, `factory-build`, `factory-repro`, `factory-fix`, `factory-self-review`, `factory-review` |
 | `models.conf.example` | A commented role-map placeholder copied to `~/.pstack/models.conf` only if that file is missing |
 
 Pstack ships Task targets in [pstack](../pstack/): `research` for read-only evidence, `worker` for one implementation or test slice, and `expert` for one high-risk judgment. Those three are leaves and cannot spawn further agents. Factory dispatches them as needed. The plugin does not pin these to a vendor or model. Run `/setup-factory` after install to configure installed subagents. `comments` and `ci-watcher` ship in pstack. Thermo subagents ship in [thermos](../thermos/).
@@ -40,11 +38,41 @@ Intake checks the Beads ready queue and atomically claims the issue with a sessi
 
 Station tool calls are restricted to Factory. Intake and triage check station and subagent permissions before side effects. The bundled Factory agent asks before a station starts. If you keep a legacy or customized Factory definition, merge the station permission rule to get the same prompt.
 
-Factory selects the execution path by task. Small changes use one implementation agent; a bug with suitable evidence may use the stations; independent implementation slices can run in parallel with disjoint path ownership. The instructed default is at most four active child sessions overall (up to two researchers and three workers within that total), with one coordinated verification run. These are prompt-level limits, not a runtime-enforced semaphore. Use one active Beads issue by default and preserve existing changes.
+Factory selects the execution path by task. Small changes use one implementation agent; a bug with suitable evidence may use the stations; independent implementation slices can run in parallel with disjoint path ownership. Factory runs at most four active child sessions overall (up to two researchers and three workers within that total), with one coordinated verification run. The plugin enforces these counts: a `subagent` call from `factory` or a triage station that would pass them is refused until a child finishes. A foreground child counts until its call returns; a background child or station counts until its session goes idle. The counts live in memory, so they reset when OpenCode restarts. Use one active Beads issue by default and preserve existing changes.
 
 ## After triage
 
-`/factory-repro` and `/factory-fix` are paused. They do not start a child, run a command, or accept a test result. A packet’s `Command` field is reporter-supplied evidence, not permission to run it. For a supervised fix, choose a trusted project test independently of the packet, verify that it fails for the reported reason before editing product code, then rerun the same test after the fix. Report a blocker if that proof is unavailable.
+### Board
+
+The board follows [Mastra Factory](https://github.com/mastra-ai/mastra)'s Work board. A tracked bug carries one `factory:<phase>` Beads label:
+
+| Phase | Kind | Outcomes (→ next phase) |
+| --- | --- | --- |
+| `intake` | resting: a person decides | `advance` → planning, `done`, `cancel` (all ask the person) |
+| `triage` | working (optional, after intake) | `advance` → planning, `rest` → intake, `done`, `cancel` |
+| `planning` | working | `advance` → building (only through `submit_plan`, which asks the person), `rest`, `done`, `cancel` |
+| `building` | working | `review` → review, `replan` → planning, `done`, `cancel` |
+| `review` | working | `approve` → done (asks the person) or `request-changes` → building, both only through `factory_record_review_verdict`; `rest`, `replan`, `cancel` |
+| `done`, `canceled` | terminal | none |
+
+Each working phase ends with one outcome. `factory_report_outcome` reports most of them; `submit_plan` checks that the plan file has every section before asking for approval, and `factory_record_review_verdict` approves only with no blocking findings and requests changes only with at least one. `done` and `cancel` always ask the person. The plugin refuses a report for any phase other than the issue's current one, moves the label, closes the Beads issue on `done`, and appends the event to `.git/factory/events.jsonl`. Labels from earlier releases (`factory:plan`, `factory:build`) are read as `planning` and `building` and replaced on the next move. The `factory-build`, `factory-self-review`, and `factory-review` skills are adapted from Mastra Factory under Apache-2.0; see [LICENSE-MASTRA](LICENSE-MASTRA). Triage reports only triage outcomes and may add `severity:`, `effort:`, and `impact:` labels. Plans go in `.factory/plans/<id>.md`; intake adds `/.factory/` to the checkout's exclude list. Running intake again on an issue Factory already holds in `triage` rewrites the packet and restarts triage without a new claim; an existing packet for any other issue state is refused.
+
+### Repro and fix
+
+`factory-repro` and `factory-fix` run only the test command committed at HEAD in `factory.json` (or the older `.opencode/factory.json`):
+
+```json
+{ "test": ["npm", "test", "--", "{test}"], "setup": ["npm", "ci"], "timeoutSeconds": 600, "env": [] }
+```
+
+Commands are a program and its arguments, run without a shell; `{test}` is replaced by the test file path. A packet's `Command` field remains reporter-supplied evidence and is never run. Both stations ask the person before running, pass only `PATH`, home and locale variables, `CI=1`, and the names listed in `env`, stop the process tree at the timeout, and run asynchronously.
+
+- `factory-repro <issue> <test>` (planning or building phase) copies the new test into a throwaway `git worktree` at HEAD, runs `setup` and then the test, and removes the worktree. The verdict is `failing` only when the test fails on the base, and the output contains the optional `expect` text when one is given. Otherwise it is `passes-on-base`, `fails-differently`, `inconclusive`, or `setup-failed`.
+- `factory-fix <issue>` (building or review phase) needs a `failing` receipt, refuses if the test file or the committed command changed since the repro, and reruns the test on the working tree. The verdict is `fixed`, `still-failing`, or `inconclusive`.
+
+The same file configures the standalone `factory` command (`runner`, `concurrency`, `maxAttempts`, `phaseTimeoutSeconds`); see [Standalone Factory](../README.md#standalone-factory-no-opencode-needed). When that harness runs OpenCode headless it sets `FACTORY_RUN`, and the plugin then records approvals as pending instead of prompting.
+
+Receipts are stored in `.git/factory/receipts/`, outside the checkout. The test and setup commands are the project's own code, run with your user permissions, so this is not an OS sandbox. Commit `.opencode/factory.json` only with commands you would run yourself.
 
 ## Verify and Replay
 
@@ -88,7 +116,7 @@ Configure your provider and session model through OpenCode's normal setup. Run `
 
 ## Maintain installed assets
 
-Runtime loads add missing assets without pruning the global directory. For explicit maintenance, the `installPlugins` API accepts `reconcile: true` together with the intended destination and bundle selection. Use `configure: false` to leave `opencode.json(c)` alone. Reconciliation removes only unchanged files recorded as installer-owned; legacy and locally modified files are preserved. On upgrade, compare existing `commands/compat.md`, `commands/learn.md`, `commands/poteto-mode.md`, `agents/factory.md`, and `skills/factory-triage/SKILL.md` with the bundled versions. If you customized them, merge the routing, permission, and triage command changes. Otherwise, back up and move the old files out of the config directory, then reload to install the current versions.
+Runtime loads add missing assets without pruning the global directory. If an asset refresh fails, for example because another OpenCode process holds the installer lock, the plugin logs a warning and still registers its hooks and tools; a lock older than two minutes is treated as abandoned and removed. Triage needs the installed `agents/factory-triage.md`: if the host has not loaded it, intake stops before claiming the Beads issue and asks for a restart. For explicit maintenance from a clone, `installPlugins` in `src/install.ts` accepts `reconcile: true` together with the intended destination and bundle selection. Use `configure: false` to leave `opencode.json(c)` alone. Reconciliation removes only unchanged files recorded as installer-owned; legacy and locally modified files are preserved. On upgrade, compare existing `commands/learn.md`, `commands/poteto-mode.md`, `agents/factory.md`, and `skills/factory-triage/SKILL.md` with the bundled versions. If you customized them, merge the routing, permission, and triage command changes. Otherwise, back up and move the old files out of the config directory, then reload to install the current versions.
 
 ## After install
 

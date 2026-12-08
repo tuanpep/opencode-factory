@@ -14,10 +14,7 @@ const expectedAgents = {
     'deep',
     'review',
     'factory',
-    'compat-scan',
-    'compat-startup',
-    'compat-verify',
-    'compat-docs',
+    'factory-triage',
     'learn',
   ],
 }
@@ -222,6 +219,21 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
           expected.push(['shell', 'git log -1 --oneline', 'allow'])
           expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs https://example.com', 'allow'])
           expected.push(['shell', 'curl https://example.com', 'deny'])
+          expected.push(['shell', 'node /home/u/.config/opencode/skills/architect/scripts/fetch-sources.mjs https://example.com', 'allow'])
+          expected.push(['shell', 'node.exe C:\\Users\\u\\.config\\opencode\\skills\\architect\\scripts\\fetch-sources.mjs https://example.com', 'allow'])
+          expected.push(['shell', "node -e 'require(\"fs\").rmSync(\"src\")' skills/architect/scripts/fetch-sources.mjs x", 'deny'])
+          expected.push(['shell', 'node /tmp/evil.js skills/architect/scripts/fetch-sources.mjs x', 'deny'])
+          expected.push(['shell', 'node --require /tmp/evil.js skills/architect/scripts/fetch-sources.mjs x', 'deny'])
+          expected.push(['shell', 'node evil/fetch-sources.mjs https://example.com', 'deny'])
+          expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs https://example.com; rm -rf src', 'deny'])
+          expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs https://example.com && rm -rf src', 'deny'])
+          expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs $(rm -rf src)', 'deny'])
+          expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs https://example.com > src/index.js', 'deny'])
+        } else {
+          expected.push(['subagent', 'worker', 'deny'])
+          expected.push(['subagent', 'code', 'deny'])
+          expected.push(['subagent', 'thermos-review', 'allow'])
+          expected.push(['subagent', 'thermos-quality', 'allow'])
         }
         for (const [action, resource, effect] of expected) {
           if (permissionEffect(rules, action, resource) !== effect) {
@@ -277,7 +289,7 @@ if (!existsSync(architectCommand)) {
   errors.push('architect command does not load the architect skill')
 }
 
-for (const [command, agent] of [['deep', 'factory'], ['compat', 'factory'], ['learn', 'factory'], ['poteto-mode', 'factory'], ['review', 'review']]) {
+for (const [command, agent] of [['deep', 'factory'], ['learn', 'factory'], ['poteto-mode', 'factory'], ['review', 'review']]) {
   const path = join(workflowRoot, 'opencode', 'command', `${command}.md`)
   if (!existsSync(path) || getFrontmatter(path).agent !== agent) {
     errors.push(`/${command} must target ${agent}.`)

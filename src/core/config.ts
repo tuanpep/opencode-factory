@@ -1,0 +1,126 @@
+import { z } from 'zod'
+import { tryGit } from './git.ts'
+import { isRecord } from './types.ts'
+
+// The project's Factory config. Only the committed copy at HEAD counts: an edit in the working tree, or text in
+// an issue, cannot change what Factory executes. `factory.json` wins; `.opencode/factory.json` is the older place.
+export const CONFIG_PATHS = ['factory.json', '.opencode/factory.json'] as const
+export const CONFIG_PATH = CONFIG_PATHS[0]
+
+export interface RunnerSpec {
+  command: string[]
+  stdin?: boolean
+  env?: string[]
+}
+
+export const RUNNER_PRESETS: Record<string, RunnerSpec> = {
+  // A private OpenCode server per run, so the plugin sees FACTORY_RUN and records approvals instead of prompting.
+  opencode: { command: ['opencode', 'run', '--standalone', '--agent', 'factory', '--title', 'Factory {issue} {phase}', '{prompt}'] },
+}
+const PLACEHOLDERS = ['{prompt}', '{promptFile}']
+
+export interface Runner {
+  name: string
+  command: string[]
+  stdin: boolean
+  env: string[]
+}
+
+export interface FactoryConfig {
+  path: string
+  test: string[] | undefined
+  setup?: string[] | undefined
+  timeoutSeconds: number
+  env: string[]
+  runner: Runner | undefined
+  concurrency: number
+  maxAttempts: number
+  phaseTimeoutSeconds: number
+}
+
+// Schema pieces. Each carries the message a person sees, naming the file it came from.
+const argv = (path: string, name: string) => {
+  const error = `${path} ${name} must be a non-empty array of strings (a program and its arguments, run without a shell).`
+  return z.array(z.string({ error }).min(1, { error }), { error }).min(1, { error })
+}
+
+// A missing or null setting takes the default.
+const orDefault = <T extends z.ZodType>(schema: T, fallback: z.input<T>) => z.preprocess((value) => value ?? fallback, schema)
+
+const envNames = (path: string, name: string) => {
+  const error = `${path} ${name} must list variable names to pass through.`
+  return orDefault(z.array(z.string({ error }).regex(/^[A-Za-z_][A-Za-z0-9_]*$/, { error }), { error }), [])
+}
+
+const integer = (path: string, name: string, min: number, max: number, fallback: number) => {
+  const error = `${path} ${name} must be an integer from ${min} to ${max}.`
+  return orDefault(z.number({ error }).int({ error }).min(min, { error }).max(max, { error }), fallback)
+}
+
+/** Throws the first problem zod found, as a plain Error with the schema's message. */
+function parseWith<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {
+  const result = schema.safeParse(value)
+  if (!result.success) throw new Error(result.error.issues[0]?.message ?? 'Invalid Factory config.')
+  return result.data
+}
+
+export function parseRunner(value: unknown, path: string = CONFIG_PATH): Runner | undefined {
+  if (value === undefined) return undefined
+  const spec = typeof value === 'string' ? (Object.hasOwn(RUNNER_PRESETS, value) ? RUNNER_PRESETS[value] : undefined) : value
+  if (!isRecord(spec)) {
+    throw new Error(`${path} runner must be ${Object.keys(RUNNER_PRESETS).map((name) => `"${name}"`).join(' or ')}, or { "command": [...] }.`)
+  }
+  const schema = z.object({
+    command: argv(path, 'runner.command'),
+    env: envNames(path, 'runner.env'),
+  })
+  const { command, env } = parseWith(schema, spec)
+  const stdin = spec.stdin === true
+  const slots = command.filter((part) => PLACEHOLDERS.some((slot) => part.includes(slot))).length
+  if (!stdin && slots === 0) throw new Error(`${path} runner.command must contain {prompt} or {promptFile}, or set "stdin": true.`)
+  return { name: typeof value === 'string' ? value : 'command', command, stdin, env }
+}
+
+export interface ParseConfigOptions {
+  path?: string
+  requireTest?: boolean
+}
+
+export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTest = true }: ParseConfigOptions = {}): FactoryConfig {
+  let config: unknown
+  try {
+    config = JSON.parse(text)
+  } catch {
+    throw new Error(`${path} at HEAD is not valid JSON.`)
+  }
+  if (!isRecord(config)) throw new Error(`${path} must be a JSON object.`)
+  const test = argv(path, 'test').refine((parts) => parts.filter((part) => part.includes('{test}')).length === 1, {
+    error: `${path} test must contain {test} exactly once, where the test file path goes.`,
+  })
+  const schema = z.object({
+    test: requireTest ? test : test.optional(),
+    setup: argv(path, 'setup').optional(),
+    timeoutSeconds: integer(path, 'timeoutSeconds', 1, 3600, 600),
+    env: envNames(path, 'env'),
+    concurrency: integer(path, 'concurrency', 1, 8, 1),
+    maxAttempts: integer(path, 'maxAttempts', 1, 10, 2),
+    phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
+  })
+  const parsed = parseWith(schema, config)
+  return { path, ...parsed, runner: parseRunner(config.runner, path) }
+}
+
+export function readCommittedFile(directory: string, path: string): string | undefined {
+  return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 })
+}
+
+export function readFactoryConfig(directory: string, { requireTest = true }: { requireTest?: boolean } = {}): FactoryConfig {
+  for (const path of CONFIG_PATHS) {
+    const text = readCommittedFile(directory, path)
+    if (text !== undefined) return parseFactoryConfig(text, { path, requireTest })
+  }
+  if (!requireTest) return parseFactoryConfig('{}', { requireTest: false })
+  throw new Error(
+    `Factory runs only a test command committed in ${CONFIG_PATH}, for example {"test": ["npm", "test", "--", "{test}"]}. Commit one, then retry. Issue text never supplies the command.`,
+  )
+}

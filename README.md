@@ -1,6 +1,6 @@
 # opencode-factory
 
-OpenCode plugin for daily development: a known-home edit, a blind review, and locally tracked Beads issues. The plugin id is `opencode-factory`. The GitHub repository remains `tuanpep/opencode-pstack` because `tuanpep/opencode-factory` is a different project.
+OpenCode plugin and standalone `factory` harness for daily development: a known-home edit, a blind review, and locally tracked Beads issues carried from intake to done. The plugin id is `opencode-factory`. The GitHub repository remains `tuanpep/opencode-pstack` because `tuanpep/opencode-factory` is a different project.
 
 ## Plugins
 
@@ -8,11 +8,13 @@ OpenCode plugin for daily development: a known-home edit, a blind review, and lo
 |------|--------|--------------|
 | `pstack` | [pstack/](pstack/) | Poteto Mode, engineering principles, shipping/CI/verification skills, and multi-agent workflows |
 | `thermos` | [thermos/](thermos/) | Deep branch review for correctness, security, and maintainability |
-| `opencode-workflow` | [opencode-workflow/](opencode-workflow/) | Primary agents, slash commands, `WORKFLOW.md`, `/compat`, and `/learn` |
+| `opencode-workflow` | [opencode-workflow/](opencode-workflow/) | Primary agents, slash commands, `WORKFLOW.md`, and `/learn` |
 
 ## Prerequisites
 
 - [OpenCode V2](https://opencode.ai/v2/docs/)
+- Node.js 20 or later for the `factory` command; 22.18 or later to build or test a clone
+- [Beads](https://github.com/steveyegge/beads) (`bd`) for intake and the Factory board
 - Agents follow [SETUP.md](SETUP.md). That page is the command sequence. This README is the map.
 
 ## Install OpenCode plugins
@@ -29,7 +31,7 @@ That registers the plugin in OpenCode and copies skills, agents, commands, and `
 - Windows: `%USERPROFILE%\.config\opencode` (or `%APPDATA%\opencode` if that directory already exists)
 - Override: `OPENCODE_CONFIG_DIR`
 
-To use an unpublished local clone, add its absolute directory to the `plugins` array in `~/.config/opencode/opencode.json`:
+To use an unpublished local clone, run `npm install` in it first; that compiles `src/` to `dist/`, which OpenCode loads. Then add its absolute directory to the `plugins` array in `~/.config/opencode/opencode.json`:
 
 ```jsonc
 {
@@ -72,26 +74,72 @@ Talk to `factory` about the task. It dispatches work and reports the results; `c
 
 `research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
 
-Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/compat`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses intake and triage when appropriate. The repro and fix slash commands report a blocker rather than executing issue-supplied commands or accepting an unverified test handoff. See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
+Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses intake and triage when appropriate. Tracked bugs move through a phase board kept in Beads labels, modeled on Mastra Factory's: intake, triage, planning, building, review, then done or canceled. Repro and fix prove a bug with a test that fails on the unchanged base and then passes, running only the test command committed in `factory.json` and never one from an issue. See [workflow configuration](opencode-workflow/README.md#board). See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
 
 Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. Beads (`bd`) must be installed and initialized in the repository. Intake and triage check permission before starting a linked child session. The child’s final reply returns to Factory. Use the normal supervised development path after triage, with a trusted project test and fresh verification. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
 
-Factory routes by task: a small change can use one implementer and a focused check, while independent research or implementation slices can run concurrently. The default policy is at most four active child sessions overall, including at most two researchers and three workers; this is an instruction, not a hard runtime limit. Parallel writers need disjoint paths, and shared-resource verification is coordinated.
+Factory routes by task: a small change can use one implementer and a focused check, while independent research or implementation slices can run concurrently. The plugin allows at most four active child sessions overall, including at most two researchers and three workers, and refuses a `subagent` call or station that would pass those limits. Parallel writers need disjoint paths, and shared-resource verification is coordinated.
 
-The Beads ready check and issue claim are separate operations: the claim protects against competing claimants, but a dependency can change between the check and claim. Recheck dependencies before implementation. The plugin does not yet enforce a global child-session limit or automatically recover claims after interruption.
+The Beads ready check and issue claim are separate operations: the claim protects against competing claimants, but a dependency can change between the check and claim. Recheck dependencies before implementation. Running intake again resumes Factory's own interrupted triage claim; other interrupted claims are not recovered automatically.
 
 To exercise real Beads intake against a temporary repository, install `bd`, then run `FACTORY_TEST_BEADS=1 node --test scripts/beads-integration.test.mjs` (PowerShell: `$env:FACTORY_TEST_BEADS='1'; node --test scripts/beads-integration.test.mjs; Remove-Item Env:FACTORY_TEST_BEADS`). This test initializes Beads only in the temporary repository.
 
-## Verify repository changes
+## Standalone Factory (no OpenCode needed)
 
-Run this from the repository root after editing OpenCode skills, agents, or commands. Node.js is required on every OS.
+The Factory board also runs on its own, from the `factory` command in this package. Install it with `npm install -g github:tuanpep/opencode-pstack`, or run `npm link` in a clone. The same core drives the OpenCode plugin, so both record the same Beads labels, receipts, and event log. The board, skills, and review rules are adapted from [Mastra Factory](https://github.com/mastra-ai/mastra) under Apache-2.0 ([notice](opencode-workflow/LICENSE-MASTRA)); its server, sandboxes, and integrations are not.
 
-```bash
-node --test scripts/install.test.mjs
-node scripts/verify-opencode.mjs
+You need Node.js 20 or later, Git, and [Beads](https://github.com/steveyegge/beads) (`bd`) in the repository. Commit a `factory.json` (`factory init` writes a template):
+
+```json
+{
+  "test": ["npm", "test", "--", "{test}"],
+  "runner": "opencode",
+  "concurrency": 1,
+  "maxAttempts": 2,
+  "phaseTimeoutSeconds": 3600
+}
 ```
 
+`runner` is the coding agent each phase runs:
+- `"opencode"` runs `opencode run --standalone --agent factory` with the phase prompt.
+- `{ "command": [...] }` runs any CLI agent. Put `{prompt}` (the prompt text) or `{promptFile}` (a file path) in the arguments, or set `"stdin": true` to pipe the prompt in. `{issue}`, `{phase}`, and `{directory}` are filled in too. List extra variables to pass in `env`.
+
+Factory reads only the committed copy at HEAD, so neither a working-tree edit nor issue text can change what it runs.
+
+The loop:
+1. `factory intake <issue>` claims a ready Beads issue, writes its packet to `intake/<issue>.md`, and labels it `factory:triage`.
+2. `factory run <issue>` runs the issue's current phase once. The prompt carries the phase's skills (`factory-triage`, `factory-plan`, `factory-build` with `factory-repro`, `factory-fix`, and `factory-self-review`, or `factory-review`) and the issue text, quoted as untrusted data. The agent ends the phase with one shell command: `factory report`, `factory submit-plan`, or `factory verdict`. A run that ends without one is recorded as `no-outcome`.
+3. Moves that need a person (a plan, closing, canceling, an approving review) wait as pending approvals. Decide them with `factory approve <id>` or `factory reject <id>` at an interactive terminal, or on the web board.
+4. `factory daemon` keeps running working phases for issues on the board. It skips issues that are waiting for approval and stops retrying a phase after `maxAttempts` runs with no outcome. It runs up to `concurrency` phases at once, but never two building phases, because building edits the checkout.
+5. `factory serve` starts a local web board on `127.0.0.1` with approve and reject buttons. Open the address it prints: the token in it is kept only in memory and is the only key to approvals.
+6. `factory status` prints the board, pending approvals, and recent runs.
+
+State lives in `.git/factory/`: `events.jsonl`, `approvals.json`, `runs.jsonl`, run prompts and logs in `runs/`, and receipts in `receipts/`. Plans go in `.factory/plans/`, which intake adds to the checkout's exclude list.
+
+Limits: the runner is the agent you configure, with your user permissions. It is not a sandbox, and a generic CLI agent is not held to the read-only rules the OpenCode agents have for triage and review. Inside a run, `factory` refuses to act on any other issue, to start runs, intake, the daemon or the web board, and to approve anything. Approvals need an interactive terminal or the web board's token.
+
+## Verify repository changes
+
+Run this from the repository root after editing the plugin source or the OpenCode skills, agents, or commands. It needs Node.js 22.18 or later, which runs the TypeScript sources directly in tests.
+
+```bash
+npm install
+npm run check
+```
+
+`npm run check` typechecks `src/` with `tsc`, runs `node --test`, and validates the bundled assets. `npm run build` compiles `src/` to `dist/`, which is what OpenCode loads and what the `factory` command runs; `npm install` builds it through `prepare`, including when OpenCode installs the package from GitHub.
+
 Run `node scripts/check-host.mjs` to inspect your local OpenCode version, legacy config keys, and stale copied workflow/agents without modifying user config. A failure is a blocker to claiming V2 runtime behavior; repository unit tests only exercise a mocked V2 hook, not a running V2 service. Keep credentials and existing model settings intact when migrating configuration.
+
+### Source layout
+
+- `src/core/`: the Factory board, Beads client, config, intake, stations, runner, daemon, and web board. No OpenCode imports.
+- `src/opencode/`: the OpenCode adapters. `host.ts` types the plugin host context they use.
+- `src/cli/factory.ts`: the `factory` command.
+- `src/install.ts` and `src/index.ts`: the asset installer and the plugin entry.
+- `pstack/`, `thermos/`, `opencode-workflow/`: skills, agents, and commands the plugin copies into the OpenCode config directory.
+
+Runtime dependencies are `zod`, which checks `factory.json` and repro receipts, and `jsonc-parser`, which reads `opencode.jsonc`.
 
 ## Update
 
@@ -104,7 +152,7 @@ opencode service restart
 
 Update prints `Updated Server plugin "opencode-pstack"`. If it prints `Plugin is not configured`, run `opencode plugin add github:tuanpep/opencode-pstack` first. Do not pass `--standalone` to either plugin command. Quit an already-open OpenCode window and start it again. The full sequence is [SETUP.md](SETUP.md).
 
-For a local clone, pull the changes and restart the service.
+For a local clone, pull the changes, run `npm install` to rebuild `dist/`, and restart the service. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 
 ## Copyright and provenance
 
