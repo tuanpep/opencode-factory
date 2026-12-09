@@ -14,7 +14,7 @@ The issue carries `factory:planning`. Write one plan a builder can follow with o
 
 1. Read the owning files and their history (`git log` on the touched paths). Follow the codebase's existing patterns over new designs.
 2. Name the proving test: a test that fails on the current HEAD for the reported reason and passes once fixed. For a bug, the building phase proves it with `factory-repro` before touching product code. If no such test is possible, say why and what check replaces it.
-3. Write `.factory/plans/<issue>.md` (Factory may edit only `.factory/`; Git ignores it) with these sections:
+3. Write `.factory/plans/<issue>.md` (Git ignores `.factory/`) with these sections:
    - **Goal**: the outcome in one paragraph, stated so it can be checked.
    - **Scope**: what is in, and what is explicitly out.
    - **Steps**: in order, each landing independently checkable: files and the shape of each edit, the test that proves it, and the command that runs it.

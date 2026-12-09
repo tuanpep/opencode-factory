@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.6.1
+
+### Fixed
+
+- Factory could not edit files outside `.factory/`, so `/deep`, `/poteto-mode`, `/compat`, and `/learn`, which run on Factory, failed whenever they had to change a file. Factory may now edit. It edits only trivial changes (one file, a few lines), evidence notes, and plans itself, and dispatches the rest. Shell access already let it write files, so the old denial blocked only the reviewable edit tool.
+
+### Changed
+
+- Factory picks one route per task: edit here, `@code`, `@research` then route, `@worker` slices, or `@expert`.
+- Factory writes every brief to stand alone: goal, home and owned paths, known facts, constraints, the check that proves done, and what to return.
+- Factory treats a child's report as a claim: it reads the diff and reruns the deciding check, and after a failure it sharpens the brief once or takes another route instead of resending the same brief.
+
 ## 0.6.0
 
 ### Removed

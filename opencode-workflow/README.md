@@ -11,7 +11,7 @@ Skills are portable. Agents, commands, and `opencode.json.template` are OpenCode
 | `WORKFLOW.md` | Refreshed from the bundle only if the installer owns the local file and its contents have not changed. The package plugin also injects that text into `code`, `review`, and `factory` agent-loop requests. Leave it out of `instructions` so OpenCode does not load it a second time. `AGENTS.md` is untouched |
 | `opencode.json.template` | Used by the manual `installPlugins` API, not merged by the package plugin. It supplies `default_agent` and blanket `allow` permissions when absent, plus V2 `agents` leaf `subagent: deny` rules. Existing user settings take precedence except these leaf restrictions. No provider, API key, or model |
 | `opencode-model-routing.example.jsonc` | Copyable V2 subagent routing example with placeholders. It is documentation and is not installed |
-| `opencode/agent/*.md` | Primary `factory`; `code`, `review`, `pure`, and `learn` are subagents. `pure` denies skills. `factory` delegates edits |
+| `opencode/agent/*.md` | Primary `factory`; `code`, `review`, `pure`, and `learn` are subagents. `pure` denies skills. `factory` edits only trivial changes and plans, and delegates the rest |
 | `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/learn`, …) |
 | `skills/` | `continual-learning`, `factory-triage`, `factory-plan`, `factory-build`, `factory-repro`, `factory-fix`, `factory-self-review`, `factory-review` |
 | `models.conf.example` | A commented role-map placeholder copied to `~/.pstack/models.conf` only if that file is missing |
