@@ -31,7 +31,7 @@ two steps:
 
 new here? the [pstack guide](./docs/guide/README.md) walks you through a first real task, from setup and prompting through verification and overnight runs.
 
-the other skills are situational; `/poteto-mode` uses them as needed when invoked. in the bundled OpenCode workflow, `research` gathers read-only evidence, `worker` owns one implementation or test slice, and `expert` owns one high-risk judgment. Those three are leaves: they do not spawn further agents. `deep` orchestrates at most one hop and verifies the result.
+the other skills are situational; `/poteto-mode` uses them as needed when invoked. in the bundled OpenCode workflow, `research` gathers read-only evidence, `worker` owns one implementation or test slice, and `expert` owns one high-risk judgment. Every subagent is a leaf: only `factory` dispatches, and it verifies the result.
 
 ## usage
 
@@ -200,7 +200,7 @@ automate-me:       /automate-me
 
 ### OpenCode (this plugin's agents)
 
-The `factory` primary and `code`, `deep`, `review`, and `pure` subagents ship in [`opencode-workflow`](../opencode-workflow/). Pstack installs additional leaves Factory may call:
+The `factory` primary and `code`, `review`, and `pure` subagents ship in [`opencode-workflow`](../opencode-workflow/). Pstack installs additional leaves Factory may call:
 
 | Agent | Use for |
 |-------|---------|

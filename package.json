@@ -1,6 +1,6 @@
 {
   "name": "opencode-factory",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "description": "OpenCode plugin and standalone factory CLI: a Beads-backed phase board with approvals, Verify and Replay, code review, and local intake and triage.",
   "type": "module",
   "main": "dist/index.js",

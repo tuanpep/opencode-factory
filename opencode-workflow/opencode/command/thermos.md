@@ -1,9 +1,9 @@
 ---
 description: Parallel thermo-nuclear review of the current branch or supplied scope.
-agent: review
+agent: factory
 ---
 
-Load the `thermos` skill. Gather `git status --short`, `git diff`, and `git diff --cached` using the read-only agent's allowed commands. Read relevant untracked files directly; they do not appear in git diff. Gather changed-file contents before spawning both thermo-nuclear review subagents in parallel. Synthesize findings. Do not modify files.
+Load the `thermos` skill. Dispatch both thermo-nuclear review subagents in parallel with the scope, base, stated problem, and proof command; they read the diff and files themselves, so do not paste them. Synthesize findings. Do not modify files.
 
 Scope:
 $ARGUMENTS

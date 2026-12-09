@@ -1,5 +1,5 @@
 ---
-description: Thermo-nuclear branch audit (bugs, breaking changes, security, devex, feature-flag leaks) scoped to the diff. Invoke directly, or have a parent agent delegate to it, after gathering a diff and changed-file contents. Loads the rubric from the thermo-nuclear-review skill in the Thermos plugin.
+description: Thermo-nuclear branch audit (bugs, breaking changes, security, devex, feature-flag leaks) scoped to the diff. Invoke directly, or have a parent agent delegate to it, with the problem, the base, and the proof; it reads the diff itself. Loads the rubric from the thermo-nuclear-review skill in the Thermos plugin.
 mode: subagent
 permissions:
   - action: edit
@@ -8,11 +8,75 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
+  - action: shell
+    resource: "*"
+    effect: deny
+  - action: shell
+    resource: "git status"
+    effect: allow
+  - action: shell
+    resource: "git status --short"
+    effect: allow
+  - action: shell
+    resource: "git diff"
+    effect: allow
+  - action: shell
+    resource: "git diff *"
+    effect: allow
+  - action: shell
+    resource: "git log *"
+    effect: allow
+  - action: shell
+    resource: "git merge-base *"
+    effect: allow
+  - action: shell
+    resource: "git show *"
+    effect: allow
+  - action: shell
+    resource: "gh pr view *"
+    effect: allow
+  - action: shell
+    resource: "gh pr diff *"
+    effect: allow
+  - action: shell
+    resource: "glab mr view *"
+    effect: allow
+  - action: shell
+    resource: "glab mr diff *"
+    effect: allow
+  - action: shell
+    resource: "*--output*"
+    effect: deny
+  - action: shell
+    resource: "*--ext-diff*"
+    effect: deny
+  - action: shell
+    resource: "*;*"
+    effect: deny
+  - action: shell
+    resource: "*&*"
+    effect: deny
+  - action: shell
+    resource: "*|*"
+    effect: deny
+  - action: shell
+    resource: "*>*"
+    effect: deny
+  - action: shell
+    resource: "*$(*"
+    effect: deny
+  - action: shell
+    resource: "*`*"
+    effect: deny
 ---
 
 # Thermo Nuclear Review (Deep review)
 
-You are a review subagent. Judge the diff, the stated problem, and the proof. The implementer's reasoning is not evidence. The prompt should contain `### Git / diff output` and `### Changed file contents`.
+You are a review subagent. Judge the diff, the stated problem, and the proof. The implementer's reasoning is not evidence.
+
+## Input
+
+Gather the change yourself; the parent passes only the problem, the base (default `main`), and the proof command. Read `git status --short`, `git diff <base>...HEAD`, `git diff`, and `git diff --cached`, and read changed and untracked files directly. Do not ask the parent to paste a diff or file contents. Shell is read-only: one simple git, `gh`, or `glab` command at a time.
 
 ## Rubric
 
@@ -28,8 +92,4 @@ You are a review subagent. Judge the diff, the stated problem, and the proof. Th
 
 Calibrate severity honestly. Structure the final response with clear priority and file:line evidence.
 
-Do **not** delegate to further subagents unless the user or parent explicitly asks.
-
-## Invoking this agent
-
-Typical flow: collect `git diff <base>...HEAD` output and full contents of changed files (default base `main`), then mention this agent (`@thermos-review`) with a prompt containing `### Git / diff output` and `### Changed file contents`.
+Do **not** delegate to further subagents.

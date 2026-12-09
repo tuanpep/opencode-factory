@@ -78,7 +78,7 @@ A Git package and a local path for the same plugin must not both be present. Aft
 
 ## 4. Leave these settings alone
 
-- Do not add `WORKFLOW.md` to `instructions`. The plugin injects that file for `code`, `deep`, `review`, and `factory`.
+- Do not add `WORKFLOW.md` to `instructions`. The plugin injects that file for `code`, `review`, and `factory`.
 - Keep existing `instructions` entries such as `RULES.md`; `instructions` is a supported V2 setting. Do not list the bundled `WORKFLOW.md` there when the context hook is enabled.
 - Keep provider keys and `agents.<id>.model` during install. Set `"default_agent": "factory"` when the user wants Factory as the default; the plugin does not overwrite an existing selection.
 - Do not write a model slug you have not seen in `opencode models` or the session catalog.

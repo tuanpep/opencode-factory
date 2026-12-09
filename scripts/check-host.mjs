@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { globalConfigDir, packageRoot, parseJsonc } from '../src/install.ts'
 
-export function inspectHost({ version, config = {}, installedWorkflow, installedDeep, installedPure, expectedWorkflow, expectedDeep, expectedPure }) {
+export function inspectHost({ version, config = {}, installedWorkflow, installedCode, installedPure, expectedWorkflow, expectedCode, expectedPure }) {
   const findings = []
   const differs = (installed, expected) => installed?.replaceAll('\r\n', '\n') !== expected.replaceAll('\r\n', '\n')
   const major = Number(/^\D*(\d+)\./.exec(version)?.[1])
@@ -27,8 +27,8 @@ export function inspectHost({ version, config = {}, installedWorkflow, installed
   if (installedWorkflow !== undefined && differs(installedWorkflow, expectedWorkflow)) {
     findings.push('Installed WORKFLOW.md differs from the bundled copy. V2 injects the bundled text; avoid treating the installed copy as authoritative.')
   }
-  if (installedDeep === undefined) findings.push('Installed deep.md is missing.')
-  else if (differs(installedDeep, expectedDeep)) findings.push('Installed deep.md differs from the bundled agent.')
+  if (installedCode === undefined) findings.push('Installed code.md is missing.')
+  else if (differs(installedCode, expectedCode)) findings.push('Installed code.md differs from the bundled agent.')
   if (installedPure === undefined) findings.push('Installed pure.md is missing.')
   else if (differs(installedPure, expectedPure)) findings.push('Installed pure.md differs from the bundled agent.')
   return findings
@@ -66,10 +66,10 @@ function run() {
     version,
     config,
     installedWorkflow: optionalRead(join(destination, 'WORKFLOW.md')),
-    installedDeep: optionalRead(join(destination, 'agents', 'deep.md')),
+    installedCode: optionalRead(join(destination, 'agents', 'code.md')),
     installedPure: optionalRead(join(destination, 'agents', 'pure.md')),
     expectedWorkflow: readFileSync(join(root, 'opencode-workflow', 'WORKFLOW.md'), 'utf8'),
-    expectedDeep: readFileSync(join(root, 'opencode-workflow', 'opencode', 'agent', 'deep.md'), 'utf8'),
+    expectedCode: readFileSync(join(root, 'opencode-workflow', 'opencode', 'agent', 'code.md'), 'utf8'),
     expectedPure: readFileSync(join(root, 'opencode-workflow', 'opencode', 'agent', 'pure.md'), 'utf8'),
   })
   console.log(`Host: OpenCode ${version}; config: ${destination}`)

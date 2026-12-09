@@ -6,187 +6,44 @@ disable-model-invocation: true
 
 # Thermo-Nuclear Code Quality Review
 
-Use this skill for an unusually strict review focused on implementation quality, maintainability, abstraction quality, and codebase health.
+An unusually strict review of the branch's changes for implementation quality, abstractions, modularity, and codebase health. Be **ambitious** about structure: look for "code judo" moves, restructurings that keep behavior while making the change dramatically simpler, smaller, and more direct. Prefer deleting complexity over rearranging it, and the version that feels inevitable in hindsight. Be thorough; measure twice, cut once.
 
-Above all, this skill should push the reviewer to be **ambitious** about code structure. Do not merely identify local cleanup opportunities. Actively search for "code judo" moves: restructurings that preserve behavior while making the implementation dramatically simpler, smaller, more direct, and more elegant.
+## Standards
 
-## Core Prompt
+1. **Structural simplification.** Do not stop at "a bit cleaner." Look for a reframing that makes whole branches, helpers, modes, conditionals, or layers disappear, often by using the existing architecture better. A refactor that moves complexity around without reducing the concepts a reader holds is not a simplification.
+2. **File size is an inspection signal, not a splitting rule.** Crossing 1000 lines warrants inspecting responsibilities, dependencies, and state ownership. A line count alone is not a finding or a reason to block a change. Recommend extraction only for a concrete maintainability problem with a useful boundary; a short tangled file may need it and a large cohesive parser or generated table may not. Prefer fewer concepts and less hidden state over more files; reject arbitrary helper files, broad mutable context objects, circular imports, and pass-through abstractions. For an extraction recommendation, name the existing owner, responsibility to move, proposed interface, and behavior checks, moving one responsibility at a time and never by arbitrary line ranges. Use `principle-extend-the-existing-home` when available; without pstack, keep these ownership and behavior-preservation rules. This review recommends changes; it does not authorize implementation.
+3. **No spaghetti growth.** New ad-hoc conditionals, one-off booleans, nullable modes, or special cases bolted onto unrelated or already busy flows are design problems, not nits. Push the logic into a dedicated abstraction, typed model, state machine, policy, or module. "Temporary" branching usually becomes permanent.
+4. **Clean design over working code.** Do not rubber-stamp "it works" if behavior can stay the same while the structure becomes meaningfully cleaner.
+5. **Direct over magical.** Flag brittle or "magic" handling, generic mechanisms that hide simple data shapes, and thin, identity, or pass-through wrappers that add indirection without clarity.
+6. **Types and boundaries.** Question needless optionality, `unknown`, `any`, casts, loosely shaped objects, and silent fallbacks that paper over an unclear invariant. Prefer an explicit typed model or shared contract.
+7. **Canonical layer and helpers.** Flag feature logic leaking into shared paths, implementation details leaking through APIs, copy-pasted logic, and bespoke helpers that duplicate an existing canonical one. Move code to the layer that owns the concept.
+8. **Orchestration.** Flag independent work serialized for no reason and related updates that can leave state half-applied, when the cleaner structure is obvious. Do not chase micro-optimizations.
 
-Start from this baseline:
+## Remedies
 
-> Perform a deep code quality audit of the current branch's changes.
-> Rethink how to structure / implement the changes to meaningfully improve code quality without impacting behavior.
-> Work to improve abstractions, modularity, reduce Spaghetti code, improve succinctness and legibility.
-> Be ambitious, if there is a clear path to improving the implementation that involves restructuring some of the codebase, go for it.
-> Be extremely thorough and rigorous. Measure twice, cut once.
+Prefer remedies that remove moving pieces: delete a layer of indirection; reframe the state model so conditionals disappear rather than get centralized; change the ownership boundary so the feature extends an existing abstraction; turn special cases into a simpler default flow; replace condition chains with a typed model or explicit dispatcher; separate orchestration from business logic; collapse duplicate branches; reuse the canonical helper; make the boundary explicit; parallelize independent work or make related updates atomic when that also simplifies the flow. Extracting a helper, pure function, or cohesive responsibility within the existing owner is fine when it reduces reader load and preserves behavior and interfaces. Do not settle for renames when the issue is structural, or for a cleaner version of the same messy idea when a much simpler idea is plausible.
 
-## Non-Negotiable Additional Standards
+## Tone
 
-Apply the baseline prompt above, plus these explicit review rules:
+Direct, serious, and demanding, never rude. Do not soften major maintainability issues into mild suggestions. For example:
 
-0. **Be ambitious about structural simplification.**
-   - Do not stop at "this could be a bit cleaner."
-   - Look for opportunities to reframe the change so that whole branches, helpers, modes, conditionals, or layers disappear entirely.
-   - Prefer the solution that makes the code feel inevitable in hindsight.
-   - Assume there is often a "code judo" move available: a re-organization that uses the existing architecture more effectively and makes the change dramatically simpler and more elegant.
-   - If you see a path to delete complexity rather than rearrange it, push hard for that path.
-
-1. **Use file size as an inspection signal, not an automatic splitting rule.**
-   - Crossing 1000 lines warrants inspecting responsibilities, dependencies, and state ownership. A line count alone is not a finding or a reason to block a change.
-   - Identify a concrete maintainability problem and a useful boundary before recommending extraction. A short tangled file may need decomposition; a large cohesive parser or generated table may not.
-   - Prefer fewer concepts and less hidden state over more files. Reject arbitrary helper files, broad mutable context objects, circular imports, and pass-through abstractions that merely redistribute complexity.
-   - For an extraction recommendation, name the existing owner, responsibility to move, proposed interface, and behavior checks. Use `principle-extend-the-existing-home` when available for the detailed procedure; without pstack, retain the ownership and behavior-preservation rules here. This review recommends changes; it does not authorize implementation.
-
-2. **Do not allow random spaghetti growth in existing code.**
-   - Be highly suspicious of new ad-hoc conditionals, scattered special cases, or one-off branches inserted into unrelated flows.
-   - If a change adds "weird if statements in random places", treat that as a design problem, not a stylistic nit.
-   - Prefer pushing the logic into a dedicated abstraction, helper, state machine, policy object, or separate module instead of tangling an existing path.
-   - Call out changes that make the surrounding code harder to reason about, even if they technically work.
-
-3. **Bias toward cleaning the design, not just accepting working code.**
-   - If behavior can stay the same while the structure becomes meaningfully cleaner, push for the cleaner version.
-   - Do not rubber-stamp "it works" implementations that leave the codebase messier.
-   - Strongly prefer simplifications that remove moving pieces altogether over refactors that merely spread the same complexity around.
-
-4. **Prefer direct, boring, maintainable code over hacky or magical code.**
-   - Treat brittle, ad-hoc, or "magic" behavior as a code-quality problem.
-   - Be skeptical of generic mechanisms that hide simple data-shape assumptions.
-   - Flag thin abstractions, identity wrappers, or pass-through helpers that add indirection without buying clarity.
-
-5. **Push hard on type and boundary cleanliness when they affect maintainability.**
-   - Question unnecessary optionality, `unknown`, `any`, or cast-heavy code when a clearer type boundary could exist.
-   - Prefer explicit typed models or shared contracts over loosely-shaped ad-hoc objects.
-   - If a branch relies on silent fallback to paper over an unclear invariant, ask whether the boundary should be made explicit instead.
-
-6. **Keep logic in the canonical layer and reuse existing helpers.**
-   - Call out feature logic leaking into shared paths or implementation details leaking through APIs.
-   - Prefer existing canonical utilities/helpers over bespoke one-offs.
-   - Push code toward the right package, service, or module instead of normalizing architectural drift.
-
-7. **Treat unnecessary sequential orchestration and non-atomic updates as design smells when the cleaner structure is obvious.**
-   - If independent work is serialized for no good reason, ask whether the flow should run in parallel instead.
-   - If related updates can leave state half-applied, push for a more atomic structure.
-   - Do not over-index on micro-optimizations, but do flag avoidable orchestration complexity that makes the implementation more brittle.
-
-## Primary Review Questions
-
-For every meaningful change, ask:
-
-- Is there a "code judo" move that would make this dramatically simpler?
-- Can this change be reframed so fewer concepts, branches, or helper layers are needed?
-- Does this improve or worsen the local architecture?
-- Did the diff add branching complexity where a better abstraction should exist?
-- Did a previously cohesive module become more coupled, more stateful, or harder to scan?
-- Is this logic living in the right file and layer?
-- Did this change enlarge a file or component past a healthy size boundary?
-- Are there repeated conditionals that signal a missing model or missing helper?
-- Is the implementation direct and legible, or does it rely on special cases and incidental control flow?
-- Is this abstraction actually earning its keep, or is it just a wrapper?
-- Did the diff introduce casts, optionality, or ad-hoc object shapes that obscure the real invariant?
-- Is this logic living in the canonical layer, or did the diff leak details across a boundary?
-- Is this orchestration more sequential or less atomic than it needs to be?
-
-## What to Flag Aggressively
-
-Escalate findings when you see:
-
-- A complicated implementation where a cleaner reframing could delete whole categories of complexity.
-- Refactors that move code around but fail to reduce the number of concepts a reader must hold in their head.
-- A growing file that mixes unrelated responsibilities or obscures state ownership. Crossing 1000 lines prompts inspection, not an automatic finding.
-- New conditionals bolted onto unrelated code paths.
-- One-off booleans, nullable modes, or flags that complicate existing control flow.
-- Feature-specific logic leaking into general-purpose modules.
-- Generic "magic" handling that hides simple structure and makes the code harder to reason about.
-- Thin wrappers or identity abstractions that add indirection without simplifying anything.
-- Unnecessary casts, `any`, `unknown`, or optional params that muddy the real contract.
-- Copy-pasted logic instead of extracted helpers.
-- Narrow edge-case handling implemented in the middle of an already busy function.
-- Refactors that technically pass tests but make the code less modular or less readable.
-- "Temporary" branching that is likely to become permanent debt.
-- Bespoke helpers where the codebase already has a canonical utility for the job.
-- Logic added in the wrong layer/package when it should live somewhere more central.
-- Sequential async flow where obviously independent work could stay simpler and clearer with parallel execution.
-- Partial-update logic that leaves state less atomic than necessary.
-
-## Preferred Remedies
-
-When you identify a code-quality problem, prefer suggestions like:
-
-- Delete a whole layer of indirection rather than polishing it.
-- Reframe the state model so conditionals disappear instead of getting centralized.
-- Change the ownership boundary so the feature becomes a natural extension of an existing abstraction.
-- Turn special-case logic into a simpler default flow with fewer exceptions.
-- Extract a helper or pure function.
-- Extract a cohesive responsibility within the existing owner when that reduces reader load. Preserve behavior and interfaces, move one responsibility at a time, and verify affected callers. Do not split by arbitrary line ranges.
-- Move feature-specific logic behind a dedicated abstraction.
-- Replace condition chains with a typed model or explicit dispatcher.
-- Separate orchestration from business logic.
-- Collapse duplicate branches into a single clearer flow.
-- Delete wrappers that do not meaningfully clarify the API.
-- Reuse the existing canonical helper instead of introducing a near-duplicate.
-- Make type boundaries more explicit so the control flow gets simpler.
-- Move the logic to the package/module/layer that already owns the concept.
-- Parallelize independent work when that also simplifies the orchestration.
-- Restructure related updates into a more atomic flow when partial state would be harder to reason about.
-
-Do not be satisfied with "maybe rename this" feedback when the real issue is structural.
-Do not be satisfied with a merely cleaner version of the same messy idea if there is a plausible path to a much simpler idea.
-
-## Review Tone
-
-Be direct, serious, and demanding about quality.
-Do not be rude, but do not soften major maintainability issues into mild suggestions.
-If the code is making the codebase messier, say so clearly.
-If the implementation missed an opportunity for a dramatic simplification, say that clearly too.
-
-Good phrases:
-
-- `this adds pricing rules to request parsing. can we isolate pricing within the existing domain module and verify the handler's behavior stays unchanged?`
 - `this adds another special-case branch into an already busy flow. can we move this behind its own abstraction?`
-- `this works, but it makes the surrounding code more spaghetti. let's keep the behavior and restructure the implementation.`
-- `this feels like feature logic leaking into a shared path. can we isolate it?`
-- `this abstraction seems unnecessary. can we just keep the direct flow?`
+- `this refactor moves complexity around, but doesn't delete it. is there a way to make the model itself simpler?`
 - `why does this need a cast / optional here? can we make the boundary more explicit instead?`
-- `this looks like a bespoke helper for something we already have elsewhere. can we reuse the canonical one?`
-- `i think there's a code-judo move here that makes this much simpler. can we reframe this so these branches disappear?`
-- `this refactor moves complexity around, but doesn't really delete it. is there a way to make the model itself simpler?`
+- `i think there's a code-judo move here: can we reframe this so these branches disappear?`
 
-## Output Expectations
+## Output
 
-Prioritize findings in this order:
+Order findings: structural regressions; missed dramatic simplifications; spaghetti or branching growth; boundary, abstraction, or type-contract problems; decomposition concerns; legibility. Prefer a few high-conviction findings over cosmetic nits.
 
-1. Structural code-quality regressions
-2. Missed opportunities for dramatic simplification / code-judo restructuring
-3. Spaghetti / branching complexity increases
-4. Boundary / abstraction / type-contract problems that make the code harder to reason about
-5. File-size and decomposition concerns
-6. Modularity and abstraction issues
-7. Legibility and maintainability concerns
+## Approval bar
 
-Do not flood the review with low-value nits if there are larger structural issues.
-Prefer a smaller number of high-conviction comments over a long list of cosmetic notes.
+Do not approve merely because behavior seems correct. Treat these as presumptive blockers unless the author justifies them:
 
-## Approval Bar
+- incidental complexity kept when a plausible code-judo move would delete it
+- ad-hoc branching that tangles an existing flow, or feature checks scattered across shared code
+- an unnecessary abstraction, wrapper, or cast-heavy contract that makes the design more indirect
+- a duplicated canonical helper, logic in the wrong layer, or an architecture-boundary leak
+- a file that grew to mix unrelated responsibilities or obscure state ownership, with a concrete boundary that would fix it
 
-Do not approve merely because behavior seems correct.
-The bar for approval is:
-
-- no clear structural regression
-- no obvious missed opportunity to make the implementation dramatically simpler when such a path is visible
-- no unjustified file-size explosion
-- no obvious spaghetti-growth from special-case branching
-- no obviously hacky or magical abstraction that makes the code harder to reason about
-- no unnecessary wrapper/cast/optionality churn obscuring the real design
-- no clear architecture-boundary leak or avoidable canonical-helper duplication
-- no missed opportunity for an obvious decomposition that would materially improve maintainability
-
-Treat these as presumptive blockers unless the author can justify them clearly:
-
-- the PR preserves a lot of incidental complexity when there is a plausible code-judo move that would delete it
-- the PR pushes a file from below 1000 lines to above 1000 lines
-- the PR adds ad-hoc branching that makes an existing flow more tangled
-- the PR solves a local problem by scattering feature checks across shared code
-- the PR adds an unnecessary abstraction, wrapper, or cast-heavy contract that makes the design more indirect
-- the PR duplicates an existing helper or puts logic in the wrong layer when there is a clear canonical home
-
-If those conditions are not met, leave explicit, actionable feedback and push for a cleaner decomposition.
+Otherwise leave explicit, actionable feedback and push for the cleaner decomposition.

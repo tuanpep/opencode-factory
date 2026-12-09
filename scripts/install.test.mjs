@@ -50,7 +50,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     const pureEvent = { agent: 'pure', system: [{ type: 'text', text: 'existing system' }] }
     hooks[0][1](pureEvent)
     assert.deepEqual(pureEvent.system, [{ type: 'text', text: 'existing system' }])
-    for (const agent of ['deep', 'review', 'factory']) {
+    for (const agent of ['review', 'factory']) {
       const event = { agent, system: [] }
       hooks[0][1](event)
       assert.match(event.system[0].text, /# OpenCode development workflow/)
@@ -127,7 +127,7 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
     assert.equal(existsSync(join(destination, 'skills', 'poteto-mode', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'skills', 'cli-for-agents', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'skills', 'cli-for-agents', 'LICENSE')), true)
-    assert.equal(existsSync(join(destination, 'agents', 'deep.md')), true)
+    assert.equal(existsSync(join(destination, 'agents', 'deep.md')), false)
     assert.equal(existsSync(join(destination, 'agents', 'code.md')), true)
     assert.equal(existsSync(join(destination, 'agents', 'pure.md')), true)
     assert.equal(existsSync(join(destination, 'agents', 'review.md')), true)
@@ -144,7 +144,7 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
       : join(destination, 'opencode.jsonc')
     const config = JSON.parse(readFileSync(configPath, 'utf8'))
     assert.equal(config.default_agent, 'factory')
-    for (const name of ['code', 'deep', 'review', 'pure']) {
+    for (const name of ['code', 'review', 'pure']) {
       assert.match(readFileSync(join(destination, 'agents', `${name}.md`), 'utf8'), /^mode: subagent$/m)
     }
     assert.match(readFileSync(join(destination, 'agents', 'factory.md'), 'utf8'), /^mode: primary$/m)
@@ -152,7 +152,7 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
     assert.deepEqual(config.agents.worker.permissions, [{ action: 'subagent', resource: '*', effect: 'deny' }])
     const pure = readFileSync(join(destination, 'agents', 'pure.md'), 'utf8')
     assert.match(pure, /action: skill\s+resource: "\*"\s+effect: deny/)
-    for (const name of ['code', 'pure', 'deep', 'worker', 'expert']) {
+    for (const name of ['code', 'pure', 'worker', 'expert']) {
       const prompt = readFileSync(join(destination, 'agents', `${name}.md`), 'utf8')
       assert.match(prompt, /action: shell\s+resource: "\*"\s+effect: allow/, `${name} must allow shell commands`)
     }

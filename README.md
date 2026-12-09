@@ -25,7 +25,7 @@ On an OpenCode V2 host, install the package globally:
 opencode plugin add github:tuanpep/opencode-pstack
 ```
 
-That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes installer-owned files only when they are unchanged locally. Existing files without an ownership record are preserved, including files from earlier installs. The plugin adds the bundled workflow to `code`, `deep`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
+That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes installer-owned files only when they are unchanged locally. Existing files without an ownership record are preserved, including files from earlier installs. The plugin adds the bundled workflow to `code`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
 
 - Linux and macOS: `~/.config/opencode` (or `$XDG_CONFIG_HOME/opencode`)
 - Windows: `%USERPROFILE%\.config\opencode` (or `%APPDATA%\opencode` if that directory already exists)
@@ -45,7 +45,7 @@ Keep any other settings already in that file. Set `default_agent` to `factory` f
 
 ## After install
 
-The plugin does not configure a provider, API key, model, default agent, or permissions. The context hook injects the workflow for `code`, `deep`, `review`, and `factory`. OpenCode also loads files listed in `instructions`; leave `WORKFLOW.md` out of that list so it is not injected twice. Project and global `AGENTS.md` continue to load separately.
+The plugin does not configure a provider, API key, model, default agent, or permissions. The context hook injects the workflow for `code`, `review`, and `factory`. OpenCode also loads files listed in `instructions`; leave `WORKFLOW.md` out of that list so it is not injected twice. Project and global `AGENTS.md` continue to load separately.
 
 1. Select the `factory` agent (or set `"default_agent": "factory"` as above).
 2. Connect a provider if needed (`/connect`).
@@ -70,7 +70,7 @@ For a local clone, use its absolute path for `package` instead of the Git specif
 
 ## Use the installed agents
 
-Talk to `factory` about the task. It dispatches work and reports the results; `code`, `deep`, `review`, and `pure` are subagents. Factory can verify with shell commands while implementation is delegated.
+Talk to `factory` about the task. It dispatches work and reports the results; `code`, `review`, and `pure` are subagents. Factory can verify with shell commands while implementation is delegated.
 
 `research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
 

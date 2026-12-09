@@ -142,3 +142,11 @@ Before delivering the output, the synthesizer should review every claim in "What
 2. Is the phrasing calibrated to the tier? (A Direct claim can use "because"; an Inferred claim cannot.)
 3. Am I treating the code itself as evidence for its own intent? If so, that's not evidence. Remove or reclassify.
 4. Does the output include a "What We Don't Know" section? If no gaps are mentioned, that's suspicious. Either the evidence was unusually complete or something is being swept under the rug.
+
+## Common Failure Modes
+
+- **Confident storytelling.** A plausible narrative built from thin evidence. A bullet with no citation goes in "inferred" or "hypotheses," not "what we found."
+- **Citing the code as evidence for its own intent.** "Handles the null case because it checks for null" is mechanics, not motivation.
+- **Recency bias.** The most recent commit is not authoritative; the current shape is often the accretion of earlier decisions. Trace back.
+- **Sycophantic agreement.** A reason the user suggests is a hypothesis to check, not a conclusion.
+- **Skipping the gaps section.** An honest accounting of what you could not find is part of the value.

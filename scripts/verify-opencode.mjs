@@ -11,7 +11,6 @@ const expectedAgents = {
   'opencode-workflow': [
     'code',
     'pure',
-    'deep',
     'review',
     'factory',
     'factory-triage',
@@ -46,6 +45,7 @@ const deletedAssets = [
   'pstack/agents/comment-sicko.md',
   'thermos/agents/thermo-nuclear-code-quality-review-subagent.md',
   'thermos/agents/thermo-nuclear-review-subagent.md',
+  'opencode-workflow/opencode/agent/deep.md',
   'opencode-workflow/opencode/agent/fox.md',
   'opencode-workflow/opencode/agent/hawk.md',
   'opencode-workflow/opencode/agent/wolf.md',
@@ -232,13 +232,35 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
         } else {
           expected.push(['subagent', 'worker', 'deny'])
           expected.push(['subagent', 'code', 'deny'])
-          expected.push(['subagent', 'thermos-review', 'allow'])
-          expected.push(['subagent', 'thermos-quality', 'allow'])
+          expected.push(['subagent', 'thermos-review', 'deny'])
+          expected.push(['subagent', 'thermos-quality', 'deny'])
         }
         for (const [action, resource, effect] of expected) {
           if (permissionEffect(rules, action, resource) !== effect) {
             errors.push(`${path} must ${effect} ${action} on ${resource}`)
           }
+        }
+      }
+      if (plugin === 'thermos') {
+        const rules = getAgentPermissions(path)
+        for (const [action, resource, effect] of [
+          ['edit', 'README.md', 'deny'],
+          ['subagent', 'thermos-review', 'deny'],
+          ['shell', 'git diff', 'allow'],
+          ['shell', 'git diff main...HEAD', 'allow'],
+          ['shell', 'git status --short', 'allow'],
+          ['shell', 'gh pr view 1 --comments', 'allow'],
+          ['shell', 'git diff --output=changed.txt', 'deny'],
+          ['shell', 'git diff && touch changed.txt', 'deny'],
+          ['shell', 'git log > changed.txt', 'deny'],
+          ['shell', 'rm -rf src', 'deny'],
+        ]) {
+          if (permissionEffect(rules, action, resource) !== effect) {
+            errors.push(`${path} must ${effect} ${action} on ${resource}`)
+          }
+        }
+        if (/### Changed file contents/.test(readFileSync(path, 'utf8'))) {
+          errors.push(`${path} must read the diff itself, not require the parent to paste file contents`)
         }
       }
     }
@@ -289,7 +311,7 @@ if (!existsSync(architectCommand)) {
   errors.push('architect command does not load the architect skill')
 }
 
-for (const [command, agent] of [['deep', 'factory'], ['learn', 'factory'], ['poteto-mode', 'factory'], ['review', 'review']]) {
+for (const [command, agent] of [['deep', 'factory'], ['learn', 'factory'], ['poteto-mode', 'factory'], ['review', 'review'], ['thermos', 'factory']]) {
   const path = join(workflowRoot, 'opencode', 'command', `${command}.md`)
   if (!existsSync(path) || getFrontmatter(path).agent !== agent) {
     errors.push(`/${command} must target ${agent}.`)

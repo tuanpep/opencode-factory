@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.6.0
+
+### Removed
+
+- The `deep` agent. Factory never dispatched it and it could not spawn, so it duplicated Factory's own research-then-implement path. `/deep` still runs on Factory. An unchanged `deep.md` from an earlier install stays in the OpenCode config until you delete it.
+
+### Changed
+
+- Only Factory calls `@thermos-review` and `@thermos-quality`. `@review` can no longer spawn them, so no dispatch chain is more than one hop deep.
+- `@code` reports an unknown cause back to Factory instead of suggesting `deep`.
+- `@thermos-review` and `@thermos-quality` read the diff and changed files themselves with read-only `git`, `gh`, and `glab` commands. Factory passes only the problem, the base, and the proof command, so it no longer copies the diff into its own context and writes it out once per reviewer.
+- `/thermos` runs on Factory. It ran on `@review`, which can no longer dispatch thermos.
+- The `why` skill is a 5.5 KB core (was 20.5 KB). The evidence-category guide moved to `references/source-playbook.md` and the failure modes to `references/epistemics.md`; the output format lives in `references/synthesizer-prompt.md`. Removed the "query all seven categories" and "one investigator per category" rules, which contradicted the two-researcher limit.
+- The `thermo-nuclear-code-quality-review` rubric is 5.9 KB (was 13.3 KB). Its five overlapping lists are now one set of standards, remedies, and an approval bar. Crossing 1000 lines is no longer a presumptive blocker, which contradicted its own "a line count alone is not a finding" rule.
+- `@review`'s review-by-kind table is a short list.
+- `WORKFLOW.md` keeps only the rules shared by `factory`, `code`, and `review` (about 2.1 KB, down from 5 KB). Routing, the agent roster, and scheduling live only in `factory.md`, so Factory no longer reads them twice and `code` and `review` no longer receive routing they cannot use.
+
 ## 0.5.1
 
 ### Fixed

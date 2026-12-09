@@ -12,7 +12,7 @@ import { registerFactoryTriage } from './opencode/triage.ts'
 export type { HostContext } from './opencode/host.ts'
 
 // Agents that receive the bundled workflow as system context.
-const WORKFLOW_AGENTS = ['code', 'deep', 'review', 'factory']
+const WORKFLOW_AGENTS = ['code', 'review', 'factory']
 
 const plugin = {
   id: 'opencode-factory',

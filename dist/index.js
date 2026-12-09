@@ -8,7 +8,7 @@ import { registerFactoryLimits } from './opencode/limits.js';
 import { registerFactoryFix, registerFactoryRepro } from './opencode/stations.js';
 import { registerFactoryTriage } from './opencode/triage.js';
 // Agents that receive the bundled workflow as system context.
-const WORKFLOW_AGENTS = ['code', 'deep', 'review', 'factory'];
+const WORKFLOW_AGENTS = ['code', 'review', 'factory'];
 const plugin = {
     id: 'opencode-factory',
     async setup(ctx) {
