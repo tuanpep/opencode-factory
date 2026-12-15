@@ -1,6 +1,6 @@
 # opencode-factory
 
-OpenCode plugin and standalone `factory` harness for daily development: a known-home edit, a blind review, and locally tracked Beads issues carried from intake to done. The plugin id is `opencode-factory`. The GitHub repository remains `tuanpep/opencode-pstack` because `tuanpep/opencode-factory` is a different project.
+OpenCode plugin and standalone `factory` harness for daily development: a known-home edit, a blind review, and locally tracked Beads issues carried from intake to done. The plugin id is `opencode-factory`. The GitHub repository is `tuanpep/opencode-factory`, formerly `tuanpep/opencode-pstack`.
 
 ## Plugins
 
@@ -22,7 +22,7 @@ OpenCode plugin and standalone `factory` harness for daily development: a known-
 On an OpenCode V2 host, install the package globally:
 
 ```bash
-opencode plugin add github:tuanpep/opencode-pstack
+opencode plugin add github:tuanpep/opencode-factory
 ```
 
 That registers the plugin in OpenCode and copies skills, agents, commands, and `WORKFLOW.md` into OpenCode's user config directory. A later load refreshes installer-owned files only when they are unchanged locally. Existing files without an ownership record are preserved, including files from earlier installs. The plugin adds the bundled workflow to `code`, `review`, and `factory` agent-loop model requests through a V2 context hook. It does not edit `AGENTS.md` or `opencode.json(c)`:
@@ -59,7 +59,7 @@ To limit which bundles are copied, set plugin options in `opencode.json`:
 ```json
 {
   "plugins": [
-    { "package": "github:tuanpep/opencode-pstack", "options": { "plugins": ["pstack"] } }
+    { "package": "github:tuanpep/opencode-factory", "options": { "plugins": ["pstack"] } }
   ]
 }
 ```
@@ -86,7 +86,7 @@ To exercise real Beads intake against a temporary repository, install `bd`, then
 
 ## Standalone Factory (no OpenCode needed)
 
-The Factory board also runs on its own, from the `factory` command in this package. Install it with `npm install -g github:tuanpep/opencode-pstack`, or run `npm link` in a clone. The same core drives the OpenCode plugin, so both record the same Beads labels, receipts, and event log. The board, skills, and review rules are adapted from [Mastra Factory](https://github.com/mastra-ai/mastra) under Apache-2.0 ([notice](opencode-workflow/LICENSE-MASTRA)); its server, sandboxes, and integrations are not.
+The Factory board also runs on its own, from the `factory` command in this package. Install it with `npm install -g github:tuanpep/opencode-factory`, or run `npm link` in a clone. The same core drives the OpenCode plugin, so both record the same Beads labels, receipts, and event log. The board, skills, and review rules are adapted from [Mastra Factory](https://github.com/mastra-ai/mastra) under Apache-2.0 ([notice](opencode-workflow/LICENSE-MASTRA)); its server, sandboxes, and integrations are not.
 
 You need Node.js 20 or later, Git, and [Beads](https://github.com/steveyegge/beads) (`bd`) in the repository. Commit a `factory.json` (`factory init` writes a template):
 
@@ -143,14 +143,16 @@ Runtime dependencies are `zod`, which checks `factory.json` and repro receipts, 
 
 ## Update
 
-When `github:tuanpep/opencode-pstack` is already in `plugins`:
+When `github:tuanpep/opencode-factory` is already in `plugins`:
 
 ```bash
-opencode plugin update github:tuanpep/opencode-pstack
+opencode plugin update github:tuanpep/opencode-factory
 opencode service restart
 ```
 
-Update prints `Updated Server plugin "opencode-pstack"`. If it prints `Plugin is not configured`, run `opencode plugin add github:tuanpep/opencode-pstack` first. Do not pass `--standalone` to either plugin command. Quit an already-open OpenCode window and start it again. The full sequence is [SETUP.md](SETUP.md).
+Update prints `Updated Server plugin "opencode-factory"`. If it prints `Plugin is not configured`, run `opencode plugin add github:tuanpep/opencode-factory` first. Do not pass `--standalone` to either plugin command. Quit an already-open OpenCode window and start it again. The full sequence is [SETUP.md](SETUP.md).
+
+An entry under the old name, `github:tuanpep/opencode-pstack`, keeps working through GitHub's redirect: update it by that name, or replace it with the new one. Do not add the new name beside it, which loads the plugin twice.
 
 For a local clone, pull the changes, run `npm install` if dependencies changed, and restart the service. [CHANGELOG.md](CHANGELOG.md) lists what changed in each release.
 

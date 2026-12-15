@@ -43,12 +43,12 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/tuanpep/opencode-pstack.git"
+    "url": "git+https://github.com/tuanpep/opencode-factory.git"
   },
   "bugs": {
-    "url": "https://github.com/tuanpep/opencode-pstack/issues"
+    "url": "https://github.com/tuanpep/opencode-factory/issues"
   },
-  "homepage": "https://github.com/tuanpep/opencode-pstack#readme",
+  "homepage": "https://github.com/tuanpep/opencode-factory#readme",
   "scripts": {
     "compile": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- The GitHub repository is now `tuanpep/opencode-factory`; the docs and package links use that name. Installs configured as `github:tuanpep/opencode-pstack` keep working through GitHub's redirect. Keep only one of the two names in `plugins`.
+
 ## 0.7.0
 
 ### Changed

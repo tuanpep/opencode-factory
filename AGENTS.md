@@ -18,4 +18,4 @@ npm run check
 
 ## Learned Workspace Facts
 
-- The plugin id is `opencode-factory`. Install it from `github:tuanpep/opencode-pstack`. Do not use `github:tuanpep/opencode-factory`; that repository is a separate OpenCode fork.
+- The plugin id is `opencode-factory`. Install it from `github:tuanpep/opencode-factory`. The repository was formerly `tuanpep/opencode-pstack`; GitHub redirects the old name. Keep detecting both names in user configs.
