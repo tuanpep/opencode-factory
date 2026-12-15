@@ -70,7 +70,7 @@ For a local clone, use its absolute path for `package` instead of the Git specif
 
 ## Use the installed agents
 
-Talk to `factory` about the task. It dispatches work and reports the results; `code`, `review`, and `pure` are subagents. Factory edits trivial changes itself and delegates the rest of the implementation.
+Talk to `factory` about the task. It dispatches work and reports the results; `code`, `review`, and `pure` are subagents. Factory makes small changes itself and delegates large or independent work. It dispatches `@review` for changes that are large or risky, or when you ask.
 
 `research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
 
@@ -78,7 +78,7 @@ Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/fac
 
 Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. Beads (`bd`) must be installed and initialized in the repository. Intake and triage check permission before starting a linked child session. The child’s final reply returns to Factory. Use the normal supervised development path after triage, with a trusted project test and fresh verification. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
 
-Factory routes by task: a small change can use one implementer and a focused check, while independent research or implementation slices can run concurrently. The plugin allows at most four active child sessions overall, including at most two researchers and three workers, and refuses a `subagent` call or station that would pass those limits. Parallel writers need disjoint paths, and shared-resource verification is coordinated.
+Factory routes by task: a small change is edited and checked by Factory itself, while independent research or implementation slices can run concurrently. The plugin allows at most four active child sessions overall, including at most two researchers and three workers, and refuses a `subagent` call or station that would pass those limits. Parallel writers need disjoint paths, and shared-resource verification is coordinated.
 
 The Beads ready check and issue claim are separate operations: the claim protects against competing claimants, but a dependency can change between the check and claim. Recheck dependencies before implementation. Running intake again resumes Factory's own interrupted triage claim; other interrupted claims are not recovered automatically.
 

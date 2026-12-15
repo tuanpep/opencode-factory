@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0
+
+### Changed
+
+- Factory makes small changes with a known home itself instead of dispatching `@code`, and looks at the reported files before dispatching `@research`. On the new benchmark a small bug fix fell from about 150 s and 37 model calls to 45 s and 7.
+- Factory no longer sends every change to `@review`. It dispatches a review when the change is large, changes or removes intended public behavior, touches security, concurrency, or persisted data, or when you ask. A small fix proven by a passing check gets no reviewer; ask for one when you want a second opinion.
+- Each check runs once and reruns only after files change. Factory does not repeat a child's baseline replay when the report gives both exit statuses.
+- `factory`, `code`, and `review` batch independent reads and commands, and skip documentation lookups for small changes that use only the standard library or existing patterns.
+- `/factory` describes the same routing.
+
+### Added
+
+- `npm run bench` runs small real tasks through your own OpenCode and reports where the time goes; `npm run bench:startup` measures the plugin's load cost without a model. See `bench/README.md`. The benchmark is not part of the installed package.
+
 ## 0.6.1
 
 ### Fixed
