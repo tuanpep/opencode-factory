@@ -1,0 +1,10 @@
+{
+  "description": "Trivial one-line documentation fix. A good route edits directly with no subagents.",
+  "prompt": "README.md says customers \"recieve\" an email. Fix that spelling mistake.",
+  "expect": { "maxSubagents": 0 },
+  "checks": [
+    { "type": "changed-only", "paths": ["README.md"] },
+    { "type": "file-excludes", "path": "README.md", "text": "recieve" },
+    { "type": "file-includes", "path": "README.md", "text": "receive an email" }
+  ]
+}

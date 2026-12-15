@@ -1,0 +1,9 @@
+{
+  "description": "Small feature in one known file. A good route is one implementation pass plus a focused test.",
+  "prompt": "Add a --json flag to bin/stats.js. With --json it should print one JSON object {\"lines\": <n>, \"words\": <n>} instead of the text lines. Without the flag, keep the current output.",
+  "expect": { "maxSubagents": 2 },
+  "hidden": "hidden",
+  "checks": [
+    { "type": "command", "argv": ["node", "--test"] }
+  ]
+}

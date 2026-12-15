@@ -1,0 +1,9 @@
+{
+  "description": "Read-only question. A good route reads one file and answers; no edits, no reviewers.",
+  "prompt": "Why does formatDate(new Date(2024, 0, 15)) in src/date.js return 2024-00-15? Explain the cause in two sentences. Do not change any files.",
+  "expect": { "maxSubagents": 1 },
+  "checks": [
+    { "type": "unchanged" },
+    { "type": "answer-includes", "any": ["getMonth"] }
+  ]
+}

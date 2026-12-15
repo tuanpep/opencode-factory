@@ -1,0 +1,17 @@
+{
+  "description": "The same feature with an explicit review request, so the review path is measured. A good route uses one reviewer.",
+  "prompt": "Add a --json flag to bin/stats.js. With --json it should print one JSON object {\"lines\": <n>, \"words\": <n>} instead of the text lines. Without the flag, keep the current output. Have the change reviewed before you finish.",
+  "expect": {
+    "maxSubagents": 1
+  },
+  "hidden": "hidden",
+  "checks": [
+    {
+      "type": "command",
+      "argv": [
+        "node",
+        "--test"
+      ]
+    }
+  ]
+}

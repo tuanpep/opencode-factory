@@ -1,0 +1,9 @@
+{
+  "description": "Mechanical multi-file rename. A good route is one pass with grep and the test suite, no investigation.",
+  "prompt": "Rename the function calcTotal to computeTotal everywhere in this repo, including its callers and tests. Behavior must not change.",
+  "expect": { "maxSubagents": 2 },
+  "checks": [
+    { "type": "command", "argv": ["node", "--test"] },
+    { "type": "no-match", "text": "calcTotal", "paths": ["src", "tests"] }
+  ]
+}

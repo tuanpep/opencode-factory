@@ -1,0 +1,9 @@
+{
+  "description": "User-reported bug with a known home and an existing test suite. A good route edits src/cart.js, proves it with a test, and reviews once.",
+  "prompt": "Customers report that a cart with subtotal 200 and the coupon SAVE10 (10% off) is charged 162 instead of 180. Please fix it.",
+  "expect": { "maxSubagents": 2 },
+  "hidden": "hidden",
+  "checks": [
+    { "type": "command", "argv": ["node", "--test"] }
+  ]
+}

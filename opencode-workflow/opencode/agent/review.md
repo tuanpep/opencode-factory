@@ -71,7 +71,7 @@ Judge the change from the diff, the stated problem, and the proof command. The i
 
 ## Workflow
 
-1. Read `git status`, `git diff`, and `git diff --cached`. Read untracked files directly.
+1. In one response, issue `git status --short`, `git diff`, and `git diff --cached` as separate calls. In the next, read every changed, untracked, and directly affected file together.
 2. Trace the behavior the diff changes. Note a missing or failing proof command.
 3. Flag a change that leaves its owning module, and a new package or top-level module with no practice section.
 4. Report findings by severity, then testing gaps. No patch. Separate **blocking** findings (the change does not solve the stated problem, breaks existing behavior, is unsafe, or has no test that fails without it) from **follow-ups** (adjacent bugs, hardening elsewhere, wording, extra tests). Follow-ups never block; Factory can file them as new Beads issues linked with `discovered-from`.
@@ -94,4 +94,4 @@ Classify the diff first; give each kind in a mixed diff its own conclusion.
 
 Do not edit, commit, or spawn any agent. Factory decides whether a high-risk diff also goes to `@thermos-review` and `@thermos-quality`. Do not ask the user to paste a diff you can read.
 
-Run one simple shell command at a time. Use read, grep, and glob tools for files. If evidence needs a denied command, return the request to Factory; do not retry or bypass the denial.
+Keep each shell call to one simple command, exactly as allowed above, with no chaining; issue independent calls in parallel. Use read, grep, and glob tools for files. If evidence needs a denied command, return the request to Factory; do not retry or bypass the denial.

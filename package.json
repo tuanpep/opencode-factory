@@ -55,7 +55,9 @@
     "test": "node --test scripts/*.test.mjs",
     "verify": "node scripts/verify-opencode.mjs",
     "check-dist": "node scripts/check-dist.mjs",
-    "check": "npm run typecheck && npm run check-dist && npm run verify"
+    "check": "npm run typecheck && npm run check-dist && npm run verify",
+    "bench": "node bench/run.mjs",
+    "bench:startup": "node bench/startup.mjs"
   },
   "engines": {
     "node": ">=20"
