@@ -1,10 +1,20 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
 
 ### Changed
 
+- Factory ends its response while a child runs instead of re-reading the child's files and repeating its checks. In traced sessions on 0.7.0, 61% of Factory's model calls happened while a child was already doing or reviewing the work.
+- Review is one round: Factory finishes its checks, dispatches reviewers, waits for all of them, fixes blocking findings in one batch, and rechecks once. A third round needs your request.
+- `@thermos-review` runs only on request or when a diff touches authentication, authorization, secrets, payments, or existing persisted data. `@thermos-quality` runs only on request. Both used to run on every diff Factory judged high risk.
+- Reviewers take reported exit statuses as given instead of searching shell logs, and read each file once.
+- `typescript-best-practices` no longer loads for read-only work, and no longer asks for a second skill first.
 - The GitHub repository is now `tuanpep/opencode-factory`; the docs and package links use that name. Installs configured as `github:tuanpep/opencode-pstack` keep working through GitHub's redirect. Keep only one of the two names in `plugins`.
+
+### Fixed
+
+- `@review` could not run `git diff <base> -- <paths>` or read a file at the base with `git show <ref>:<path>`, so it could return without a verdict. Both now work, with chaining, redirection, and `--output` denied; `git log` stays denied. The thermos reviewers can also run `git status`, `git ls-files`, `git ls-tree`, and `git rev-parse` with arguments.
+- `typescript-best-practices` pointed at skill names that do not exist (`type-system-discipline`, `boundary-discipline`).
 
 ## 0.7.0
 

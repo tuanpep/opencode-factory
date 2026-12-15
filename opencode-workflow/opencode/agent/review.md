@@ -13,31 +13,31 @@ permissions:
     resource: "git status"
     effect: allow
   - action: shell
-    resource: "git status --short"
-    effect: allow
-  - action: shell
-    resource: "git status --short --branch"
-    effect: allow
-  - action: shell
-    resource: "git status --porcelain=v1"
-    effect: allow
-  - action: shell
     resource: "git diff"
     effect: allow
   - action: shell
-    resource: "git diff --stat"
+    resource: "git status *"
     effect: allow
   - action: shell
-    resource: "git diff --name-only"
+    resource: "git diff *"
     effect: allow
   - action: shell
-    resource: "git diff --check"
+    resource: "git show *:*"
     effect: allow
   - action: shell
-    resource: "git diff --cached"
+    resource: "git merge-base *"
     effect: allow
   - action: shell
-    resource: "git diff --cached --stat"
+    resource: "git rev-parse *"
+    effect: allow
+  - action: shell
+    resource: "git ls-files *"
+    effect: allow
+  - action: shell
+    resource: "git ls-tree *"
+    effect: allow
+  - action: shell
+    resource: "git branch --show-current"
     effect: allow
   - action: shell
     resource: "gh pr view *"
@@ -54,6 +54,30 @@ permissions:
   - action: shell
     resource: "glab mr diff *"
     effect: allow
+  - action: shell
+    resource: "*--output*"
+    effect: deny
+  - action: shell
+    resource: "*--ext-diff*"
+    effect: deny
+  - action: shell
+    resource: "*;*"
+    effect: deny
+  - action: shell
+    resource: "*&*"
+    effect: deny
+  - action: shell
+    resource: "*|*"
+    effect: deny
+  - action: shell
+    resource: "*>*"
+    effect: deny
+  - action: shell
+    resource: "*$(*"
+    effect: deny
+  - action: shell
+    resource: "*`*"
+    effect: deny
   - action: factory_record_review_verdict
     resource: "review:*"
     effect: allow
@@ -71,8 +95,8 @@ Judge the change from the diff, the stated problem, and the proof command. The i
 
 ## Workflow
 
-1. In one response, issue `git status --short`, `git diff`, and `git diff --cached` as separate calls. In the next, read every changed, untracked, and directly affected file together.
-2. Trace the behavior the diff changes. Note a missing or failing proof command.
+1. In one response, issue `git status --short`, `git diff`, and `git diff --cached` as separate calls; when the brief names a base or paths, use `git diff <base> -- <paths>` instead. In the next, read every changed, untracked, and directly affected file together. Read each file once.
+2. Trace the behavior the diff changes. Note a missing or failing proof command. Take the reported exit statuses as given; do not search shell logs, temp folders, or test-result files for them, and do not wait for a run in progress.
 3. Flag a change that leaves its owning module, and a new package or top-level module with no practice section.
 4. Report findings by severity, then testing gaps. No patch. Separate **blocking** findings (the change does not solve the stated problem, breaks existing behavior, is unsafe, or has no test that fails without it) from **follow-ups** (adjacent bugs, hardening elsewhere, wording, extra tests). Follow-ups never block; Factory can file them as new Beads issues linked with `discovered-from`.
 5. For a Factory issue in `review`, follow the `factory-review` skill: check the receipts in `.git/factory/receipts/<issue>.*.json` (repro `failing` on the base, fix `fixed` for the current diff, proving test unchanged), then record one verdict with `factory_record_review_verdict`. A stale or missing receipt is blocking.
@@ -94,4 +118,4 @@ Classify the diff first; give each kind in a mixed diff its own conclusion.
 
 Do not edit, commit, or spawn any agent. Factory decides whether a high-risk diff also goes to `@thermos-review` and `@thermos-quality`. Do not ask the user to paste a diff you can read.
 
-Keep each shell call to one simple command, exactly as allowed above, with no chaining; issue independent calls in parallel. Use read, grep, and glob tools for files. If evidence needs a denied command, return the request to Factory; do not retry or bypass the denial.
+Keep each shell call to one simple command, read-only `git`, `gh`, or `glab` as allowed above, with no chaining; issue independent calls in parallel. Use read, grep, and glob tools for files. If evidence needs a denied command, return the request to Factory; do not retry or bypass the denial.

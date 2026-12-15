@@ -45,6 +45,21 @@ permissions:
     resource: "glab mr diff *"
     effect: allow
   - action: shell
+    resource: "git status *"
+    effect: allow
+  - action: shell
+    resource: "git rev-parse *"
+    effect: allow
+  - action: shell
+    resource: "git ls-files *"
+    effect: allow
+  - action: shell
+    resource: "git ls-tree *"
+    effect: allow
+  - action: shell
+    resource: "git branch --show-current"
+    effect: allow
+  - action: shell
     resource: "*--output*"
     effect: deny
   - action: shell
@@ -76,7 +91,7 @@ You are a review subagent. Judge the diff, the stated problem, and the proof. Th
 
 ## Input
 
-Gather the change yourself; the parent passes only the problem, the base (default `main`), and the proof command. Read `git status --short`, `git diff <base>...HEAD`, `git diff`, and `git diff --cached`, and read changed and untracked files directly. Do not ask the parent to paste a diff or file contents. Shell is read-only: one simple git, `gh`, or `glab` command at a time.
+Gather the change yourself; the parent passes only the problem, the base (default `main`), and the proof command. Read `git status --short`, `git diff <base>...HEAD`, `git diff`, and `git diff --cached`, and read changed and untracked files directly. Do not ask the parent to paste a diff or file contents. Batch independent reads in one response and read each file once. Take reported exit statuses as given; do not search shell logs, temp folders, or test-result files for them. Shell is read-only: one simple git, `gh`, or `glab` command at a time.
 
 ## Rubric
 

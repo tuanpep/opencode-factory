@@ -70,7 +70,7 @@ For a local clone, use its absolute path for `package` instead of the Git specif
 
 ## Use the installed agents
 
-Talk to `factory` about the task. It dispatches work and reports the results; `code`, `review`, and `pure` are subagents. Factory makes small changes itself and delegates large or independent work. It dispatches `@review` for changes that are large or risky, or when you ask.
+Talk to `factory` about the task. It dispatches work and reports the results; `code`, `review`, and `pure` are subagents. Factory makes small changes itself and delegates large or independent work. It dispatches `@review` for changes that are large or risky, or when you ask, with one batch of fixes and one recheck. Deep thermos review runs only on request or for auth, secrets, payments, and changes to existing stored data.
 
 `research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
 

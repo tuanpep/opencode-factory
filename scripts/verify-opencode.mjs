@@ -230,6 +230,11 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
           expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs $(rm -rf src)', 'deny'])
           expected.push(['shell', 'node skills/architect/scripts/fetch-sources.mjs https://example.com > src/index.js', 'deny'])
         } else {
+          expected.push(['shell', 'git diff main -- src/index.ts', 'allow'])
+          expected.push(['shell', 'git show main:src/index.ts', 'allow'])
+          expected.push(['shell', 'git show main', 'deny'])
+          expected.push(['shell', 'git diff main > changed.txt', 'deny'])
+          expected.push(['shell', 'git diff main | tee changed.txt', 'deny'])
           expected.push(['subagent', 'worker', 'deny'])
           expected.push(['subagent', 'code', 'deny'])
           expected.push(['subagent', 'thermos-review', 'deny'])
