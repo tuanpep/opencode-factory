@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.8.1
+
+### Changed
+
+- Factory makes follow-up edits to files it already knows itself instead of dispatching `@code`. In a traced 0.8.0 session a small animation change took 30 minutes through `@code` and `@review`; a similar change to the same file, made by Factory alone, took under 5.
+- Review runs for large changes (more than about five files or 200 lines), security, shared-state concurrency, persisted data, or a broken API, CLI, or data format, and when you ask. Changing behavior the user sees is no longer enough on its own, so small features and visual changes get no reviewer.
+- Only broken requested behavior, regressions, security holes, and data loss block a change. Cosmetic flaws and rare edge cases are listed for you to decide.
+- Factory stops and reports when the request works, and asks before a small request grows into a second round of fixes.
+- Repository-wide checks run once, on the final diff. Browser tests run alone, since running them beside other checks made a timing-sensitive test fail. Checks that already fail for an unrelated reason are not rerun.
+
 ## 0.8.0
 
 ### Changed
