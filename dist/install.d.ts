@@ -1,7 +1,6 @@
 export declare const PLUGIN_PACKAGE_NAME = "opencode-factory";
 export declare const PLUGIN_SPECIFIERS: string[];
 export declare const DEFAULT_PLUGINS: string[];
-export declare const ALL_PLUGINS: string[];
 type Json = Record<string, unknown>;
 export declare function packageRoot(): string;
 export declare function samePath(left: string, right: string): boolean;

@@ -10,7 +10,7 @@ OpenCode V2 is required. This package is `opencode-factory`, installed as `githu
 opencode --version
 ```
 
-Success is a version whose major number is 2 or newer, for example `opencode v2.4.4`. If the command is missing, stop and install OpenCode V2. Do not continue on 1.x.
+Success is a version whose major number is 2 or newer, for example `opencode v2.5.1`. Prefer 2.0.27 or later (this package's `@opencode/plugin` peer). If the command is missing, stop and install OpenCode V2. Do not continue on 1.x.
 
 Config directory:
 

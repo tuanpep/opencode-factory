@@ -13,7 +13,7 @@ Skills are portable. Agents, commands, and `opencode.json.template` are OpenCode
 | `opencode-model-routing.example.jsonc` | Copyable V2 subagent routing example with placeholders. It is documentation and is not installed |
 | `opencode/agent/*.md` | Primary `factory`; `code`, `review`, `pure`, and `learn` are subagents. `pure` denies skills. `factory` makes small changes itself and delegates large or independent work |
 | `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/learn`, …) |
-| `skills/` | `continual-learning`, `factory-triage`, `factory-plan`, `factory-build`, `factory-repro`, `factory-fix`, `factory-self-review`, `factory-review` |
+| `skills/` | `continual-learning`, `factory-triage`, `factory-plan`, `factory-build`, `factory-repro`, `factory-fix`, `factory-self-review`, `factory-review`, `factory-harness`, `factory-reflect` |
 | `models.conf.example` | A commented role-map placeholder copied to `~/.pstack/models.conf` only if that file is missing |
 
 Pstack ships Task targets in [pstack](../pstack/): `research` for read-only evidence, `worker` for one implementation or test slice, and `expert` for one high-risk judgment. Those three are leaves and cannot spawn further agents. Factory dispatches them as needed. The plugin does not pin these to a vendor or model. Run `/setup-factory` after install to configure installed subagents. `comments` and `ci-watcher` ship in pstack. Thermo subagents ship in [thermos](../thermos/).
@@ -71,6 +71,12 @@ Commands are a program and its arguments, run without a shell; `{test}` is repla
 - `factory-fix <issue>` (building or review phase) needs a `failing` receipt, refuses if the test file or the committed command changed since the repro, and reruns the test on the working tree. The verdict is `fixed`, `still-failing`, or `inconclusive`.
 
 The same file configures the standalone `factory` command (`runner`, `concurrency`, `maxAttempts`, `phaseTimeoutSeconds`); see [Standalone Factory](../README.md#standalone-factory-no-opencode-needed). When that harness runs OpenCode headless it sets `FACTORY_RUN`, and the plugin then records approvals as pending instead of prompting.
+
+### Harness library
+
+Factory reads `.factory/library/<domain>/INDEX.md` before it routes. Domains are `bug-with-test`, `known-home`, `unknown-cause`, and `workflow`. An entry is an adopted instruction file plus `EXPERIENCE.md` (`cue`, `lesson`, `evidence`). The next task still starts from the checked-in factory instructions. A cue is applied only when it matches, and that reuse is recorded. `/learn` still writes preferences and workspace facts to `AGENTS.md`. Those do not go in this library.
+
+`factory-reflect` stores a lesson after a verified before/after contrast. `factory-harness` edits factory instructions for a workflow failure: one invariant proposal and one domain proposal, a probe of each, then a compose that keeps a slot only when the probe's expected and observed texts differ. The budget is 2 per scope. Compose and retain ask a person. A headless session leaves the compose pending until `factory harness-approve <id>`. Product bugs stay on the board.
 
 Receipts are stored in `.git/factory/receipts/`, outside the checkout. The test and setup commands are the project's own code, run with your user permissions, so this is not an OS sandbox. Commit `.opencode/factory.json` only with commands you would run yourself.
 

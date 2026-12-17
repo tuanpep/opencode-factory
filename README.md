@@ -12,7 +12,7 @@ OpenCode plugin and standalone `factory` harness for daily development: a known-
 
 ## Prerequisites
 
-- [OpenCode V2](https://opencode.ai/v2/docs/)
+- [OpenCode V2](https://opencode.ai/docs/) 2.0.27 or later (tested on 2.5.x). The server entry uses [`Plugin.define`](https://opencode.ai/docs/build/plugins/) from `@opencode/plugin`; OpenCode provides that package at load time.
 - Node.js 20 or later, for the `factory` command and to build or test a clone
 - [Beads](https://github.com/steveyegge/beads) (`bd`) for intake and the Factory board
 - Agents follow [SETUP.md](SETUP.md). That page is the command sequence. This README is the map.
@@ -111,10 +111,12 @@ The loop:
 2. `factory run <issue>` runs the issue's current phase once. The prompt carries the phase's skills (`factory-triage`, `factory-plan`, `factory-build` with `factory-repro`, `factory-fix`, and `factory-self-review`, or `factory-review`) and the issue text, quoted as untrusted data. The agent ends the phase with one shell command: `factory report`, `factory submit-plan`, or `factory verdict`. A run that ends without one is recorded as `no-outcome`.
 3. Moves that need a person (a plan, closing, canceling, an approving review) wait as pending approvals. Decide them with `factory approve <id>` or `factory reject <id>` at an interactive terminal, or on the web board.
 4. `factory daemon` keeps running working phases for issues on the board. It skips issues that are waiting for approval and stops retrying a phase after `maxAttempts` runs with no outcome. It runs up to `concurrency` phases at once, but never two building phases, because building edits the checkout.
-5. `factory serve` starts a local web board on `127.0.0.1` with approve and reject buttons. Open the address it prints: the token in it is kept only in memory and is the only key to approvals.
+5. `factory serve` starts a local web board on `127.0.0.1` with approve and reject buttons. Open the address it prints: the token in it is kept only in memory and is the only key to approvals. Pass `--port 0` to bind an OS-assigned port.
 6. `factory status` prints the board, pending approvals, and recent runs.
 
-State lives in `.git/factory/`: `events.jsonl`, `approvals.json`, `runs.jsonl`, run prompts and logs in `runs/`, and receipts in `receipts/`. Plans go in `.factory/plans/`, which intake adds to the checkout's exclude list.
+Harness library commands (same core as the OpenCode tools): `factory library`, `library-reuse`, `harness-propose`, `harness-probe`, `harness-compose`, `lesson`, and `harness-approve`. Compose and retain need an interactive terminal or stay pending. See [workflow configuration](opencode-workflow/README.md#harness-library).
+
+State lives in `.git/factory/`: `events.jsonl`, `approvals.json`, `runs.jsonl`, run prompts and logs in `runs/`, and receipts in `receipts/`. Plans go in `.factory/plans/`, which intake adds to the checkout's exclude list. The harness library lives under `.factory/library/`.
 
 Limits: the runner is the agent you configure, with your user permissions. It is not a sandbox, and a generic CLI agent is not held to the read-only rules the OpenCode agents have for triage and review. Inside a run, `factory` refuses to act on any other issue, to start runs, intake, the daemon or the web board, and to approve anything. Approvals need an interactive terminal or the web board's token.
 

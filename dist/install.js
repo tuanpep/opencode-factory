@@ -8,7 +8,6 @@ import { errorCode } from './core/types.js';
 export const PLUGIN_PACKAGE_NAME = 'opencode-factory';
 export const PLUGIN_SPECIFIERS = [PLUGIN_PACKAGE_NAME, 'opencode-pstack', 'github:tuanpep/opencode-pstack'];
 export const DEFAULT_PLUGINS = ['pstack', 'thermos', 'opencode-workflow'];
-export const ALL_PLUGINS = [...DEFAULT_PLUGINS];
 // This module sits at <root>/src in a checkout and <root>/dist in a build; assets live at <root>.
 export function packageRoot() {
     return dirname(dirname(fileURLToPath(import.meta.url)));
@@ -205,7 +204,7 @@ export function installPlugins(options = {}) {
     const plugins = options.plugins?.length ? options.plugins : DEFAULT_PLUGINS;
     const destination = options.destination ?? resolveDestination(options.directory ?? process.cwd(), options);
     for (const name of plugins) {
-        if (!ALL_PLUGINS.includes(name))
+        if (!DEFAULT_PLUGINS.includes(name))
             throw new Error(`Unknown plugin: ${name}`);
         if (!existsSync(join(root, name)))
             throw new Error(`Unknown plugin directory: ${name}`);

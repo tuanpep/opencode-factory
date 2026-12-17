@@ -9,7 +9,6 @@ import { errorCode } from './core/types.ts'
 export const PLUGIN_PACKAGE_NAME = 'opencode-factory'
 export const PLUGIN_SPECIFIERS = [PLUGIN_PACKAGE_NAME, 'opencode-pstack', 'github:tuanpep/opencode-pstack']
 export const DEFAULT_PLUGINS = ['pstack', 'thermos', 'opencode-workflow']
-export const ALL_PLUGINS = [...DEFAULT_PLUGINS]
 
 type Json = Record<string, unknown>
 
@@ -216,7 +215,7 @@ export function installPlugins(options: InstallOptions = {}): { destination: str
   const destination = options.destination ?? resolveDestination(options.directory ?? process.cwd(), options)
 
   for (const name of plugins) {
-    if (!ALL_PLUGINS.includes(name)) throw new Error(`Unknown plugin: ${name}`)
+    if (!DEFAULT_PLUGINS.includes(name)) throw new Error(`Unknown plugin: ${name}`)
     if (!existsSync(join(root, name))) throw new Error(`Unknown plugin directory: ${name}`)
   }
 

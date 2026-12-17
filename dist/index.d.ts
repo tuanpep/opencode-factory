@@ -1,7 +1,4 @@
-import type { HostContext } from './opencode/host.ts';
+import { Plugin } from '@opencode/plugin';
 export type { HostContext } from './opencode/host.ts';
-declare const plugin: {
-    id: string;
-    setup(ctx: HostContext): Promise<void>;
-};
-export default plugin;
+declare const _default: Plugin.Plugin;
+export default _default;

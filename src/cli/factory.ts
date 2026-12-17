@@ -9,6 +9,7 @@ import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parse
 import { CONFIG_PATH } from '../core/config.ts'
 import { collectBoard, runDaemon, type Board } from '../core/daemon.ts'
 import { tryGit } from '../core/git.ts'
+import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.ts'
 import { intakeIssue, parseFactoryIntake } from '../core/intake.ts'
 import { runPhase } from '../core/runner.ts'
 import { runFix, runRepro } from '../core/stations.ts'
@@ -37,6 +38,15 @@ Commands agents run to end a phase:
   factory repro <issue> <test-path> [--expect <text>]
   factory fix <issue>
 
+Harness library and contrastive edits (a person approves compose and retain):
+  factory library <domain>
+  factory library-reuse <domain> <task> <entry> --note <text>
+  factory harness-propose <id> <domain> <invariant|domain> <1|2> --diagnosis <text> --file <component> --body-file <path>
+  factory harness-probe <id> <invariant|domain> <1|2> --ran <command> --expect <text> --observed <text>
+  factory harness-compose <id> --keep <base|invariant:1,domain:1> [--cue <text> --lesson <text> --evidence <text>]
+  factory lesson <id> <domain> --cue <text> --lesson <text> --evidence <text> --expect <text> --observed <text> [--file <component> --body-file <path>]
+  factory harness-approve <id>
+
 Options: --dir <path> works in another checkout.`
 
 const options = {
@@ -51,6 +61,15 @@ const options = {
   blocking: { type: 'string', multiple: true },
   'follow-up': { type: 'string', multiple: true },
   expect: { type: 'string' },
+  observed: { type: 'string' },
+  diagnosis: { type: 'string' },
+  cue: { type: 'string' },
+  lesson: { type: 'string' },
+  evidence: { type: 'string' },
+  keep: { type: 'string', multiple: true },
+  file: { type: 'string', multiple: true },
+  'body-file': { type: 'string', multiple: true },
+  ran: { type: 'string' },
   interval: { type: 'string' },
   once: { type: 'boolean' },
   port: { type: 'string' },
@@ -95,6 +114,17 @@ function approver(env: Env): Approver | undefined {
   }
 }
 
+function readBodies(files: string[] | undefined, bodies: string[] | undefined): { path: string; body: string }[] {
+  const paths = files ?? []
+  const sources = bodies ?? []
+  if (paths.length === 0 || paths.length !== sources.length) throw new Error('Pass one --file and one --body-file for each component.')
+  return paths.map((path, index) => {
+    const source = sources[index]
+    if (!source || !existsSync(source)) throw new Error(`Body file not found: ${source ?? '(missing)'}`)
+    return { path, body: readFileSync(source, 'utf8') }
+  })
+}
+
 function readSummary(path: string | undefined): string | undefined {
   if (!path) return undefined
   if (!existsSync(path)) throw new Error(`Summary file not found: ${path}`)
@@ -105,6 +135,7 @@ function readSummary(path: string | undefined): string | undefined {
 function need(args: string[], count: 1, usage: string): [string]
 function need(args: string[], count: 2, usage: string): [string, string]
 function need(args: string[], count: 3, usage: string): [string, string, string]
+function need(args: string[], count: 4, usage: string): [string, string, string, string]
 function need(args: string[], count: number, usage: string): string[] {
   const values = args.slice(0, count)
   if (values.length < count || values.some((value) => !value)) throw new Error(`Usage: ${usage}`)
@@ -203,6 +234,54 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
       const [issue] = need(args, 1, 'factory fix <issue>')
       guardIssue(issue, env)
       return runFix(directory, { session: who.session, input: { issue } })
+    }
+    case 'library': {
+      const [domain] = need(args, 1, 'factory library <domain>')
+      return readLibraryIndex(directory, domain)
+    }
+    case 'library-reuse': {
+      const [domain, task, entry] = need(args, 3, 'factory library-reuse <domain> <task> <entry> --note <text>')
+      return recordReuse(directory, { domain, task, entry, note: values.note })
+    }
+    case 'harness-propose': {
+      const [id, domain, scope, index] = need(args, 4, 'factory harness-propose <id> <domain> <scope> <index> --diagnosis <text> --file <component> --body-file <path>')
+      return proposeHarness(directory, { id, domain, scope, index, diagnosis: values.diagnosis, files: readBodies(values.file, values['body-file']) })
+    }
+    case 'harness-probe': {
+      const [id, scope, index] = need(args, 3, 'factory harness-probe <id> <scope> <index> --ran <command> --expect <text> --observed <text>')
+      return recordProbe(directory, { id, scope, index, command: values.ran, expected: values.expect, observed: values.observed })
+    }
+    case 'harness-compose': {
+      const [id] = need(args, 1, 'factory harness-compose <id> --keep <base|slots>')
+      const staged = stageCompose(directory, { id, keep: (values.keep ?? []).join(','), cue: values.cue, lesson: values.lesson, evidence: values.evidence })
+      if (!interactive(env)) return `Pending compose ${staged.id}. Run factory harness-approve ${staged.id} at a terminal.`
+      const answer = await ask(`Approve harness compose ${staged.id} (${staged.decision})? [y/N] `)
+      if (!/^y(es)?$/i.test(answer)) throw new Error('Not approved; the compose stays pending.')
+      return applyStaged(directory, staged.id)
+    }
+    case 'lesson': {
+      const [id, domain] = need(args, 2, 'factory lesson <id> <domain> --cue <text> --lesson <text> --evidence <text> --expect <text> --observed <text>')
+      const staged = stageLesson(directory, {
+        id,
+        domain,
+        cue: values.cue,
+        lesson: values.lesson,
+        evidence: values.evidence,
+        expected: values.expect,
+        observed: values.observed,
+        files: values.file?.length ? readBodies(values.file, values['body-file']) : undefined,
+      })
+      if (!interactive(env)) return `Pending lesson ${staged.id}. Run factory harness-approve ${staged.id} at a terminal.`
+      const answer = await ask(`Approve harness lesson ${staged.id}? [y/N] `)
+      if (!/^y(es)?$/i.test(answer)) throw new Error('Not approved; the lesson stays pending.')
+      return applyStaged(directory, staged.id)
+    }
+    case 'harness-approve': {
+      if (!interactive(env)) throw new Error('factory harness-approve needs a person at an interactive terminal.')
+      const [id] = need(args, 1, 'factory harness-approve <id>')
+      const answer = await ask(`Approve pending harness ${id}? Type the id to confirm: `)
+      if (answer !== id) throw new Error('Not confirmed; nothing changed.')
+      return applyStaged(directory, id)
     }
     case 'status':
       return printBoard(await collectBoard(directory))

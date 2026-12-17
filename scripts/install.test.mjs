@@ -37,7 +37,21 @@ test('V2 setup installs assets and activates workflow without changing config or
     assert.deepEqual(agents, ['factory-triage'])
     const tools = []
     for (const register of toolRegistrations) register({ add(tool) { tools.push(tool) } })
-    assert.deepEqual(tools.map((tool) => tool.name).sort(), ['factory-fix', 'factory-intake', 'factory-repro', 'factory-triage', 'factory_record_review_verdict', 'factory_report_outcome', 'submit_plan'])
+    assert.deepEqual(tools.map((tool) => tool.name).sort(), [
+      'factory-fix',
+      'factory-intake',
+      'factory-repro',
+      'factory-triage',
+      'factory_harness_compose',
+      'factory_harness_probe',
+      'factory_harness_propose',
+      'factory_library_read',
+      'factory_library_retain',
+      'factory_library_reuse',
+      'factory_record_review_verdict',
+      'factory_report_outcome',
+      'submit_plan',
+    ])
     for (const tool of tools) {
       await assert.rejects(tool.execute({}, {}), /needs the current factory session/)
     }
