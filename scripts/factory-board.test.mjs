@@ -4,9 +4,9 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { BOARD, OPEN_PHASES, PLAN_SECTIONS, checkPlan, currentPhase, parseReport, parseVerdict, phaseOf } from '../src/core/board.ts'
-import { appendFactoryEvent, factoryStatePath } from '../src/core/state.ts'
-import { registerFactoryBoard } from '../src/opencode/board.ts'
+import { BOARD, OPEN_PHASES, PLAN_SECTIONS, checkPlan, currentPhase, parseReport, parseVerdict, phaseOf } from '../dist/core/board.js'
+import { appendFactoryEvent, factoryStatePath } from '../dist/core/state.js'
+import { registerFactoryBoard } from '../dist/opencode/board.js'
 
 function harness({ labels = ['factory:triage'], deny = [], plan } = {}) {
   const calls = []
@@ -192,7 +192,7 @@ test('artifacts may live in a dot folder but never under .git', () => {
 })
 
 test('under the harness (FACTORY_RUN), the plugin records approvals instead of prompting the host', async () => {
-  const { hostApprover } = await import('../src/opencode/board.ts')
+  const { hostApprover } = await import('../dist/opencode/board.js')
   const asked = []
   const ctx = { permission: { assert: async (input) => { asked.push(input.action) } } }
   assert.equal(hostApprover(ctx, 'ses_a', undefined, { FACTORY_RUN: 'run-1' }), undefined)

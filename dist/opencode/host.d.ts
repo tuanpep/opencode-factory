@@ -12,6 +12,7 @@ export interface HostSession {
         directory?: unknown;
     };
     time?: {
+        busy?: unknown;
         idle?: unknown;
         archived?: unknown;
     };

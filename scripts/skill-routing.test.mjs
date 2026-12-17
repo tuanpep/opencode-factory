@@ -3,7 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { installPlugins } from '../src/install.ts'
+import { installPlugins } from '../dist/install.js'
 
 const root = new URL('../', import.meta.url)
 const read = (path) => readFileSync(new URL(path, root), 'utf8')
@@ -77,6 +77,22 @@ test('installation preserves explicit-only skills and bounded investigator resou
     }
     const resource = 'skills/why/references/investigator-prompt.md'
     assert.equal(readFileSync(join(destination, resource), 'utf8'), read(`pstack/${resource}`))
+  } finally {
+    rmSync(destination, { recursive: true, force: true })
+  }
+})
+
+test('installation provides the explicit-only feature-workflow ID and its canonical playbook', () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-routing-'))
+  try {
+    installPlugins({ destination, plugins: ['pstack'], configure: false })
+    const aliasDir = join(destination, 'skills', 'feature-workflow')
+    const alias = readFileSync(join(aliasDir, 'SKILL.md'), 'utf8')
+    assert.match(frontmatter(alias), /^name: feature-workflow$/m)
+    assert.match(frontmatter(alias), /^disable-model-invocation: true$/m)
+    const playbook = 'poteto-mode/playbooks/feature.md'
+    assert.ok(alias.includes(`\`../${playbook}\``), 'alias references the installed sibling playbook')
+    assert.equal(readFileSync(join(aliasDir, '..', playbook), 'utf8'), read(`pstack/skills/${playbook}`))
   } finally {
     rmSync(destination, { recursive: true, force: true })
   }

@@ -2,7 +2,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { globalConfigDir, packageRoot, parseJsonc } from '../src/install.ts'
+import { globalConfigDir, packageRoot, parseJsonc } from '../dist/install.js'
 
 export function inspectHost({ version, config = {}, installedWorkflow, installedCode, installedPure, expectedWorkflow, expectedCode, expectedPure }) {
   const findings = []

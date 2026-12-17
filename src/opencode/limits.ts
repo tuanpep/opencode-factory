@@ -1,6 +1,6 @@
 // Runtime limits on the child sessions Factory runs at once.
-// Foreground `subagent` calls count from `execute.before` until `execute.after`.
-// Background calls and station sessions count until the child session records `time.idle`.
+// A `subagent` call counts from `execute.before` until `execute.after`. The host returns from it at once and runs the
+// child in the background, so the child session then counts until it goes idle, as station sessions do.
 import { isRecord } from '../core/types.ts'
 import type { HostContext, HostSession } from './host.ts'
 
@@ -9,9 +9,9 @@ export const limits = Object.freeze({ total: 4, agents: agentLimits })
 const limitedAgents = new Set(['factory'])
 
 interface ParentState {
-  /** Foreground tool calls in flight, by call ID. */
+  /** `subagent` calls in flight, by call ID. */
   running: Map<string, string>
-  /** Background child sessions, by session ID. */
+  /** Child sessions not yet known to be idle, by session ID. */
   children: Map<string, string>
 }
 
@@ -36,6 +36,13 @@ function parentState(ctx: HostContext, parentID: string): ParentState {
   return parent
 }
 
+// A resumed child keeps the `time.idle` of its last round, so it is idle only when that is newer than `time.busy`.
+function finished(session: HostSession | undefined): boolean {
+  if (!session || session.time?.archived) return true
+  const { busy, idle } = session.time ?? {}
+  return Boolean(idle) && !(Number(busy) > Number(idle))
+}
+
 async function prune(ctx: HostContext, parent: ParentState): Promise<void> {
   await Promise.all(
     [...parent.children.keys()].map(async (childID) => {
@@ -45,7 +52,7 @@ async function prune(ctx: HostContext, parent: ParentState): Promise<void> {
       } catch {
         session = undefined
       }
-      if (!session || session.time?.idle || session.time?.archived) parent.children.delete(childID)
+      if (finished(session)) parent.children.delete(childID)
     }),
   )
 }
@@ -119,8 +126,7 @@ export async function registerFactoryLimits(ctx: HostContext): Promise<void> {
     if (!parent) return
     const agent = parent.running.get(event.id)
     if (agent === undefined || !parent.running.delete(event.id)) return
-    const input = inputRecord(event.input)
-    if (input.background !== true || event.status !== 'completed') return
+    if (event.status !== 'completed') return
     trackChildSession(ctx, event.sessionID, childSessionID(event.result), agent)
   })
 }

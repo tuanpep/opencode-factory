@@ -4,11 +4,11 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { parseFactoryConfig } from '../src/core/config.ts'
-import { factoryStatePath } from '../src/core/state.ts'
-import { commandEnv } from '../src/core/stations.ts'
-import { registerFactoryFix, registerFactoryRepro } from '../src/opencode/stations.ts'
-import { addFactoryTool } from '../src/opencode/tool.ts'
+import { parseFactoryConfig } from '../dist/core/config.js'
+import { factoryStatePath } from '../dist/core/state.js'
+import { commandEnv } from '../dist/core/stations.js'
+import { registerFactoryFix, registerFactoryRepro } from '../dist/opencode/stations.js'
+import { addFactoryTool } from '../dist/opencode/tool.js'
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' })
 

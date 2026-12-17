@@ -14,7 +14,7 @@ export interface HostSession {
   parentID?: string
   model?: unknown
   location?: { directory?: unknown }
-  time?: { idle?: unknown; archived?: unknown }
+  time?: { busy?: unknown; idle?: unknown; archived?: unknown }
 }
 
 /** Who is calling a tool: the host authenticates the agent, message, and call. */

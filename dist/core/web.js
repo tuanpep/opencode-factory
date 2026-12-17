@@ -84,7 +84,11 @@ function readBody(request, limit = 8192) {
     });
 }
 export function createWebBoard(directory, { port = 4477, token = randomBytes(18).toString('base64url'), overrides = {} } = {}) {
-    const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`]);
+    // Port 0 asks the system for a free port, known once the server listens.
+    const boundPort = () => {
+        const address = server.address();
+        return address && typeof address === 'object' ? address.port : port;
+    };
     const server = createServer(async (request, response) => {
         const send = (status, body, type = 'text/html; charset=utf-8', headers = {}) => {
             response.writeHead(status, {
@@ -98,7 +102,7 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
         };
         try {
             const host = request.headers.host;
-            if (!host || !hosts.has(host))
+            if (!host || ![`127.0.0.1:${boundPort()}`, `localhost:${boundPort()}`].includes(host))
                 return send(403, 'Forbidden host', 'text/plain');
             const url = new URL(request.url ?? '/', `http://${host}`);
             if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/api/board')) {
@@ -129,7 +133,15 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
     return {
         server,
         token,
-        url: `http://127.0.0.1:${port}/?token=${token}`,
-        listen: () => new Promise((resolve) => server.listen(port, '127.0.0.1', resolve)),
+        get url() {
+            return `http://127.0.0.1:${boundPort()}/?token=${token}`;
+        },
+        listen: () => new Promise((resolve, reject) => {
+            server.once('error', reject);
+            server.listen(port, '127.0.0.1', () => {
+                server.off('error', reject);
+                resolve();
+            });
+        }),
     };
 }

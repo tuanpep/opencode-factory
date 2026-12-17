@@ -13,7 +13,7 @@ OpenCode plugin and standalone `factory` harness for daily development: a known-
 ## Prerequisites
 
 - [OpenCode V2](https://opencode.ai/v2/docs/)
-- Node.js 20 or later for the `factory` command; 22.18 or later to build or test a clone
+- Node.js 20 or later, for the `factory` command and to build or test a clone
 - [Beads](https://github.com/steveyegge/beads) (`bd`) for intake and the Factory board
 - Agents follow [SETUP.md](SETUP.md). That page is the command sequence. This README is the map.
 
@@ -120,7 +120,7 @@ Limits: the runner is the agent you configure, with your user permissions. It is
 
 ## Verify repository changes
 
-Run this from the repository root after editing the plugin source or the OpenCode skills, agents, or commands. It needs Node.js 22.18 or later, which runs the TypeScript sources directly in tests.
+Run this from the repository root after editing the plugin source or the OpenCode skills, agents, or commands. It needs Node.js 20 or later. Tests run the compiled `dist/`; `npm test` compiles it first.
 
 ```bash
 npm install

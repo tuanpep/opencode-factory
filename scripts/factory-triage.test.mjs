@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { registerFactoryTriage } from '../src/opencode/triage.ts'
+import { registerFactoryTriage } from '../dist/opencode/triage.js'
 
 async function register() {
   const calls = []

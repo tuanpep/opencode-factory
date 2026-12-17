@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assertChildCapacity, childSessionID, registerFactoryLimits, trackChildSession } from '../src/opencode/limits.ts'
+import { assertChildCapacity, childSessionID, registerFactoryLimits, trackChildSession } from '../dist/opencode/limits.js'
 
 async function setup() {
   const hooks = {}
@@ -59,10 +59,10 @@ test('a failed child frees its slot', async () => {
   await call('code').before()
 })
 
-test('background children count until their session goes idle', async () => {
+test('children count until their session goes idle', async () => {
   const { sessions, call, finish } = await setup()
   for (let i = 0; i < 4; i++) {
-    const c = call('worker', { background: true })
+    const c = call('worker')
     if (i === 3) { await assert.rejects(c.before(), /@worker/); break }
     await c.before()
     sessions.set(`child-${i}`, { time: {} })
@@ -75,11 +75,11 @@ test('background children count until their session goes idle', async () => {
   await call('code').before()
 })
 
-test('continuing a counted background child does not take a new slot', async () => {
+test('continuing a counted child does not take a new slot', async () => {
   const { sessions, call, finish } = await setup()
   const started = []
   for (let i = 0; i < 4; i++) {
-    const c = call('code', { background: true })
+    const c = call('code')
     await c.before()
     sessions.set(`child-${i}`, { time: {} })
     await finish(c.event, { content: 'ok', metadata: { sessionID: `child-${i}` } })
@@ -87,6 +87,24 @@ test('continuing a counted background child does not take a new slot', async () 
   }
   await assert.rejects(call('code').before(), /limit 4/)
   await call('code', { sessionID: 'child-2' }).before()
+})
+
+test('a resumed child counts again although its last idle time is still set', async () => {
+  const { sessions, call, finish } = await setup()
+  for (let i = 0; i < 4; i++) {
+    const c = call('code')
+    await c.before()
+    sessions.set(`child-${i}`, { time: { busy: 1 } })
+    await finish(c.event, { metadata: { sessionID: `child-${i}`, status: 'running' } })
+  }
+  sessions.set('child-0', { time: { busy: 1, idle: 2 } })
+  const resumed = call('code', { sessionID: 'child-0' })
+  await resumed.before()
+  sessions.set('child-0', { time: { busy: 3, idle: 2 } })
+  await finish(resumed.event, { metadata: { sessionID: 'child-0', status: 'running' } })
+  await assert.rejects(call('code').before(), /limit 4/)
+  sessions.set('child-0', { time: { busy: 3, idle: 4 } })
+  await call('code').before()
 })
 
 test('limits apply only to factory and only to the subagent tool', async () => {

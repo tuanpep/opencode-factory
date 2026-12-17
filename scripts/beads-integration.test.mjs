@@ -4,8 +4,8 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claimBeadsIssue, isBeadsIssueReady, readBeadsIssue } from '../src/core/beads.ts'
-import { runFactoryIntake } from '../src/opencode/intake.ts'
+import { claimBeadsIssue, isBeadsIssueReady, readBeadsIssue } from '../dist/core/beads.js'
+import { runFactoryIntake } from '../dist/opencode/intake.js'
 
 test('real Beads intake checks dependencies and claims without overwriting another actor', { skip: process.env.FACTORY_TEST_BEADS !== '1', timeout: 120000 }, async () => {
   const directory = mkdtempSync(join(tmpdir(), 'factory-beads-'))

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { spawnSync } from 'node:child_process'
+import { runTests } from './run-tests.mjs'
 
 const repositoryRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
@@ -235,6 +235,7 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
           expected.push(['shell', 'git show main', 'deny'])
           expected.push(['shell', 'git diff main > changed.txt', 'deny'])
           expected.push(['shell', 'git diff main | tee changed.txt', 'deny'])
+          expected.push(['shell', 'git diff <(touch changed.txt) README.md', 'deny'])
           expected.push(['subagent', 'worker', 'deny'])
           expected.push(['subagent', 'code', 'deny'])
           expected.push(['subagent', 'thermos-review', 'deny'])
@@ -258,6 +259,7 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
           ['shell', 'git diff --output=changed.txt', 'deny'],
           ['shell', 'git diff && touch changed.txt', 'deny'],
           ['shell', 'git log > changed.txt', 'deny'],
+          ['shell', 'git diff <(touch changed.txt) README.md', 'deny'],
           ['shell', 'rm -rf src', 'deny'],
         ]) {
           if (permissionEffect(rules, action, resource) !== effect) {
@@ -361,14 +363,7 @@ for (const relativePath of new Set(supportedFiles)) {
   }
 }
 
-const testFiles = readdirSync(join(repositoryRoot, 'scripts'))
-  .filter((name) => name.endsWith('.test.mjs'))
-  .map((name) => join(repositoryRoot, 'scripts', name))
-const test = spawnSync(process.execPath, ['--test', ...testFiles], {
-  cwd: repositoryRoot,
-  stdio: 'inherit',
-})
-if (test.status !== 0) {
+if (runTests() !== 0) {
   errors.push('OpenCode plugin install tests failed')
 }
 

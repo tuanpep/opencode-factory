@@ -3,10 +3,10 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, ut
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { globalConfigDir, installPlugins, loadWorkflowTemplate, mergeConfig, packageRoot, samePath, parseJsonc } from '../src/install.ts'
+import { globalConfigDir, installPlugins, loadWorkflowTemplate, mergeConfig, packageRoot, samePath, parseJsonc } from '../dist/install.js'
 
 test('plugin module exports a V2 definition', async () => {
-  const mod = await import('../src/index.ts')
+  const mod = await import('../dist/index.js')
   assert.equal(mod.default.id, 'opencode-factory')
   assert.equal(typeof mod.default.setup, 'function')
 })
@@ -23,7 +23,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     mkdirSync(join(destination, 'agents'), { recursive: true })
     writeFileSync(join(destination, 'agents', 'fox.md'), 'existing\n')
     const hooks = []
-    const { default: plugin } = await import('../src/index.ts')
+    const { default: plugin } = await import('../dist/index.js')
     const registrations = []
     const registry = { transform: async (fn) => registrations.push(fn) }
     const toolRegistrations = []
@@ -108,7 +108,7 @@ test('workflow can be excluded from plugin context injection', async () => {
   const original = process.env.OPENCODE_CONFIG_DIR
   try {
     process.env.OPENCODE_CONFIG_DIR = destination
-    const { default: plugin } = await import('../src/index.ts')
+    const { default: plugin } = await import('../dist/index.js')
     await plugin.setup({ options: { plugins: ['pstack'] }, session: { hook: () => { throw new Error('unexpected hook') } } })
     assert.equal(existsSync(join(destination, 'WORKFLOW.md')), false)
     assert.equal(existsSync(join(destination, 'skills', 'continual-learning')), false)
@@ -306,7 +306,7 @@ test('a fresh installer lock refuses, a stale one is reclaimed, and setup surviv
     process.env.OPENCODE_CONFIG_DIR = destination
     console.warn = (message) => warnings.push(message)
     const hooks = []
-    const { default: plugin } = await import('../src/index.ts')
+    const { default: plugin } = await import('../dist/index.js')
     await plugin.setup({ options: { plugins: ['thermos'] }, session: { hook: async (name) => hooks.push(name) } })
     assert.match(warnings.join('\n'), /skipped asset install: Installer lock exists/)
     assert.equal(existsSync(join(destination, 'agents', 'thermos-review.md')), false)

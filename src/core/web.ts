@@ -112,7 +112,11 @@ export interface WebBoard {
 }
 
 export function createWebBoard(directory: string, { port = 4477, token = randomBytes(18).toString('base64url'), overrides = {} }: WebBoardOptions = {}): WebBoard {
-  const hosts = new Set([`127.0.0.1:${port}`, `localhost:${port}`])
+  // Port 0 asks the system for a free port, known once the server listens.
+  const boundPort = () => {
+    const address = server.address()
+    return address && typeof address === 'object' ? address.port : port
+  }
   const server = createServer(async (request, response) => {
     const send = (status: number, body: string, type = 'text/html; charset=utf-8', headers: OutgoingHttpHeaders = {}) => {
       response.writeHead(status, {
@@ -126,7 +130,7 @@ export function createWebBoard(directory: string, { port = 4477, token = randomB
     }
     try {
       const host = request.headers.host
-      if (!host || !hosts.has(host)) return send(403, 'Forbidden host', 'text/plain')
+      if (!host || ![`127.0.0.1:${boundPort()}`, `localhost:${boundPort()}`].includes(host)) return send(403, 'Forbidden host', 'text/plain')
       const url = new URL(request.url ?? '/', `http://${host}`)
       if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/api/board')) {
         if (!sameToken(url.searchParams.get('token'), token)) return send(403, 'Open the address that `factory serve` printed.', 'text/plain')
@@ -152,7 +156,16 @@ export function createWebBoard(directory: string, { port = 4477, token = randomB
   return {
     server,
     token,
-    url: `http://127.0.0.1:${port}/?token=${token}`,
-    listen: () => new Promise<void>((resolve) => server.listen(port, '127.0.0.1', resolve)),
+    get url() {
+      return `http://127.0.0.1:${boundPort()}/?token=${token}`
+    },
+    listen: () =>
+      new Promise<void>((resolve, reject) => {
+        server.once('error', reject)
+        server.listen(port, '127.0.0.1', () => {
+          server.off('error', reject)
+          resolve()
+        })
+      }),
   }
 }

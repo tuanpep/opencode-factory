@@ -1,6 +1,6 @@
 // Runtime limits on the child sessions Factory runs at once.
-// Foreground `subagent` calls count from `execute.before` until `execute.after`.
-// Background calls and station sessions count until the child session records `time.idle`.
+// A `subagent` call counts from `execute.before` until `execute.after`. The host returns from it at once and runs the
+// child in the background, so the child session then counts until it goes idle, as station sessions do.
 import { isRecord } from '../core/types.js';
 const agentLimits = Object.freeze({ research: 2, worker: 3 });
 export const limits = Object.freeze({ total: 4, agents: agentLimits });
@@ -23,6 +23,13 @@ function parentState(ctx, parentID) {
     }
     return parent;
 }
+// A resumed child keeps the `time.idle` of its last round, so it is idle only when that is newer than `time.busy`.
+function finished(session) {
+    if (!session || session.time?.archived)
+        return true;
+    const { busy, idle } = session.time ?? {};
+    return Boolean(idle) && !(Number(busy) > Number(idle));
+}
 async function prune(ctx, parent) {
     await Promise.all([...parent.children.keys()].map(async (childID) => {
         let session;
@@ -32,7 +39,7 @@ async function prune(ctx, parent) {
         catch {
             session = undefined;
         }
-        if (!session || session.time?.idle || session.time?.archived)
+        if (finished(session))
             parent.children.delete(childID);
     }));
 }
@@ -102,8 +109,7 @@ export async function registerFactoryLimits(ctx) {
         const agent = parent.running.get(event.id);
         if (agent === undefined || !parent.running.delete(event.id))
             return;
-        const input = inputRecord(event.input);
-        if (input.background !== true || event.status !== 'completed')
+        if (event.status !== 'completed')
             return;
         trackChildSession(ctx, event.sessionID, childSessionID(event.result), agent);
     });

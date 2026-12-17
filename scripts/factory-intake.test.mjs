@@ -3,9 +3,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { registerFactoryTriage } from '../src/opencode/triage.ts'
-import { evidenceFields, parseFactoryIntake, realFiles, renderFactoryPacket } from '../src/core/intake.ts'
-import { registerFactoryIntake } from '../src/opencode/intake.ts'
+import { registerFactoryTriage } from '../dist/opencode/triage.js'
+import { evidenceFields, parseFactoryIntake, realFiles, renderFactoryPacket } from '../dist/core/intake.js'
+import { registerFactoryIntake } from '../dist/opencode/intake.js'
 
 test('factory intake accepts Beads IDs and rejects paths and arguments', () => {
   assert.deepEqual(parseFactoryIntake(' app-a1b2.1 '), { key: 'app-a1b2.1' })
