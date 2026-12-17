@@ -16,7 +16,7 @@ export const PACKAGE_ROOT = join(dirname(here), '..', '..')
 // The CLI next to this module: src/cli/factory.ts from source, dist/cli/factory.js from a build.
 export const CLI_PATH = join(dirname(here), '..', 'cli', `factory${extname(here)}`)
 
-// The skills an agent follows in each working phase. Building carries its proof and self-review skills too.
+// Skills for each working phase. The prompt inlines the first and names the rest.
 export const PHASE_SKILLS: Record<WorkingPhase, string[]> = {
   triage: ['factory-triage'],
   planning: ['factory-plan'],
@@ -40,6 +40,15 @@ export function cliCommand(): string {
 }
 
 const quote = (text: string) => text.split(/\r?\n/).map((line) => `> ${line}`).join('\n')
+
+function skillSection(skills: readonly string[]): string {
+  const primary = skills[0]
+  if (!primary) return ''
+  const body = `## Skill: ${primary}\n\n${readSkill(primary)}`
+  const rest = skills.slice(1)
+  if (rest.length === 0) return body
+  return `${body}\n\nRead these only when that skill names them: ${rest.map((name) => `\`${name}\``).join(', ')}.`
+}
 
 export interface PromptInput {
   issue: BeadsIssue
@@ -85,7 +94,7 @@ Where a skill names a tool, use the matching command: \`factory_report_outcome\`
 
 End the phase with exactly one of those commands, then stop.
 ${history ? `\n## Recent Factory events for this issue\n\n${history}\n` : ''}
-${skills.map((name) => `## Skill: ${name}\n\n${readSkill(name)}`).join('\n\n')}
+${skillSection(skills)}
 `
 }
 

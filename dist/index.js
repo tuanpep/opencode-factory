@@ -9,8 +9,39 @@ import { registerFactoryIntake } from './opencode/intake.js';
 import { registerFactoryLimits } from './opencode/limits.js';
 import { registerFactoryFix, registerFactoryRepro } from './opencode/stations.js';
 import { registerFactoryTriage } from './opencode/triage.js';
-// Agents that receive the bundled workflow as system context.
-const WORKFLOW_AGENTS = ['code', 'review', 'factory'];
+// Daily loop and Place the change. Review gets the guardrails only.
+const LOOP_AGENTS = new Set(['code', 'factory']);
+const LOOP_SECTIONS = new Set(['Daily loop', 'Place the change']);
+const WORKFLOW_AGENTS = new Set(['code', 'review', 'factory']);
+function parseWorkflow(markdown) {
+    const intro = [];
+    const sections = [];
+    let current;
+    for (const line of markdown.split(/\r?\n/)) {
+        const heading = /^## (.+)$/.exec(line);
+        if (heading?.[1]) {
+            current = { title: heading[1], text: line };
+            sections.push(current);
+            continue;
+        }
+        if (current)
+            current.text += `\n${line}`;
+        else
+            intro.push(line);
+    }
+    return { intro: intro.join('\n').trim(), sections };
+}
+function workflowFor(agent, workflow) {
+    if (!WORKFLOW_AGENTS.has(agent))
+        return undefined;
+    const parts = [workflow.intro];
+    for (const section of workflow.sections) {
+        if (LOOP_SECTIONS.has(section.title) && !LOOP_AGENTS.has(agent))
+            continue;
+        parts.push(section.text.trim());
+    }
+    return parts.join('\n\n');
+}
 async function setupFactory(ctx) {
     const plugins = ctx.options?.plugins?.length ? ctx.options.plugins : undefined;
     try {
@@ -29,11 +60,12 @@ async function setupFactory(ctx) {
     await registerFactoryBoard(ctx);
     await registerFactoryHarness(ctx);
     await registerFactoryLimits(ctx);
-    const workflow = readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8');
+    const workflow = parseWorkflow(readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'));
     await ctx.session.hook('context', (event) => {
-        if (!WORKFLOW_AGENTS.includes(event.agent))
+        const text = workflowFor(event.agent, workflow);
+        if (!text)
             return;
-        event.system.push({ type: 'text', text: workflow });
+        event.system.push({ type: 'text', text });
     });
 }
 export default Plugin.define({

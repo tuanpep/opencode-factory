@@ -24,10 +24,11 @@ function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const path = join(dir, entry.name)
     if (entry.isDirectory()) {
+      if (entry.name === 'node_modules') continue
       const inner = walk(path)
       files += inner.files
       bytes += inner.bytes
-      modules += entry.name === 'node_modules' ? inner.files : inner.modules
+      modules += inner.modules
     } else if (entry.isFile()) {
       files++
       bytes += statSync(path).size
@@ -113,7 +114,7 @@ const result = {
 
 if (asJson) console.log(JSON.stringify(result, null, 2))
 else {
-  console.log(`Asset install on every plugin load: walks ${result.install.walkedFiles} files (${result.install.walkedMB} MB, ${result.install.nodeModulesFiles} in node_modules)`)
+  console.log(`Asset install on every plugin load: fingerprints ${result.install.walkedFiles} files (${result.install.walkedMB} MB, skipping node_modules)`)
   console.log(`  cold ${result.install.coldMs} ms, warm median ${result.install.warmMedianMs} ms over ${rounds} rounds`)
   console.log(`Full plugin setup(), warm median: ${result.setupMedianMs} ms`)
   console.log(`Skills: ${result.skills.installed} installed, ${result.skills.modelVisible} model-visible, catalog ~${result.skills.catalogApproxTokens} tokens per request`)

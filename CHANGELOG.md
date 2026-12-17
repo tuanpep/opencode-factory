@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.3
+
+### Changed
+
+- A warm plugin load stats the installed assets and returns. It no longer hashes every bundled file, and it never copies `node_modules` (including `pstack/skills/poteto-mode/scripts/node_modules`). An owned copy of that tree from an older install is removed on the next full install.
+- The daily loop edits a named file in the same response that reads it. `AGENTS.md` and `docs/agent-progress.md` are opened when the home is unknown or the request cites them. The model call after the deciding check reports the result.
+- The context hook sends the daily loop and **Place the change** to `factory` and `code` only. `review` receives the guardrails. Factory no longer repeats Verify and Replay, and its scheduling note is the limits the plugin enforces.
+- A headless phase prompt inlines that phase's primary skill and names the rest. A building run no longer pastes `factory-repro`, `factory-fix`, and `factory-self-review` up front.
+
 ## 0.8.2
 
 ### Added

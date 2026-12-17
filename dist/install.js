@@ -70,17 +70,22 @@ export function mergeConfig(dest, template) {
     }
     return out;
 }
+const SKIP_COPY_DIRS = new Set(['node_modules']);
+const SKIP_COPY_FILES = new Set(['.DS_Store', 'Thumbs.db']);
 function copyDirectory(source, target, install, safeDirectory) {
     if (!existsSync(source) || !statSync(source).isDirectory())
         return;
     safeDirectory(target);
     for (const entry of readdirSync(source, { withFileTypes: true })) {
-        if (entry.name === '.DS_Store' || entry.name === 'Thumbs.db')
+        if (SKIP_COPY_FILES.has(entry.name))
             continue;
         const from = join(source, entry.name);
         const to = join(target, entry.name);
-        if (entry.isDirectory())
+        if (entry.isDirectory()) {
+            if (SKIP_COPY_DIRS.has(entry.name))
+                continue;
             copyDirectory(from, to, install, safeDirectory);
+        }
         else if (entry.isFile())
             install(from, to);
     }
@@ -197,12 +202,169 @@ function acquireInstallLock(lock, staleLockMs) {
     }
 }
 const sha256 = (content) => createHash('sha256').update(content).digest('hex');
+function byName(left, right) {
+    if (left.name < right.name)
+        return -1;
+    if (left.name > right.name)
+        return 1;
+    return 0;
+}
+const MANIFEST_PATH = '.opencode-factory-assets.json';
+const STAMP_PATH = '.opencode-factory-stamp.json';
+function bundleVersion(root) {
+    try {
+        const parsed = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
+        if (isObject(parsed) && typeof parsed.version === 'string')
+            return parsed.version;
+    }
+    catch {
+        // A test bundle has no package.json. The file fingerprint still changes when its files do.
+    }
+    return '';
+}
+// Path, size, and mtime of the files an install would copy. Skips node_modules so a warm load does not read them.
+function sourceFingerprint(root, plugins) {
+    const lines = [];
+    const visit = (directory, prefix) => {
+        if (!existsSync(directory))
+            return;
+        const info = lstatSync(directory);
+        if (!info.isDirectory())
+            return;
+        const entries = readdirSync(directory, { withFileTypes: true }).sort(byName);
+        for (const entry of entries) {
+            if (SKIP_COPY_FILES.has(entry.name) || entry.isSymbolicLink())
+                continue;
+            const path = join(directory, entry.name);
+            if (entry.isDirectory()) {
+                if (SKIP_COPY_DIRS.has(entry.name))
+                    continue;
+                visit(path, `${prefix}${entry.name}/`);
+            }
+            else if (entry.isFile()) {
+                const file = statSync(path);
+                lines.push(`${prefix}${entry.name}\t${file.size}\t${Math.round(file.mtimeMs)}`);
+            }
+        }
+    };
+    for (const name of plugins) {
+        const pluginRoot = join(root, name);
+        visit(join(pluginRoot, 'skills'), `${name}/skills/`);
+        visit(join(pluginRoot, 'opencode', 'agent'), `${name}/opencode/agent/`);
+        visit(join(pluginRoot, 'opencode', 'command'), `${name}/opencode/command/`);
+        const workflow = join(pluginRoot, 'WORKFLOW.md');
+        if (existsSync(workflow) && lstatSync(workflow).isFile()) {
+            const file = statSync(workflow);
+            lines.push(`${name}/WORKFLOW.md\t${file.size}\t${Math.round(file.mtimeMs)}`);
+        }
+    }
+    return sha256(Buffer.from(lines.join('\n')));
+}
+function readManifest(path) {
+    if (!existsSync(path))
+        return {};
+    if (!lstatSync(path).isFile())
+        throw new Error('Unsafe installer manifest');
+    const loaded = readJson(path);
+    if (!isObject(loaded) || Array.isArray(loaded))
+        throw new Error('Invalid installer asset manifest');
+    const manifest = {};
+    for (const [key, digest] of Object.entries(loaded)) {
+        if (typeof digest !== 'string')
+            throw new Error('Invalid installer asset manifest');
+        manifest[key] = digest;
+    }
+    return manifest;
+}
+function readStamp(path) {
+    if (!existsSync(path))
+        return undefined;
+    try {
+        const parsed = JSON.parse(readFileSync(path, 'utf8'));
+        if (!isObject(parsed) || typeof parsed.version !== 'string' || typeof parsed.fingerprint !== 'string' || typeof parsed.configure !== 'boolean' || typeof parsed.reconcile !== 'boolean')
+            return undefined;
+        if (!Array.isArray(parsed.plugins))
+            return undefined;
+        const plugins = [];
+        for (const name of parsed.plugins) {
+            if (typeof name !== 'string')
+                return undefined;
+            plugins.push(name);
+        }
+        return { version: parsed.version, plugins, configure: parsed.configure, reconcile: parsed.reconcile, fingerprint: parsed.fingerprint };
+    }
+    catch {
+        return undefined;
+    }
+}
+// A manifest key the installer may read or delete. Undefined when the key could escape the destination.
+function assetTarget(destination, key) {
+    const parts = key.split('/');
+    const top = parts[0] ?? '';
+    const allowed = (top === 'WORKFLOW.md' && parts.length === 1) || (['agents', 'skills', 'commands'].includes(top) && parts.length > 1);
+    if (/[\\:]/.test(key) || parts.some((part) => !part || part === '.' || part === '..') || !allowed)
+        return undefined;
+    return join(destination, ...parts);
+}
+function ownedFilesPresent(destination, manifest) {
+    for (const key of Object.keys(manifest)) {
+        if (key.split('/').includes('node_modules'))
+            return false;
+        const target = assetTarget(destination, key);
+        if (!target)
+            return false;
+        try {
+            if (!lstatSync(target).isFile())
+                return false;
+        }
+        catch (error) {
+            if (errorCode(error) === 'ENOENT')
+                return false;
+            throw error;
+        }
+    }
+    return true;
+}
+function forgetNodeModules(destination, manifest, safeDirectory) {
+    for (const [key, digest] of Object.entries(manifest)) {
+        if (!key.split('/').includes('node_modules'))
+            continue;
+        const target = assetTarget(destination, key);
+        if (target) {
+            safeDirectory(dirname(target));
+            try {
+                if (lstatSync(target).isFile() && sha256(readFileSync(target)) === digest)
+                    rmSync(target);
+            }
+            catch (error) {
+                if (errorCode(error) !== 'ENOENT')
+                    throw error;
+            }
+        }
+        delete manifest[key];
+    }
+}
+function copyModelsExample(root, plugins, destination) {
+    if (!samePath(destination, globalConfigDir()))
+        return;
+    for (const name of plugins) {
+        const modelsExample = join(root, name, 'models.conf.example');
+        const modelsDest = join(homedir(), '.pstack', 'models.conf');
+        if (existsSync(modelsExample) && !existsSync(modelsDest)) {
+            mkdirSync(dirname(modelsDest), { recursive: true });
+            copyFileSync(modelsExample, modelsDest);
+        }
+    }
+}
 // Copies the bundled skills, agents, and commands into an OpenCode config directory. A file the user edited
 // since the last install is left alone: the manifest records the hash of every file this installer wrote.
+// A later load with the same bundle returns after statting those files. node_modules is never copied.
 export function installPlugins(options = {}) {
     const root = options.root ?? packageRoot();
     const plugins = options.plugins?.length ? options.plugins : DEFAULT_PLUGINS;
     const destination = options.destination ?? resolveDestination(options.directory ?? process.cwd(), options);
+    const configure = options.configure !== false;
+    const reconcile = options.reconcile === true;
     for (const name of plugins) {
         if (!DEFAULT_PLUGINS.includes(name))
             throw new Error(`Unknown plugin: ${name}`);
@@ -230,16 +392,27 @@ export function installPlugins(options = {}) {
                 throw new Error(`Unsafe installer directory: ${current}`);
         }
     };
+    const manifestPath = join(destination, MANIFEST_PATH);
+    const stampPath = join(destination, STAMP_PATH);
+    const fingerprint = sourceFingerprint(root, plugins);
+    const version = bundleVersion(root);
+    const stamp = readStamp(stampPath);
+    const sameStamp = stamp?.version === version && stamp.fingerprint === fingerprint && stamp.configure === configure && stamp.reconcile === reconcile && JSON.stringify(stamp.plugins) === JSON.stringify(plugins);
+    if (sameStamp && existsSync(manifestPath) && ownedFilesPresent(destination, readManifest(manifestPath))) {
+        if (configure) {
+            for (const name of plugins) {
+                const template = join(root, name, 'opencode.json.template');
+                if (existsSync(template))
+                    mergeJsonFile(template, configFilePath(destination));
+            }
+        }
+        copyModelsExample(root, plugins, destination);
+        return { destination, plugins };
+    }
     const lock = join(destination, '.opencode-factory-install.lock');
     acquireInstallLock(lock, options.staleLockMs ?? STALE_LOCK_MS);
     try {
-        const manifestPath = join(destination, '.opencode-factory-assets.json');
-        if (existsSync(manifestPath) && !lstatSync(manifestPath).isFile())
-            throw new Error('Unsafe installer manifest');
-        const loaded = existsSync(manifestPath) ? readJson(manifestPath) : {};
-        if (!isObject(loaded) || Array.isArray(loaded))
-            throw new Error('Invalid installer asset manifest');
-        const manifest = loaded;
+        const manifest = readManifest(manifestPath);
         const desired = new Set();
         const initialManifest = JSON.stringify(manifest);
         const install = (source, target) => {
@@ -278,25 +451,18 @@ export function installPlugins(options = {}) {
                 if (existsSync(workflow))
                     install(workflow, join(destination, 'WORKFLOW.md'));
                 const template = join(pluginRoot, 'opencode.json.template');
-                if (options.configure !== false && existsSync(template))
+                if (configure && existsSync(template))
                     mergeJsonFile(template, configFilePath(destination));
-                const modelsExample = join(pluginRoot, 'models.conf.example');
-                const modelsDest = join(homedir(), '.pstack', 'models.conf');
-                if (samePath(destination, globalConfigDir()) && existsSync(modelsExample) && !existsSync(modelsDest)) {
-                    mkdirSync(dirname(modelsDest), { recursive: true });
-                    copyFileSync(modelsExample, modelsDest);
-                }
             }
-            if (options.reconcile === true) {
+            copyModelsExample(root, plugins, destination);
+            forgetNodeModules(destination, manifest, safeDirectory);
+            if (reconcile) {
                 for (const [key, digest] of Object.entries(manifest)) {
                     if (desired.has(key))
                         continue;
-                    const parts = key.split('/');
-                    const top = parts[0] ?? '';
-                    const allowed = (top === 'WORKFLOW.md' && parts.length === 1) || (['agents', 'skills', 'commands'].includes(top) && parts.length > 1);
-                    if (/[\\:]/.test(key) || parts.some((part) => !part || part === '.' || part === '..') || !allowed)
+                    const target = assetTarget(destination, key);
+                    if (!target)
                         throw new Error('Invalid installer asset path');
-                    const target = join(destination, ...parts);
                     safeDirectory(dirname(target));
                     if (existsSync(target) && lstatSync(target).isFile() && sha256(readFileSync(target)) === digest)
                         rmSync(target);
@@ -311,6 +477,10 @@ export function installPlugins(options = {}) {
                 renameSync(temporary, manifestPath);
             }
         }
+        const recorded = { version, plugins, configure, reconcile, fingerprint };
+        const stampFile = join(lock, 'stamp.json');
+        writeFileSync(stampFile, `${JSON.stringify(recorded)}\n`);
+        renameSync(stampFile, stampPath);
     }
     finally {
         rmSync(lock, { recursive: true, force: true });

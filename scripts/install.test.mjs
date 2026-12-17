@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -71,6 +72,17 @@ test('V2 setup installs assets and activates workflow without changing config or
       assert.ok(event.system[0].text.includes("explicitly requests **compact evidence mode**"))
       assert.match(event.system[0].text, /summaries do not replace proof/)
     }
+    const review = { agent: 'review', system: [] }
+    hooks[0][1](review)
+    assert.doesNotMatch(review.system[0].text, /## Daily loop/)
+    assert.doesNotMatch(review.system[0].text, /## Place the change/)
+    const codeLoop = { agent: 'code', system: [] }
+    hooks[0][1](codeLoop)
+    assert.match(codeLoop.system[0].text, /## Daily loop/)
+    assert.match(codeLoop.system[0].text, /## Place the change/)
+    const factoryLoop = { agent: 'factory', system: [] }
+    hooks[0][1](factoryLoop)
+    assert.match(factoryLoop.system[0].text, /## Daily loop/)
     for (const agent of ['research', 'worker', 'build']) {
       const event = { agent, system: [] }
       hooks[0][1](event)
@@ -232,6 +244,38 @@ test('ownership refresh and explicit reconciliation preserve custom files', () =
     assert.equal(existsSync(join(destination, 'agents', 'owned.md')), false)
     assert.equal(readFileSync(join(destination, 'agents', 'edited.md'), 'utf8'), 'custom')
     assert.equal(readFileSync(join(destination, 'agents', 'legacy.md'), 'utf8'), 'one')
+  } finally {
+    rmSync(destination, { recursive: true, force: true })
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('install skips node_modules, and a warm load restores a deleted owned file', () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
+  const root = mkdtempSync(join(tmpdir(), 'opencode-source-'))
+  try {
+    const skill = join(root, 'pstack', 'skills', 'demo')
+    mkdirSync(join(skill, 'node_modules', 'pkg'), { recursive: true })
+    writeFileSync(join(skill, 'SKILL.md'), 'skill\n')
+    writeFileSync(join(skill, 'node_modules', 'pkg', 'index.js'), 'ignore\n')
+    const copied = join(destination, 'skills', 'demo', 'node_modules', 'pkg', 'index.js')
+    mkdirSync(join(destination, 'skills', 'demo', 'node_modules', 'pkg'), { recursive: true })
+    const body = 'owned\n'
+    writeFileSync(copied, body)
+    const digest = createHash('sha256').update(body).digest('hex')
+    writeFileSync(join(destination, '.opencode-factory-assets.json'), `${JSON.stringify({ 'skills/demo/node_modules/pkg/index.js': digest })}\n`)
+    installPlugins({ root, destination, plugins: ['pstack'], configure: false })
+    assert.equal(existsSync(copied), false)
+    const owned = join(destination, 'skills', 'demo', 'SKILL.md')
+    assert.equal(readFileSync(owned, 'utf8'), 'skill\n')
+    const manifest = JSON.parse(readFileSync(join(destination, '.opencode-factory-assets.json'), 'utf8'))
+    assert.equal(Object.keys(manifest).some((key) => key.includes('node_modules')), false)
+    const modified = statSync(owned).mtimeMs
+    installPlugins({ root, destination, plugins: ['pstack'], configure: false })
+    assert.equal(statSync(owned).mtimeMs, modified)
+    rmSync(owned)
+    installPlugins({ root, destination, plugins: ['pstack'], configure: false })
+    assert.equal(readFileSync(owned, 'utf8'), 'skill\n')
   } finally {
     rmSync(destination, { recursive: true, force: true })
     rmSync(root, { recursive: true, force: true })

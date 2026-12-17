@@ -23,7 +23,7 @@ Each run copies `scenarios/<name>/repo` to a fresh git repo, runs `opencode run 
 
 ## Compare two plugin versions
 
-Make one config directory per version: a copy of your global OpenCode config (secrets can stay where they are, since the config names them by absolute path) whose `plugins` entry for this package is `file:///<checkout>`, with that checkout's `agents/factory.md` and `WORKFLOW.md` copied in. Then run the same scenarios against each with `--config-dir` and `--out`, and compare the two `report.md` files. Use clean worktrees: a checkout with `pstack/skills/poteto-mode/scripts/node_modules` adds about 1.4 s to each plugin load.
+Make one config directory per version: a copy of your global OpenCode config (secrets can stay where they are, since the config names them by absolute path) whose `plugins` entry for this package is `file:///<checkout>`, with that checkout's `agents/factory.md` and `WORKFLOW.md` copied in. Then run the same scenarios against each with `--config-dir` and `--out`, and compare the two `report.md` files. The installer skips `node_modules` directories, including `pstack/skills/poteto-mode/scripts/node_modules`.
 
 ## What the columns mean
 
