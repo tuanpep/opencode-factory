@@ -8,7 +8,7 @@ import type { FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
 import { approveAndStart, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
 import { errorMessage } from './types.ts'
-import { escape, renderBoard, renderEpic, renderIssue, type PageContext } from './web-views.ts'
+import { escape, renderBoard, renderEpic, renderError, renderIssue, type PageContext } from './web-views.ts'
 
 export { renderBoard } from './web-views.ts'
 
@@ -170,7 +170,7 @@ export function createWebBoard(directory: string, { port = 4477, token = randomB
               return send(404, 'Not found', 'text/plain')
           }
         } catch (error) {
-          return send(409, `<!doctype html><meta charset="utf-8"><pre>${escape(errorMessage(error))}</pre><p><a href="${escape(back)}?token=${escape(token)}">Back</a></p>`)
+          return send(409, renderError(ctx(), errorMessage(error), back))
         }
       }
       return send(405, 'Method not allowed', 'text/plain')

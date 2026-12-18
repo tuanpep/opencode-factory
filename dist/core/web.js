@@ -7,7 +7,7 @@ import { decideApproval } from './board.js';
 import { collectBoard } from './daemon.js';
 import { approveAndStart, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { errorMessage } from './types.js';
-import { escape, renderBoard, renderEpic, renderIssue } from './web-views.js';
+import { escape, renderBoard, renderEpic, renderError, renderIssue } from './web-views.js';
 export { renderBoard } from './web-views.js';
 function sameToken(given, token) {
     const a = Buffer.from(String(given ?? ''));
@@ -152,7 +152,7 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
                     }
                 }
                 catch (error) {
-                    return send(409, `<!doctype html><meta charset="utf-8"><pre>${escape(errorMessage(error))}</pre><p><a href="${escape(back)}?token=${escape(token)}">Back</a></p>`);
+                    return send(409, renderError(ctx(), errorMessage(error), back));
                 }
             }
             return send(405, 'Method not allowed', 'text/plain');

@@ -8,6 +8,8 @@ export interface PageContext {
     path: string;
     flash?: string | undefined;
 }
+/** The page shown when an action fails. */
+export declare function renderError(ctx: PageContext, message: string, back: string): string;
 export declare function renderBoard(ctx: PageContext, board: Board, epics?: EpicSummary[], runs?: RunHealth[]): string;
 export declare function renderEpic(ctx: PageContext, view: EpicView): string;
 export declare function renderIssue(ctx: PageContext, view: IssueView, past?: {
