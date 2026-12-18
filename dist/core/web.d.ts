@@ -7,6 +7,13 @@ import { type WebStart } from './monitor.ts';
 export { renderBoard } from './web-views.ts';
 export interface WebBoardOptions {
     port?: number;
+    /** Ports to try upward from `port` when it is taken; 1 means only `port`. */
+    portAttempts?: number;
+    /**
+     * Another address to listen on besides loopback, such as 0.0.0.0 when a browser outside WSL cannot reach
+     * WSL's localhost. Host headers naming that address (or, for a wildcard, any local interface) are accepted.
+     */
+    host?: string;
     token?: string;
     /** Seconds between checks for changed state on the live stream. */
     pollSeconds?: number;
@@ -19,9 +26,19 @@ export interface WebBoardOptions {
     };
 }
 export interface WebBoard {
+    /** The first listener; closing it closes the others too. */
     server: Server;
     token: string;
     url: string;
+    /** Every address the board answers on, each with the token. */
+    urls: string[];
     listen(): Promise<void>;
 }
-export declare function createWebBoard(directory: string, { port, token, pollSeconds, overrides }?: WebBoardOptions): WebBoard;
+/** Addresses to listen on, first one primary: loopback over IPv4 and IPv6 (Windows browsers try ::1 first), plus `host`. */
+export declare function listenAddresses(host: string | undefined): {
+    address: string;
+    optional: boolean;
+}[];
+/** Host names a browser may send for this board (`name:port`, lower case). */
+export declare function allowedHosts(port: number, host: string | undefined, interfaces?: NodeJS.Dict<import("os").NetworkInterfaceInfo[]>, name?: string): string[];
+export declare function createWebBoard(directory: string, { port, portAttempts, host, token, pollSeconds, overrides }?: WebBoardOptions): WebBoard;

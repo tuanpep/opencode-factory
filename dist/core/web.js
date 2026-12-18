@@ -1,12 +1,13 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
+import { hostname, networkInterfaces } from 'node:os';
 import { realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote } from './auto.js';
 import { isIssueID } from './beads.js';
 import { decideApproval } from './board.js';
 import { collectBoard } from './daemon.js';
 import { approveAndStart, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
-import { errorMessage } from './types.js';
+import { errorCode, errorMessage } from './types.js';
 import { escape, renderBoard, renderEpic, renderError, renderIssue } from './web-views.js';
 export { renderBoard } from './web-views.js';
 function sameToken(given, token) {
@@ -40,8 +41,48 @@ function readRange(path, start, limit) {
         closeSync(fd);
     }
 }
+const LOOPBACK = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const WILDCARD = new Set(['0.0.0.0', '::', '[::]']);
+const bracket = (address) => (address.includes(':') && !address.startsWith('[') ? `[${address}]` : address);
+const unbracket = (address) => address.replace(/^\[|\]$/g, '');
+/** Addresses to listen on, first one primary: loopback over IPv4 and IPv6 (Windows browsers try ::1 first), plus `host`. */
+export function listenAddresses(host) {
+    const bare = host ? unbracket(host.trim().toLowerCase()) : undefined;
+    if (bare === '::')
+        return [{ address: '::', optional: false }];
+    const v4 = bare === '0.0.0.0' ? '0.0.0.0' : '127.0.0.1';
+    const list = [{ address: v4, optional: false }, { address: '::1', optional: true }];
+    if (bare && bare !== '0.0.0.0' && !LOOPBACK.has(bare))
+        list.push({ address: bare, optional: false });
+    return list;
+}
+/** Host names a browser may send for this board (`name:port`, lower case). */
+export function allowedHosts(port, host, interfaces = networkInterfaces(), name = hostname()) {
+    const names = new Set(['127.0.0.1', 'localhost', '[::1]']);
+    const bare = host ? unbracket(host.trim().toLowerCase()) : undefined;
+    if (bare && WILDCARD.has(bare)) {
+        for (const list of Object.values(interfaces))
+            for (const item of list ?? [])
+                if (!item.address.startsWith('fe80:'))
+                    names.add(bracket(item.address.toLowerCase()));
+        if (name)
+            names.add(name.toLowerCase());
+    }
+    else if (bare && !LOOPBACK.has(bare))
+        names.add(bracket(bare));
+    return [...names].map((value) => `${value}:${port}`);
+}
+function listenOn(server, port, address) {
+    return new Promise((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(port, address, () => {
+            server.off('error', reject);
+            resolve();
+        });
+    });
+}
 const BY = 'person (web board)';
-export function createWebBoard(directory, { port = 4477, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} } = {}) {
+export function createWebBoard(directory, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} } = {}) {
     const beads = cachedBeads(overrides.beads ?? realAutoBeads);
     const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) };
     const streams = new Set();
@@ -52,8 +93,10 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
         const address = server.address();
         return address && typeof address === 'object' ? address.port : port;
     };
-    const hosts = () => [`127.0.0.1:${boundPort()}`, `localhost:${boundPort()}`];
-    const server = createServer(async (request, response) => {
+    let accepted;
+    const hosts = () => (accepted ??= allowedHosts(boundPort(), host));
+    const extras = [];
+    const handler = async (request, response) => {
         const nonce = randomBytes(16).toString('base64');
         const send = (status, body, type = 'text/html; charset=utf-8', headers = {}) => {
             response.writeHead(status, {
@@ -67,11 +110,12 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
             response.end(body);
         };
         try {
-            const host = request.headers.host;
+            const requestHost = request.headers.host?.toLowerCase();
             // A local board only: other host names (DNS rebinding) and other origins (cross-site forms) are refused.
-            if (!host || !hosts().includes(host))
-                return send(403, 'Forbidden host', 'text/plain');
-            const url = new URL(request.url ?? '/', `http://${host}`);
+            if (!requestHost || !hosts().includes(requestHost)) {
+                return send(403, `Forbidden host ${request.headers.host ?? '(none)'}. Open one of: ${hosts().map((value) => `http://${value}/`).join(', ')}. From another machine or a WSL setup where localhost does not reach WSL, restart with factory serve --host 0.0.0.0.`, 'text/plain');
+            }
+            const url = new URL(request.url ?? '/', `http://${requestHost}`);
             const ctx = (flash) => ({ token, nonce, path: url.pathname, flash });
             const flash = url.searchParams.get('flash')?.slice(0, 2000) || undefined;
             if (request.method === 'GET') {
@@ -118,7 +162,7 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
             }
             if (request.method === 'POST') {
                 const origin = request.headers.origin;
-                if (origin && !hosts().map((value) => `http://${value}`).includes(origin))
+                if (origin && !hosts().map((value) => `http://${value}`).includes(origin.toLowerCase()))
                     return send(403, 'Cross-origin request refused', 'text/plain');
                 if (request.headers['sec-fetch-site'] === 'cross-site')
                     return send(403, 'Cross-site request refused', 'text/plain');
@@ -162,6 +206,11 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
                 return send(500, escape(errorMessage(error)), 'text/plain');
             response.end();
         }
+    };
+    const server = createServer(handler);
+    server.on('close', () => {
+        for (const extra of extras)
+            extra.close();
     });
     const sse = (response) => {
         response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
@@ -226,12 +275,57 @@ export function createWebBoard(directory, { port = 4477, token = randomBytes(18)
         get url() {
             return `http://127.0.0.1:${boundPort()}/?token=${token}`;
         },
-        listen: () => new Promise((resolve, reject) => {
-            server.once('error', reject);
-            server.listen(port, '127.0.0.1', () => {
-                server.off('error', reject);
-                resolve();
-            });
-        }),
+        get urls() {
+            // Loopback first; then, for --host, the addresses another machine (or Windows, outside WSL) would use. IPv6
+            // loopback and internal interfaces still answer but are not shown: Windows cannot reach WSL's [::1].
+            const shown = [`127.0.0.1:${boundPort()}`, `localhost:${boundPort()}`];
+            const bare = host ? unbracket(host.trim().toLowerCase()) : undefined;
+            if (bare && WILDCARD.has(bare)) {
+                for (const list of Object.values(networkInterfaces())) {
+                    for (const item of list ?? [])
+                        if (!item.internal && item.family === 'IPv4')
+                            shown.push(`${item.address}:${boundPort()}`);
+                }
+                shown.push(`${hostname().toLowerCase()}:${boundPort()}`);
+            }
+            else if (bare && !LOOPBACK.has(bare))
+                shown.push(`${bracket(bare)}:${boundPort()}`);
+            return [...new Set(shown)].map((value) => `http://${value}/?token=${token}`);
+        },
+        async listen() {
+            const [primary, ...rest] = listenAddresses(host);
+            if (!primary)
+                throw new Error('No address to listen on.');
+            const attempts = port === 0 ? 1 : Math.max(1, portAttempts);
+            for (let attempt = 0;; attempt++) {
+                try {
+                    await listenOn(server, port === 0 ? 0 : port + attempt, primary.address);
+                    break;
+                }
+                catch (error) {
+                    if (errorCode(error) !== 'EADDRINUSE')
+                        throw error;
+                    if (attempt + 1 >= attempts) {
+                        const tried = attempts > 1 ? `Ports ${port}–${port + attempts - 1} are` : `Port ${port} is`;
+                        throw new Error(`${tried} taken on ${primary.address}: another factory serve, or (WSL shares ports with Windows) a Windows program. Stop it, or pass --port.`);
+                    }
+                }
+            }
+            accepted = undefined;
+            for (const { address, optional } of rest) {
+                const extra = createServer(handler);
+                try {
+                    await listenOn(extra, boundPort(), address);
+                    extras.push(extra);
+                }
+                catch (error) {
+                    // No IPv6 loopback here (or something else holds it): the IPv4 address still works.
+                    if (optional)
+                        continue;
+                    server.close();
+                    throw new Error(`Could not listen on ${address}:${boundPort()}: ${errorMessage(error)}`);
+                }
+            }
+        },
     };
 }

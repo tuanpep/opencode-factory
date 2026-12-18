@@ -29,7 +29,9 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
   factory approve <approval> [--note text]   approve a pending move (interactive terminal only)
   factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
   factory daemon [--interval 30] [--once]    keep running working phases, within the configured limits
-  factory serve [--port 4477]                local web board with approve and reject buttons
+  factory serve [--port 4477] [--host addr]  local web board with approve and reject buttons; without --port it
+                                             takes the next free port. --host 0.0.0.0 also answers on this
+                                             machine's addresses (WSL NAT, or a VPN that breaks localhost)
 
 Epic automation (a Beads epic whose children and dependencies are the plan):
   factory auto-plan <epic>                   show the waves, claims, and anything that blocks a start
@@ -82,10 +84,20 @@ const options = {
   interval: { type: 'string' },
   once: { type: 'boolean' },
   port: { type: 'string' },
+  host: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
 type Env = NodeJS.ProcessEnv
+
+function isWsl(env: Env): boolean {
+  if (env.WSL_DISTRO_NAME || env.WSL_INTEROP) return true
+  try {
+    return /microsoft/i.test(readFileSync('/proc/version', 'utf8'))
+  } catch {
+    return false
+  }
+}
 
 function checkout(dir: string | undefined): string {
   const output = tryGit(resolve(dir ?? '.'), ['rev-parse', '--show-toplevel'], { timeout: 10000 })
@@ -379,9 +391,16 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
     }
     case 'serve': {
       if (env.FACTORY_RUN) throw new Error('A phase run cannot start the web board.')
-      const web = createWebBoard(directory, { port: Number(values.port ?? 4477) })
+      const port = values.port === undefined ? 4477 : Number(values.port)
+      if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port must be a port number from 0 to 65535.')
+      const web = createWebBoard(directory, { port, portAttempts: values.port === undefined ? 20 : 1, ...(values.host ? { host: values.host } : {}) })
       await web.listen()
-      console.log(`Factory board: ${web.url}\nThe token in this address is the only key to approvals; do not share it. Ctrl-C stops the board.`)
+      const [first, ...others] = web.urls
+      const lines = [`Factory board: ${first}`, ...others.map((url) => `           or: ${url}`)]
+      if (values.host) lines.push(`It also answers on ${values.host}: anyone who can reach this machine and has the token can approve. Keep it on a trusted network.`)
+      else if (isWsl(env)) lines.push('WSL: open the address in a Windows browser. If it does not load (NAT networking with localhost forwarding off, or a VPN), restart with --host 0.0.0.0 and open the address that shows this WSL IP.')
+      lines.push('The token in this address is the only key to approvals; do not share it. Ctrl-C stops the board.')
+      console.log(lines.join('\n'))
       await new Promise<void>((done) => {
         process.once('SIGINT', () => done())
         process.once('SIGTERM', () => done())

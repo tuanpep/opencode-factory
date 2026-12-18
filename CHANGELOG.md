@@ -17,6 +17,7 @@
 
 ### Fixed
 
+- The web board on WSL and other setups where localhost misbehaves. `factory serve` also listens on IPv6 loopback, and takes the next free port when 4477 is taken (WSL in mirrored mode shares ports with Windows). It prints every address it answers on, compares host names without regard to case, and names the allowed addresses when it refuses a host. `--host 0.0.0.0` (or a specific address) also answers on this machine's addresses, for WSL NAT networking or another device, without a Host-rewriting proxy that would switch off the board's DNS-rebinding and cross-origin checks.
 - Closing an issue that Factory claimed (on `done`) now acts as Factory's claim. Beads 1.3 refuses a close from anyone but the assignee, which left issues labeled `factory:done` but still open.
 
 ## 0.8.3
