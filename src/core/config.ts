@@ -44,6 +44,8 @@ export interface FactoryConfig {
   maxMergeAttempts: number
   /** Globs a child may change only with a person's approval before it merges. */
   guardedPaths: string[]
+  /** Minutes without new log output before the web board flags a run as stuck. */
+  stuckMinutes: number
 }
 
 // Changes that wait for a person before `factory auto` merges them: lockfiles, CI, migrations, auth, the Factory
@@ -123,6 +125,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     integrate: argv(path, 'integrate').optional(),
     autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
     maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),
+    stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
     guardedPaths: orDefault(
       z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }),
       DEFAULT_GUARDED_PATHS,

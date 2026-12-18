@@ -82,6 +82,8 @@ A Beads epic whose children and dependencies are the plan can run unattended aft
 - **What waits for a person.** Changes matching `guardedPaths` (lockfiles, CI, migrations, `auth/`, `factory.json`, `.opencode/` by default), deleted tests, files outside a child's claim, a child that rests or replans, and runs that end without an outcome `maxAttempts` times. `factory auto-release <epic> <issue>` at a terminal lets it continue. The process exits when every child has landed or nothing can move without a person; running it again resumes.
 - **Never.** It does not push, open a pull request, or touch the branch checked out in the main checkout. Merge `factory/<epic>` yourself. Beads writes from parallel runs go through one lock in `.git/factory/beads.lock`, and Factory state is shared through the common Git directory, so runs in worktrees use the same board.
 
+- **Watch and steer it on the web.** `factory serve` prints a local address. The epic page approves the plan and starts, resumes, or stops a run, and releases held children. An issue page tails the agent's log live and shows the diff against the child's base. The web token carries the same authority as an approval at the terminal. Forms are refused from any other origin, and the board accepts only `127.0.0.1` and `localhost` as hosts.
+
 Child issue example:
 
 ```text

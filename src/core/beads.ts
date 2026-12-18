@@ -139,8 +139,12 @@ export function removeBeadsLabel(directory: string, key: string, label: string):
   runBeads(directory, ['label', 'remove', key, label, '--json', '--sandbox'])
 }
 
+// Beads lets only the assignee close a claimed issue. When Factory holds the claim, close as that claim's actor;
+// a claim by anyone else is never overridden.
 export function closeBeadsIssue(directory: string, key: string, reason: string): void {
-  runBeads(directory, ['close', key, '--reason', reason, '--json', '--sandbox'])
+  const assignee = readBeadsIssue(directory, key).assignee
+  const actor = typeof assignee === 'string' && /^factory-[a-zA-Z0-9_.-]+$/.test(assignee) ? ['--actor', assignee] : []
+  runBeads(directory, ['close', key, '--reason', reason, ...actor, '--json', '--sandbox'])
 }
 
 export const realBeads: BeadsClient = {

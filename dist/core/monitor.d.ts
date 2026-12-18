@@ -1,0 +1,88 @@
+import { spawnAutoDetached, type AutoBeads, type AutoState, type ChildState, type EpicPreview } from './auto.ts';
+import { type FactoryConfig } from './config.ts';
+import { type ActiveRun } from './runner.ts';
+import { type Approval, type BeadsIssue, type FactoryEvent, type RunRecord } from './types.ts';
+export interface MonitorDeps {
+    beads?: AutoBeads;
+    config?: FactoryConfig;
+    now?: () => Date;
+}
+/** Epic children whose review approval the merge queue settles itself; they are not waiting for a person. */
+export declare function mergeQueueIssues(directory: string): Set<string>;
+/** Approvals a person must decide: everything except an automated child's review approval. */
+export declare function personApprovals(approvals: Approval[], queued: Set<string>): Approval[];
+export interface RunHealth extends ActiveRun {
+    idleSeconds: number;
+    elapsedSeconds: number;
+    stuck: string | undefined;
+}
+export declare function runHealth(directory: string, deps?: MonitorDeps): RunHealth[];
+export interface EpicSummary {
+    state: AutoState;
+    running: boolean;
+    merged: number;
+    held: number;
+    started: number;
+    planned: number;
+    /** The state says running, but no process holds the epic. */
+    stopped: boolean;
+}
+export declare function epicSummaries(directory: string): EpicSummary[];
+export type ChildStatus = 'merged' | 'canceled' | 'held' | 'building' | 'review' | 'queued' | 'ready' | 'waiting' | 'closed' | 'not approved';
+export interface ChildRow {
+    id: string;
+    title: string;
+    wave: number | undefined;
+    status: ChildStatus;
+    phase: string | undefined;
+    deps: string[];
+    child: ChildState | undefined;
+    run: RunHealth | undefined;
+    attempts: number;
+}
+export interface EpicView {
+    epic: string;
+    title: string;
+    state: AutoState | undefined;
+    running: boolean;
+    stopped: boolean;
+    rows: ChildRow[];
+    waves: number;
+    preview: EpicPreview | undefined;
+    /** Open children the person has not approved yet. */
+    unapproved: string[];
+    problems: string[];
+}
+export declare function collectEpic(directory: string, epic: string, deps?: MonitorDeps): Promise<EpicView>;
+export interface IssueView {
+    id: string;
+    issue: BeadsIssue | undefined;
+    phase: string | undefined;
+    events: FactoryEvent[];
+    runs: RunRecord[];
+    approvals: Approval[];
+    /** The merge queue will settle this issue's review approval. */
+    queued: boolean;
+    run: RunHealth | undefined;
+    epic: string | undefined;
+    child: ChildState | undefined;
+    plan: string | undefined;
+    diff: string | undefined;
+    untracked: string[];
+    problems: string[];
+}
+export declare function collectIssue(directory: string, id: string, deps?: MonitorDeps): Promise<IssueView>;
+/** The log file of a run Factory recorded; any other name is refused. */
+export declare function runLogPath(directory: string, run: string): string | undefined;
+/** True while the run's active record exists in `root`/runs; reads one small file, no git. */
+export declare function runIsActive(root: string, run: string): boolean;
+export declare function stateSignature(root: string): string;
+/** The Factory state folder, or undefined outside a Git checkout. */
+export declare function stateRoot(directory: string): string | undefined;
+export interface WebStart {
+    beads?: AutoBeads;
+    config?: FactoryConfig;
+    spawn?: typeof spawnAutoDetached;
+}
+export declare function approveAndStart(directory: string, epic: string, { spawn, ...deps }?: WebStart): Promise<string>;
+export declare function cachedBeads(base: AutoBeads, ttlMs?: number, now?: () => number): AutoBeads;

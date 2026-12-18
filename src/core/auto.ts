@@ -444,6 +444,15 @@ export interface TickResult {
 
 // One scheduling pass for an epic run.
 async function autoTick(rt: Runtime): Promise<TickResult> {
+  // A person may approve more children (terminal or web board) while this process runs; keep their approval.
+  const disk = readAutoState(rt.directory, rt.epic)
+  const added = (disk?.planned ?? []).filter((id) => !rt.state.planned.includes(id))
+  if (added.length) {
+    rt.state.planned.push(...added)
+    rt.state.approvedBy = disk?.approvedBy ?? rt.state.approvedBy
+    save(rt)
+    rt.log(`Plan approval now covers ${added.join(', ')}.`)
+  }
   applyReleases(rt)
   const state = rt.state
   const all = (await rt.beads.children(rt.directory, rt.epic)).filter(isWorkItem)
@@ -454,10 +463,24 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
   const started: string[] = []
 
   for (const child of Object.values(state.children)) {
+    if (child.merged && !child.dropped) {
+      // The branch moved but closing the issue failed (Beads was busy or refused): close it now so dependents start.
+      const issue = byID.get(child.issue)
+      if (issue && issue.status !== 'closed' && !rt.queue.includes(child.issue)) {
+        try {
+          await rt.beads.close(rt.directory, child.issue, `Merged into ${state.branch} at ${child.merged.slice(0, 12)}.`)
+          rt.log(`${child.issue} closed after its merge.`)
+        } catch (error) {
+          note(rt, `close:${child.issue}`, `${child.issue} merged but could not be closed: ${errorMessage(error)}`)
+        }
+      }
+      continue
+    }
     if (child.merged || child.dropped || rt.running.has(child.issue) || rt.queue.includes(child.issue)) continue
     const issue = byID.get(child.issue) ?? (await rt.beads.show(rt.directory, child.issue))
     const phase = phaseOf(issue.labels)
-    if (issue.status === 'closed') {
+    // A done or canceled label counts as closed even if closing the issue itself failed.
+    if (issue.status === 'closed' || phase === 'done' || phase === 'canceled') {
       if (phase === 'canceled') {
         child.dropped = 'canceled'
         removeWorktree(rt.toplevel, child.worktree, child.branch)
@@ -553,7 +576,7 @@ async function mergeChild(rt: Runtime, id: string): Promise<void> {
   if (!child || child.merged || child.hold) return
   const issue = await rt.beads.show(rt.directory, id)
   const approval = pendingApprovals(rt.directory).find((item) => item.report.issue === id && item.report.phase === 'review' && item.report.outcome === 'approve')
-  const closed = issue.status === 'closed'
+  const closed = issue.status === 'closed' || phaseOf(issue.labels) === 'done'
   if (!closed && !approval) return
   const tip = revParse(rt.toplevel, `refs/heads/${state.branch}`)
   if (!tip) return hold(rt, child, `${state.branch} is missing.`)
@@ -615,11 +638,11 @@ async function mergeChild(rt: Runtime, id: string): Promise<void> {
 
 async function finish(rt: Runtime, state: AutoState, child: ChildState, approval: Approval | undefined, closed: boolean, at: string): Promise<void> {
   child.merged ??= at
+  save(rt)
+  removeWorktree(rt.toplevel, child.worktree, child.branch)
   if (approval && !closed) {
     await decideApproval(rt.directory, approval.id, 'approve', { by: `factory auto (epic ${state.epic} approved by ${state.approvedBy})`, beads: rt.beads })
   }
-  removeWorktree(rt.toplevel, child.worktree, child.branch)
-  save(rt)
 }
 
 async function sendBack(
@@ -675,8 +698,17 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
     wake: () => wakeUp(),
   }
   let finished = false
+  const stopFile = stopPath(directory, epic)
+  rmSync(stopFile, { force: true })
+  const stopRequested = () => {
+    if (!existsSync(stopFile)) return false
+    rmSync(stopFile, { force: true })
+    rt.log('Stop requested; letting running agents finish.')
+    return true
+  }
   try {
     while (!signal?.aborted) {
+      if (stopRequested()) break
       let result: TickResult
       try {
         result = await autoTick(rt)
@@ -697,6 +729,7 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
         }
         signal?.addEventListener('abort', wakeUp, { once: true })
       })
+      if (stopRequested()) break
     }
     await Promise.allSettled([...rt.running.values(), ...(rt.merging ? [rt.merging] : [])])
   } finally {
@@ -797,4 +830,33 @@ export function spawnAutoDetached(directory: string, epic: string, env: NodeJS.P
   })
   child.unref()
   return { pid: child.pid, log }
+}
+
+const stopPath = (directory: string, epic: string) => factoryStatePath(directory, `auto/${epic}.stop`)
+
+// Asks a running automation to stop starting work; running agents and the merge in progress finish first.
+export function requestAutoStop(directory: string, epic: string): string {
+  if (!readAutoState(directory, epic)) throw new Error(`${epic} is not automated.`)
+  if (!autoRunning(directory, epic)) return `Factory auto is not running for ${epic}.`
+  writeFileSync(stopPath(directory, epic), new Date().toISOString())
+  return `Asked Factory auto to stop ${epic}; running agents finish first.`
+}
+
+// A person's review feedback: the pending review approval is rejected and the note becomes a blocking finding that
+// sends the issue back to building. A held epic child is released so the automation picks it up again.
+export async function sendBackWithNote(directory: string, issueID: string, note: string, { by = 'person', beads = realAutoBeads }: { by?: string; beads?: AutoBeads } = {}): Promise<string> {
+  const text = note.trim()
+  if (!text || text.length > 1000) throw new Error('Write the change you want, in at most 1000 characters.')
+  const issue = await beads.show(directory, issueID)
+  if (phaseOf(issue.labels) !== 'review' || issue.status === 'closed') throw new Error(`${issueID} is not in review; only a change in review can be sent back.`)
+  for (const approval of pendingApprovals(directory).filter((item) => item.report.issue === issueID && item.report.phase === 'review')) {
+    await decideApproval(directory, approval.id, 'reject', { by, note: text, beads })
+  }
+  const { report, extra } = parseVerdict({ issue: issueID, verdict: 'request-changes', reason: `${by} asked for changes.`, blocking: [text] })
+  const message = await moveIssue(directory, report, { beads, actor: { session: 'web', agent: by, approvedBy: by }, extra })
+  for (const state of readAutoStates(directory)) {
+    const child = state.children[issueID]
+    if (child && !child.merged && !child.dropped && child.hold) await releaseChild(directory, state.epic, issueID, { by, beads })
+  }
+  return message
 }

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIssueID, readBeadsIssue } from './beads.js';
@@ -116,6 +116,32 @@ export function lockIssue(directory, issue) {
     }
     return undefined;
 }
+const activePath = (directory, issue) => join(runsDirectory(directory), `${issue}.active.json`);
+export function readActiveRuns(directory) {
+    let dir;
+    try {
+        dir = runsDirectory(directory);
+    }
+    catch {
+        return [];
+    }
+    let names;
+    try {
+        names = readdirSync(dir).filter((name) => name.endsWith('.active.json'));
+    }
+    catch {
+        return [];
+    }
+    return names.flatMap((name) => {
+        try {
+            const run = JSON.parse(readFileSync(join(dir, name), 'utf8'));
+            return processAlive(run.pid) ? [run] : [];
+        }
+        catch {
+            return [];
+        }
+    });
+}
 export function readRuns(directory) {
     return readJsonLines(factoryStatePath(directory, 'runs.jsonl'));
 }
@@ -175,6 +201,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         const prompt = (overrides.buildPrompt ?? buildPrompt)({ issue, phase, directory: workdir, events });
         mkdirSync(runs, { recursive: true });
         writeFileSync(promptFile, prompt);
+        writeFileSync(logPath, '');
+        const active = { id, issue: issueID, phase, startedAt, log: logPath, workdir, pid: process.pid };
+        writeFileSync(activePath(directory, issueID), JSON.stringify(active));
         const passed = Object.fromEntries(runner.env.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]));
         const runEnv = { ...env, ...passed, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() };
         const result = await (overrides.spawn ?? spawnRunner)(runner, {
@@ -201,6 +230,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         return run;
     }
     finally {
+        rmSync(activePath(directory, issueID), { force: true });
         unlock();
     }
 }

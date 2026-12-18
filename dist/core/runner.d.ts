@@ -16,6 +16,17 @@ export interface PromptInput {
 }
 export declare function buildPrompt({ issue, phase, directory, events, cli }: PromptInput): string;
 export declare function lockIssue(directory: string, issue: string): (() => void) | undefined;
+/** A run in progress, as the monitor sees it before runs.jsonl records the result. */
+export interface ActiveRun {
+    id: string;
+    issue: string;
+    phase: string;
+    startedAt: string;
+    log: string;
+    workdir: string;
+    pid: number;
+}
+export declare function readActiveRuns(directory: string): ActiveRun[];
 export declare function readRuns(directory: string): RunRecord[];
 export interface History {
     events?: FactoryEvent[];

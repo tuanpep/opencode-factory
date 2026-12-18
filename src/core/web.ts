@@ -1,83 +1,21 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server } from 'node:http'
+import { closeSync, openSync, readSync, statSync } from 'node:fs'
+import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http'
+import { realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote, type AutoBeads } from './auto.ts'
+import { isIssueID } from './beads.ts'
 import { decideApproval } from './board.ts'
-import { BOARD_PHASES, collectBoard, type Board, type Card } from './daemon.ts'
+import type { FactoryConfig } from './config.ts'
+import { collectBoard, type Board } from './daemon.ts'
+import { approveAndStart, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
 import { errorMessage } from './types.ts'
+import { escape, renderBoard, renderEpic, renderIssue, type PageContext } from './web-views.ts'
 
-const ENTITIES: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
-const escape = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, (char) => ENTITIES[char] ?? char)
+export { renderBoard } from './web-views.ts'
 
 function sameToken(given: string | null | undefined, token: string): boolean {
   const a = Buffer.from(String(given ?? ''))
   const b = Buffer.from(token)
   return a.length === b.length && timingSafeEqual(a, b)
-}
-
-function card(item: Card): string {
-  const event = item.lastEvent
-  return `<article class="card">
-  <header><code>${escape(item.id)}</code>${item.attempts ? `<span class="warn">${item.attempts} failed run${item.attempts > 1 ? 's' : ''}</span>` : ''}</header>
-  <p class="title">${escape(item.title)}</p>
-  ${item.labels.length ? `<p class="labels">${item.labels.map((label) => `<span>${escape(label)}</span>`).join('')}</p>` : ''}
-  ${event ? `<p class="event">${escape(event.outcome ?? event.station ?? '')}${event.reason ? `: ${escape(String(event.reason).slice(0, 160))}` : ''}</p>` : ''}
-  ${item.approvals.length ? '<p class="pending">Waiting for approval</p>' : ''}
-</article>`
-}
-
-const STYLE = `:root { color-scheme: light dark; --bg: #f6f6f4; --fg: #1d1d1b; --muted: #6b6b66; --card: #fff; --line: #deded8; --accent: #0f766e; --warn: #b45309; }
-@media (prefers-color-scheme: dark) { :root { --bg: #161615; --fg: #ececea; --muted: #9a9a94; --card: #20201e; --line: #33332f; --accent: #2dd4bf; --warn: #f59e0b; } }
-* { box-sizing: border-box; } body { margin: 0; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--fg); }
-main { padding: 24px; max-width: 1500px; margin: 0 auto; } h1 { font-size: 20px; margin: 0 0 16px; } h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 10px; display: flex; justify-content: space-between; }
-code { font: 12px ui-monospace, monospace; } .board { display: grid; grid-template-columns: repeat(7, minmax(170px, 1fr)); gap: 12px; overflow-x: auto; }
-.column { background: color-mix(in srgb, var(--card) 40%, transparent); border: 1px solid var(--line); border-radius: 8px; padding: 10px; min-height: 120px; }
-.column.terminal { opacity: .75; } .card { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
-.card header { display: flex; justify-content: space-between; gap: 6px; } .title { margin: 4px 0; } .event, .empty, .reason { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
-.labels span { display: inline-block; font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; margin: 0 4px 2px 0; }
-.warn, .pending { color: var(--warn); font-size: 12px; } .approvals { list-style: none; padding: 0; margin: 0 0 24px; }
-.approvals li { display: flex; justify-content: space-between; gap: 16px; align-items: center; background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 6px; padding: 10px 12px; margin-bottom: 8px; }
-form { display: flex; gap: 6px; } input { font: inherit; padding: 4px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); color: var(--fg); }
-button { font: inherit; padding: 4px 10px; border-radius: 4px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); cursor: pointer; } button.secondary { background: transparent; color: var(--fg); border-color: var(--line); }
-table { border-collapse: collapse; width: 100%; margin-top: 8px; } td { border-top: 1px solid var(--line); padding: 4px 8px 4px 0; font-size: 12px; } section.runs { margin-top: 28px; }`
-
-export function renderBoard(board: Board, token: string): string {
-  const approvals = board.approvals
-    .map((approval) => {
-      const { report } = approval
-      return `<li>
-  <div><code>${escape(report.issue)}</code> ${escape(report.phase)} → <strong>${escape(report.to)}</strong> (${escape(report.outcome)}: ${escape(report.label)})<br><span class="reason">${escape(report.reason)}</span>${report.artifact ? `<br><span class="reason">Plan: <code>${escape(report.artifact)}</code></span>` : ''}</div>
-  <form method="post" action="/decide">
-    <input type="hidden" name="token" value="${escape(token)}"><input type="hidden" name="id" value="${escape(approval.id)}">
-    <input name="note" placeholder="Note (optional)" maxlength="500">
-    <button name="decision" value="approve">Approve</button><button name="decision" value="reject" class="secondary">Reject</button>
-  </form>
-</li>`
-    })
-    .join('')
-  const columns = BOARD_PHASES.map(
-    ({ phase, name, kind }) => `<section class="column ${kind}">
-  <h2>${escape(name)} <span>${board.columns[phase].length}</span></h2>
-  ${board.columns[phase].map(card).join('') || '<p class="empty">Empty</p>'}
-</section>`,
-  ).join('')
-  const runs = board.runs
-    .map(
-      (run) =>
-        `<tr><td><code>${escape(run.issue)}</code></td><td>${escape(run.phase)}</td><td>${escape(run.result)}${run.outcome ? ` (${escape(run.outcome)})` : ''}</td><td>${escape(run.runner)}</td><td>${escape(run.startedAt)}</td></tr>`,
-    )
-    .join('')
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="refresh" content="15"><title>Factory board</title>
-<style>
-${STYLE}
-</style></head>
-<body><main>
-<h1>Factory board</h1>
-${approvals ? `<h2>Waiting for you</h2><ul class="approvals">${approvals}</ul>` : ''}
-<div class="board">${columns}</div>
-${board.problems.length ? `<p class="warn">${board.problems.map((problem) => `${escape(problem.id)}: ${escape(problem.error)}`).join('<br>')}</p>` : ''}
-${runs ? `<section class="runs"><h2>Recent runs</h2><table>${runs}</table></section>` : ''}
-</main></body></html>`
 }
 
 function readBody(request: IncomingMessage, limit = 8192): Promise<URLSearchParams> {
@@ -95,12 +33,29 @@ function readBody(request: IncomingMessage, limit = 8192): Promise<URLSearchPara
   })
 }
 
+/** Reads at most `limit` bytes of a file from `start`. */
+function readRange(path: string, start: number, limit: number): string {
+  const fd = openSync(path, 'r')
+  try {
+    const buffer = Buffer.alloc(limit)
+    const read = readSync(fd, buffer, 0, limit, start)
+    return buffer.subarray(0, read).toString('utf8')
+  } finally {
+    closeSync(fd)
+  }
+}
+
 export interface WebBoardOptions {
   port?: number
   token?: string
+  /** Seconds between checks for changed state on the live stream. */
+  pollSeconds?: number
   overrides?: {
     collectBoard?: (directory: string) => Promise<Board>
     decideApproval?: typeof decideApproval
+    beads?: AutoBeads
+    config?: FactoryConfig
+    spawn?: WebStart['spawn']
   }
 }
 
@@ -111,48 +66,174 @@ export interface WebBoard {
   listen(): Promise<void>
 }
 
-export function createWebBoard(directory: string, { port = 4477, token = randomBytes(18).toString('base64url'), overrides = {} }: WebBoardOptions = {}): WebBoard {
+const BY = 'person (web board)'
+
+export function createWebBoard(directory: string, { port = 4477, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} }: WebBoardOptions = {}): WebBoard {
+  const beads = cachedBeads(overrides.beads ?? realAutoBeads)
+  const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) }
+  const streams = new Set<ServerResponse>()
+  let root: string | undefined
+  const stateDir = () => (root ??= stateRoot(directory))
   // Port 0 asks the system for a free port, known once the server listens.
   const boundPort = () => {
     const address = server.address()
     return address && typeof address === 'object' ? address.port : port
   }
+  const hosts = () => [`127.0.0.1:${boundPort()}`, `localhost:${boundPort()}`]
+
   const server = createServer(async (request, response) => {
+    const nonce = randomBytes(16).toString('base64')
     const send = (status: number, body: string, type = 'text/html; charset=utf-8', headers: OutgoingHttpHeaders = {}) => {
       response.writeHead(status, {
         'content-type': type,
         'cache-control': 'no-store',
         'x-frame-options': 'DENY',
-        'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'",
+        'referrer-policy': 'same-origin',
+        'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
         ...headers,
       })
       response.end(body)
     }
     try {
       const host = request.headers.host
-      if (!host || ![`127.0.0.1:${boundPort()}`, `localhost:${boundPort()}`].includes(host)) return send(403, 'Forbidden host', 'text/plain')
+      // A local board only: other host names (DNS rebinding) and other origins (cross-site forms) are refused.
+      if (!host || !hosts().includes(host)) return send(403, 'Forbidden host', 'text/plain')
       const url = new URL(request.url ?? '/', `http://${host}`)
-      if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/api/board')) {
+      const ctx = (flash?: string): PageContext => ({ token, nonce, path: url.pathname, flash })
+      const flash = url.searchParams.get('flash')?.slice(0, 2000) || undefined
+
+      if (request.method === 'GET') {
         if (!sameToken(url.searchParams.get('token'), token)) return send(403, 'Open the address that `factory serve` printed.', 'text/plain')
-        const board = await (overrides.collectBoard ?? collectBoard)(directory)
-        return url.pathname === '/' ? send(200, renderBoard(board, token)) : send(200, JSON.stringify(board), 'application/json')
-      }
-      if (request.method === 'POST' && url.pathname === '/decide') {
-        const form = await readBody(request)
-        if (!sameToken(form.get('token'), token)) return send(403, 'Bad token', 'text/plain')
-        const decision = form.get('decision')
-        try {
-          await (overrides.decideApproval ?? decideApproval)(directory, form.get('id') ?? '', decision, { by: 'web board', note: form.get('note')?.slice(0, 500) || undefined })
-        } catch (error) {
-          return send(409, `<!doctype html><meta charset="utf-8"><p>${escape(errorMessage(error))}</p><p><a href="/?token=${escape(token)}">Back to the board</a></p>`)
+        if (url.pathname === '/' || url.pathname === '/api/board') {
+          const board = await (overrides.collectBoard ?? collectBoard)(directory)
+          if (url.pathname === '/api/board') return send(200, JSON.stringify(board), 'application/json')
+          const queued = mergeQueueIssues(directory)
+          const columns = Object.fromEntries(Object.entries(board.columns).map(([phase, cards]) => [phase, cards.map((card) => ({ ...card, approvals: personApprovals(card.approvals, queued) }))])) as Board['columns']
+          const shown = { ...board, columns, approvals: personApprovals(board.approvals, queued) }
+          return send(200, renderBoard(ctx(flash), shown, epicSummaries(directory), runHealth(directory, deps)))
         }
-        return send(303, '', 'text/plain', { location: `/?token=${encodeURIComponent(token)}` })
+        if (url.pathname === '/epic') {
+          const id = url.searchParams.get('id')?.trim() ?? ''
+          if (!isIssueID(id)) return send(400, 'Give an epic ID.', 'text/plain')
+          return send(303, '', 'text/plain', { location: `/epic/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}` })
+        }
+        const page = /^\/(epic|issue)\/([^/]+)$/.exec(url.pathname)
+        if (page) {
+          const id = decodeURIComponent(page[2] ?? '')
+          if (!isIssueID(id)) return send(400, 'Not a Beads issue ID.', 'text/plain')
+          if (page[1] === 'epic') return send(200, renderEpic(ctx(flash), await collectEpic(directory, id, deps)))
+          const view = await collectIssue(directory, id, deps)
+          const run = url.searchParams.get('run')
+          const path = run ? runLogPath(directory, run) : undefined
+          const past = run && path ? { run, text: readRange(path, Math.max(0, statSync(path).size - 200_000), 200_000) } : undefined
+          return send(200, renderIssue(ctx(flash), view, past))
+        }
+        if (url.pathname === '/api/stream') return stream(response)
+        if (url.pathname === '/api/log') {
+          const run = url.searchParams.get('run') ?? ''
+          const path = runLogPath(directory, run)
+          if (!path) return send(404, 'No such run log.', 'text/plain')
+          return tailLog(response, run, path)
+        }
+        return send(404, 'Not found', 'text/plain')
       }
-      return send(404, 'Not found', 'text/plain')
+
+      if (request.method === 'POST') {
+        const origin = request.headers.origin
+        if (origin && !hosts().map((value) => `http://${value}`).includes(origin)) return send(403, 'Cross-origin request refused', 'text/plain')
+        if (request.headers['sec-fetch-site'] === 'cross-site') return send(403, 'Cross-site request refused', 'text/plain')
+        const body = await readBody(request)
+        if (!sameToken(body.get('token'), token)) return send(403, 'Bad token', 'text/plain')
+        const backPath = body.get('back') ?? '/'
+        const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+)?$/.test(backPath) ? backPath : '/'
+        const done = (message?: string) =>
+          send(303, '', 'text/plain', { location: `${back}?token=${encodeURIComponent(token)}${message ? `&flash=${encodeURIComponent(message.slice(0, 1500))}` : ''}` })
+        const id = (name: string) => {
+          const value = body.get(name) ?? ''
+          if (!isIssueID(value)) throw new Error(`${name} must be a Beads issue ID.`)
+          return value
+        }
+        try {
+          switch (url.pathname) {
+            case '/decide':
+              await (overrides.decideApproval ?? decideApproval)(directory, body.get('id') ?? '', body.get('decision'), { by: 'web board', note: body.get('note')?.slice(0, 500) || undefined })
+              return done()
+            case '/epic/start':
+              return done(await approveAndStart(directory, id('epic'), { ...deps, ...(overrides.spawn ? { spawn: overrides.spawn } : {}) }))
+            case '/epic/stop':
+              return done(requestAutoStop(directory, id('epic')))
+            case '/child/release':
+              return done(await releaseChild(directory, id('epic'), id('issue'), { by: BY, beads }))
+            case '/child/send-back':
+              return done(await sendBackWithNote(directory, id('issue'), body.get('note') ?? '', { by: BY, beads }))
+            default:
+              return send(404, 'Not found', 'text/plain')
+          }
+        } catch (error) {
+          return send(409, `<!doctype html><meta charset="utf-8"><pre>${escape(errorMessage(error))}</pre><p><a href="${escape(back)}?token=${escape(token)}">Back</a></p>`)
+        }
+      }
+      return send(405, 'Method not allowed', 'text/plain')
     } catch (error) {
-      return send(500, escape(errorMessage(error)), 'text/plain')
+      if (!response.headersSent) return send(500, escape(errorMessage(error)), 'text/plain')
+      response.end()
     }
   })
+
+  const sse = (response: ServerResponse) => {
+    response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
+    response.write('retry: 3000\n\n')
+    streams.add(response)
+    response.on('close', () => streams.delete(response))
+  }
+
+  // Tells the page when any state file moved, so it refetches itself.
+  function stream(response: ServerResponse): void {
+    sse(response)
+    const dir = stateDir()
+    const signature = () => (dir ? stateSignature(dir) : '')
+    let last = signature()
+    let beats = 0
+    const timer = setInterval(() => {
+      const next = signature()
+      if (next !== last) {
+        last = next
+        response.write(`event: change\ndata: ${Date.now()}\n\n`)
+      } else if (++beats % 8 === 0) response.write(': keep-alive\n\n')
+    }, pollSeconds * 1000)
+    response.on('close', () => clearInterval(timer))
+  }
+
+  // Streams a run's log: the last 64 KB, then whatever it appends, until the run ends.
+  function tailLog(response: ServerResponse, run: string, path: string): void {
+    sse(response)
+    let offset = Math.max(0, statSync(path).size - 65536)
+    let idle = 0
+    const pump = () => {
+      let size: number
+      try {
+        size = statSync(path).size
+      } catch {
+        return finish()
+      }
+      if (size < offset) offset = 0
+      if (size > offset) {
+        const chunk = readRange(path, offset, Math.min(size - offset, 262144))
+        offset += Buffer.byteLength(chunk)
+        response.write(`data: ${JSON.stringify(chunk)}\n\n`)
+        idle = 0
+      } else if (!runIsActive(stateDir() ?? '', run) && ++idle > 1) finish()
+    }
+    const timer = setInterval(pump, 1000)
+    const finish = () => {
+      clearInterval(timer)
+      response.write('event: end\ndata: done\n\n')
+      response.end()
+    }
+    response.on('close', () => clearInterval(timer))
+    pump()
+  }
+
   return {
     server,
     token,

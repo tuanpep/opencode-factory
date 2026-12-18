@@ -80,6 +80,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         integrate: argv(path, 'integrate').optional(),
         autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
         maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),
+        stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
         guardedPaths: orDefault(z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }), DEFAULT_GUARDED_PATHS),
     });
     const parsed = parseWith(schema, config);

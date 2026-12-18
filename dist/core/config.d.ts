@@ -30,6 +30,8 @@ export interface FactoryConfig {
     maxMergeAttempts: number;
     /** Globs a child may change only with a person's approval before it merges. */
     guardedPaths: string[];
+    /** Minutes without new log output before the web board flags a run as stuck. */
+    stuckMinutes: number;
 }
 export declare const DEFAULT_GUARDED_PATHS: string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;

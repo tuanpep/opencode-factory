@@ -6,12 +6,17 @@
 
 - Epic automation: `factory auto-plan`, `factory auto`, `factory auto-status`, `factory auto-release`, and the OpenCode `factory_auto` tool. A person approves a Beads epic's plan once (`bd swarm validate` waves and `Files:` claims). Factory then builds ready children in parallel git worktrees beside the checkout, reviews each, and lands it on `factory/<epic>` through a serial merge queue. The queue runs the committed `integrate` command on the merged result and moves the branch with a compare-and-swap. Guarded paths, deleted tests, out-of-claim edits, and repeated failures wait for a person.
 - `factory.json` settings `integrate`, `autoConcurrency` (default 3), `maxMergeAttempts` (default 2), and `guardedPaths`.
+- Monitoring on the web board (`factory serve`). The page updates live through Server-Sent Events. It flags stuck runs (`stuckMinutes`, default 20) and stopped automations. Epic pages show waves and child status, with approve-and-start, resume, stop, and release buttons. Issue pages tail the agent's log and show the diff, plan, runs, and timeline, and a change in review can be sent back with a note. Browser notifications are optional. Forms check the token and the request origin.
 
 ### Changed
 
 - Factory state resolves through the common Git directory, so runs in linked worktrees share the board, approvals, and receipts.
 - Beads writes take a cross-process lock (`.git/factory/beads.lock`), because parallel runs report outcomes at the same time.
 - `factory daemon` skips issues that an unfinished epic automation owns.
+
+### Fixed
+
+- Closing an issue that Factory claimed (on `done`) now acts as Factory's claim. Beads 1.3 refuses a close from anyone but the assignee, which left issues labeled `factory:done` but still open.
 
 ## 0.8.3
 

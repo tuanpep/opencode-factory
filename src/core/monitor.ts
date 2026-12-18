@@ -1,0 +1,382 @@
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
+import { pendingApprovals } from './approvals.ts'
+import {
+  autoRunning,
+  previewEpic,
+  readAutoState,
+  readAutoStates,
+  realAutoBeads,
+  spawnAutoDetached,
+  startEpic,
+  type AutoBeads,
+  type AutoState,
+  type ChildState,
+  type EpicPreview,
+} from './auto.ts'
+import { phaseOf } from './board.ts'
+import { readFactoryConfig, type FactoryConfig } from './config.ts'
+import { readActiveRuns, readRuns, type ActiveRun } from './runner.ts'
+import { factoryStatePath, readFactoryEvents } from './state.ts'
+import { errorMessage, type Approval, type BeadsIssue, type FactoryEvent, type RunRecord } from './types.ts'
+import { runGit } from './worktree.ts'
+
+// What the web board shows about epics, runs, and one issue. Every reader here only reads; a broken source shows up
+// as a problem on the page instead of failing it.
+
+export interface MonitorDeps {
+  beads?: AutoBeads
+  config?: FactoryConfig
+  now?: () => Date
+}
+
+/** Epic children whose review approval the merge queue settles itself; they are not waiting for a person. */
+export function mergeQueueIssues(directory: string): Set<string> {
+  const ids = new Set<string>()
+  for (const state of readAutoStates(directory)) {
+    if (state.status === 'finished') continue
+    for (const child of Object.values(state.children)) if (!child.merged && !child.dropped && !child.hold) ids.add(child.issue)
+  }
+  return ids
+}
+
+/** Approvals a person must decide: everything except an automated child's review approval. */
+export function personApprovals(approvals: Approval[], queued: Set<string>): Approval[] {
+  return approvals.filter((approval) => !(queued.has(approval.report?.issue) && approval.report?.phase === 'review' && approval.report?.outcome === 'approve'))
+}
+
+const configFor = (directory: string, deps: MonitorDeps): FactoryConfig => {
+  if (deps.config) return deps.config
+  try {
+    return readFactoryConfig(directory, { requireTest: false })
+  } catch {
+    return readFactoryConfig('/', { requireTest: false })
+  }
+}
+
+export interface RunHealth extends ActiveRun {
+  idleSeconds: number
+  elapsedSeconds: number
+  stuck: string | undefined
+}
+
+// Gas Town's rule of thumb: a worker that holds work but writes nothing for a while is stuck.
+export function runHealth(directory: string, deps: MonitorDeps = {}): RunHealth[] {
+  const config = configFor(directory, deps)
+  const now = (deps.now ?? (() => new Date()))().getTime()
+  return readActiveRuns(directory).map((run) => {
+    let touched = Date.parse(run.startedAt)
+    try {
+      touched = Math.max(touched, statSync(run.log).mtimeMs)
+    } catch {}
+    const idleSeconds = Math.max(0, Math.round((now - touched) / 1000))
+    const elapsedSeconds = Math.max(0, Math.round((now - Date.parse(run.startedAt)) / 1000))
+    const stuck =
+      elapsedSeconds > config.phaseTimeoutSeconds
+        ? `running past its ${Math.round(config.phaseTimeoutSeconds / 60)}-minute limit`
+        : idleSeconds > config.stuckMinutes * 60
+          ? `no output for ${Math.round(idleSeconds / 60)} minutes`
+          : undefined
+    return { ...run, idleSeconds, elapsedSeconds, stuck }
+  })
+}
+
+export interface EpicSummary {
+  state: AutoState
+  running: boolean
+  merged: number
+  held: number
+  started: number
+  planned: number
+  /** The state says running, but no process holds the epic. */
+  stopped: boolean
+}
+
+export function epicSummaries(directory: string): EpicSummary[] {
+  return readAutoStates(directory).map((state) => {
+    const children = Object.values(state.children)
+    const running = safe(() => autoRunning(directory, state.epic), false)
+    const open = children.some((child) => !child.merged && !child.dropped && !child.hold)
+    return {
+      state, running,
+      merged: children.filter((child) => child.merged).length,
+      held: children.filter((child) => child.hold && !child.merged && !child.dropped).length,
+      started: children.length,
+      planned: state.planned?.length ?? 0,
+      stopped: state.status === 'running' && !running && open,
+    }
+  })
+}
+
+export type ChildStatus = 'merged' | 'canceled' | 'held' | 'building' | 'review' | 'queued' | 'ready' | 'waiting' | 'closed' | 'not approved'
+
+export interface ChildRow {
+  id: string
+  title: string
+  wave: number | undefined
+  status: ChildStatus
+  phase: string | undefined
+  deps: string[]
+  child: ChildState | undefined
+  run: RunHealth | undefined
+  attempts: number
+}
+
+export interface EpicView {
+  epic: string
+  title: string
+  state: AutoState | undefined
+  running: boolean
+  stopped: boolean
+  rows: ChildRow[]
+  waves: number
+  preview: EpicPreview | undefined
+  /** Open children the person has not approved yet. */
+  unapproved: string[]
+  problems: string[]
+}
+
+const depsOf = (issue: BeadsIssue): string[] =>
+  (Array.isArray(issue.dependencies) ? issue.dependencies : [])
+    .filter((dep: { type?: unknown; depends_on_id?: unknown }) => dep?.type === 'blocks' && typeof dep.depends_on_id === 'string')
+    .map((dep: { depends_on_id: string }) => dep.depends_on_id)
+
+export async function collectEpic(directory: string, epic: string, deps: MonitorDeps = {}): Promise<EpicView> {
+  const beads = deps.beads ?? realAutoBeads
+  const state = readAutoState(directory, epic)
+  const problems: string[] = []
+  const running = safe(() => autoRunning(directory, epic), false)
+  let issue: BeadsIssue | undefined
+  let children: BeadsIssue[] = []
+  const waveOf = new Map<string, number>()
+  try {
+    issue = await beads.show(directory, epic)
+    children = (await beads.children(directory, epic)).filter((child) => child.issue_type !== 'epic')
+    const swarm = await beads.swarm(directory, epic)
+    for (const front of swarm.ready_fronts ?? []) for (const id of front.issues) waveOf.set(id, front.wave + 1)
+  } catch (error) {
+    problems.push(`Beads: ${errorMessage(error)}`)
+  }
+  const approvals = safe(() => pendingApprovals(directory), [] as Approval[])
+  const health = runHealth(directory, deps)
+  const events = safe(() => readFactoryEvents(directory), [] as FactoryEvent[])
+  const closed = new Set(children.filter((child) => child.status === 'closed').map((child) => child.id))
+  const rows: ChildRow[] = children.map((child) => {
+    const managed = state?.children[child.id]
+    const run = health.find((item) => item.issue === child.id)
+    const phase = phaseOf(child.labels)
+    const childDeps = depsOf(child)
+    const status: ChildStatus = managed?.merged
+      ? 'merged'
+      : managed?.dropped
+        ? 'canceled'
+        : managed?.hold
+          ? 'held'
+          : run
+            ? (run.phase === 'review' ? 'review' : 'building')
+            : managed && approvals.some((item) => item.report.issue === child.id && item.report.phase === 'review' && item.report.outcome === 'approve')
+              ? 'queued'
+              : managed && (phase === 'building' || phase === 'review')
+                ? phase
+                : managed
+                  ? (child.status === 'closed' || phase === 'done' ? 'closed' : 'waiting')
+                : child.status === 'closed'
+                  ? 'closed'
+                  : state && !state.planned?.includes(child.id)
+                    ? 'not approved'
+                    : childDeps.every((id) => closed.has(id))
+                      ? 'ready'
+                      : 'waiting'
+    const attempts = events.filter((event) => event.issue === child.id && event.outcome === 'no-outcome').length
+    return { id: child.id, title: child.title ?? '', wave: waveOf.get(child.id), status, phase, deps: childDeps, child: managed, run, attempts }
+  })
+  rows.sort((a, b) => (a.wave ?? 99) - (b.wave ?? 99) || a.id.localeCompare(b.id))
+  const unapproved = rows.filter((row) => row.status !== 'closed' && row.status !== 'merged' && !row.child && !state?.planned?.includes(row.id)).map((row) => row.id)
+  let preview: EpicPreview | undefined
+  if (!state || state.status === 'finished' || unapproved.length) {
+    try {
+      preview = await previewEpic(directory, epic, { beads, ...(deps.config ? { config: deps.config } : {}) })
+    } catch (error) {
+      problems.push(errorMessage(error))
+    }
+  }
+  const open = Object.values(state?.children ?? {}).some((child) => !child.merged && !child.dropped && !child.hold)
+  return {
+    epic, title: issue?.title ?? state?.title ?? '', state, running, stopped: state?.status === 'running' && !running && open,
+    rows, waves: Math.max(0, ...rows.map((row) => row.wave ?? 0)), preview, unapproved, problems,
+  }
+}
+
+export interface IssueView {
+  id: string
+  issue: BeadsIssue | undefined
+  phase: string | undefined
+  events: FactoryEvent[]
+  runs: RunRecord[]
+  approvals: Approval[]
+  /** The merge queue will settle this issue's review approval. */
+  queued: boolean
+  run: RunHealth | undefined
+  epic: string | undefined
+  child: ChildState | undefined
+  plan: string | undefined
+  diff: string | undefined
+  untracked: string[]
+  problems: string[]
+}
+
+const LIMIT = 200_000
+
+function readCapped(path: string, limit = 40_000): string | undefined {
+  try {
+    const text = readFileSync(path, 'utf8')
+    return text.length > limit ? `${text.slice(0, limit)}\n… (cut at ${limit} characters)` : text
+  } catch {
+    return undefined
+  }
+}
+
+export async function collectIssue(directory: string, id: string, deps: MonitorDeps = {}): Promise<IssueView> {
+  const beads = deps.beads ?? realAutoBeads
+  const problems: string[] = []
+  let issue: BeadsIssue | undefined
+  try {
+    issue = await beads.show(directory, id)
+  } catch (error) {
+    problems.push(`Beads: ${errorMessage(error)}`)
+  }
+  const owner = readAutoStates(directory).find((state) => state.children[id])
+  const child = owner?.children[id]
+  const toplevel = runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory
+  const plan = (child && readCapped(join(child.worktree, '.factory', 'plans', `${id}.md`))) ?? readCapped(join(toplevel, '.factory', 'plans', `${id}.md`))
+  let diff: string | undefined
+  let untracked: string[] = []
+  if (child && child.base && existsSync(child.worktree)) {
+    diff = runGit(child.worktree, ['diff', '--no-color', child.base]).stdout
+    untracked = runGit(child.worktree, ['ls-files', '--others', '--exclude-standard']).stdout.split('\n').filter(Boolean)
+  } else if (child?.merged) {
+    diff = runGit(toplevel, ['diff', '--no-color', `${child.merged}^1`, child.merged]).stdout
+  }
+  if (diff && diff.length > LIMIT) diff = `${diff.slice(0, LIMIT)}\n… (diff cut at ${LIMIT} characters)`
+  return {
+    id, issue, phase: phaseOf(issue?.labels),
+    events: safe(() => readFactoryEvents(directory), [] as FactoryEvent[]).filter((event) => event.issue === id),
+    runs: safe(() => readRuns(directory), [] as RunRecord[]).filter((run) => run.issue === id).reverse(),
+    ...(() => {
+      const mine = safe(() => pendingApprovals(directory), [] as Approval[]).filter((approval) => approval.report.issue === id)
+      const approvals = personApprovals(mine, mergeQueueIssues(directory))
+      return { approvals, queued: approvals.length < mine.length }
+    })(),
+    run: runHealth(directory, deps).find((run) => run.issue === id),
+    epic: owner?.epic, child, plan, diff, untracked, problems,
+  }
+}
+
+const RUN_ID = /^run-\d{14}-[0-9a-f]{6}$/
+
+/** The log file of a run Factory recorded; any other name is refused. */
+export function runLogPath(directory: string, run: string): string | undefined {
+  if (!RUN_ID.test(run)) return undefined
+  const path = factoryStatePath(directory, `runs/${run}.log`)
+  return existsSync(path) ? path : undefined
+}
+
+/** True while the run's active record exists in `root`/runs; reads one small file, no git. */
+export function runIsActive(root: string, run: string): boolean {
+  const dir = join(root, 'runs')
+  try {
+    return readdirSync(dir).some((name) => name.endsWith('.active.json') && readFileSync(join(dir, name), 'utf8').includes(`"${run}"`))
+  } catch {
+    return false
+  }
+}
+
+// A cheap fingerprint of every state file the pages read; the live stream pushes a change when it moves. `root` is
+// the Factory state folder (resolve it once: finding it runs git).
+export function stateSignature(root: string): string {
+  const parts: string[] = []
+  const add = (path: string) => {
+    try {
+      const stat = statSync(path)
+      parts.push(`${path}:${stat.size}:${stat.mtimeMs}`)
+    } catch {}
+  }
+  for (const name of ['events.jsonl', 'runs.jsonl', 'approvals.json']) add(join(root, name))
+  for (const sub of ['auto', 'runs']) {
+    const dir = join(root, sub)
+    try {
+      for (const name of readdirSync(dir)) if (name.endsWith('.json') || name.endsWith('.lock')) add(join(dir, name))
+    } catch {}
+  }
+  return parts.join('|')
+}
+
+/** The Factory state folder, or undefined outside a Git checkout. */
+export function stateRoot(directory: string): string | undefined {
+  try {
+    return factoryStatePath(directory, '.')
+  } catch {
+    return undefined
+  }
+}
+
+export interface WebStart {
+  beads?: AutoBeads
+  config?: FactoryConfig
+  spawn?: typeof spawnAutoDetached
+}
+
+// The web board's "approve and start": the person saw the plan on the epic page; the board token is their key.
+export async function approveAndStart(directory: string, epic: string, { spawn = spawnAutoDetached, ...deps }: WebStart = {}): Promise<string> {
+  const preview = await previewEpic(directory, epic, deps)
+  if (preview.problems.length) throw new Error(preview.text)
+  const existing = readAutoState(directory, epic)
+  const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id))
+  let approved = false
+  if (!existing || existing.status === 'finished' || unapproved.length) {
+    await startEpic(directory, epic, { ...deps, approvedBy: 'person (web board)' })
+    approved = true
+  }
+  if (autoRunning(directory, epic)) return `${approved ? 'Approved the plan. ' : ''}Factory auto is already running for ${epic}; it picks up the approval on its next pass.`
+  const { pid, log } = spawn(directory, epic)
+  return `${approved ? 'Approved the plan and started' : 'Resumed'} ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}`
+}
+
+function safe<T>(fn: () => T, fallback: T): T {
+  try {
+    return fn()
+  } catch {
+    return fallback
+  }
+}
+
+// Beads reads spawn `bd`, which is slow and blocks the server; pages and live refreshes share answers for a few
+// seconds. Any write clears the cache.
+export function cachedBeads(base: AutoBeads, ttlMs = 3000, now: () => number = Date.now): AutoBeads {
+  const cache = new Map<string, { at: number; value: unknown }>()
+  const read = <A extends unknown[], R>(name: string, fn: (...args: A) => R) => (...args: A): R => {
+    const key = `${name}\0${args.slice(1).join('\0')}`
+    const hit = cache.get(key)
+    if (hit && now() - hit.at < ttlMs) return hit.value as R
+    const value = fn(...args)
+    cache.set(key, { at: now(), value })
+    if (value instanceof Promise) value.catch(() => cache.delete(key))
+    return value
+  }
+  const write = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
+    cache.clear()
+    return fn(...args)
+  }
+  return {
+    show: read('show', base.show.bind(base)),
+    children: read('children', base.children.bind(base)),
+    swarm: read('swarm', base.swarm.bind(base)),
+    ready: read('ready', base.ready.bind(base)),
+    isReady: base.isReady.bind(base),
+    claim: write(base.claim.bind(base)),
+    claimAs: write(base.claimAs.bind(base)),
+    addLabel: write(base.addLabel.bind(base)),
+    removeLabel: write(base.removeLabel.bind(base)),
+    close: write(base.close.bind(base)),
+  }
+}

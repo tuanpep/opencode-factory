@@ -1,13 +1,21 @@
 import { type Server } from 'node:http';
+import { type AutoBeads } from './auto.ts';
 import { decideApproval } from './board.ts';
+import type { FactoryConfig } from './config.ts';
 import { type Board } from './daemon.ts';
-export declare function renderBoard(board: Board, token: string): string;
+import { type WebStart } from './monitor.ts';
+export { renderBoard } from './web-views.ts';
 export interface WebBoardOptions {
     port?: number;
     token?: string;
+    /** Seconds between checks for changed state on the live stream. */
+    pollSeconds?: number;
     overrides?: {
         collectBoard?: (directory: string) => Promise<Board>;
         decideApproval?: typeof decideApproval;
+        beads?: AutoBeads;
+        config?: FactoryConfig;
+        spawn?: WebStart['spawn'];
     };
 }
 export interface WebBoard {
@@ -16,4 +24,4 @@ export interface WebBoard {
     url: string;
     listen(): Promise<void>;
 }
-export declare function createWebBoard(directory: string, { port, token, overrides }?: WebBoardOptions): WebBoard;
+export declare function createWebBoard(directory: string, { port, token, pollSeconds, overrides }?: WebBoardOptions): WebBoard;
