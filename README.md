@@ -96,7 +96,9 @@ You need Node.js 20 or later, Git, and [Beads](https://github.com/steveyegge/bea
   "runner": "opencode",
   "concurrency": 1,
   "maxAttempts": 2,
-  "phaseTimeoutSeconds": 3600
+  "phaseTimeoutSeconds": 3600,
+  "integrate": ["npm", "test"],
+  "autoConcurrency": 3
 }
 ```
 
@@ -113,6 +115,8 @@ The loop:
 4. `factory daemon` keeps running working phases for issues on the board. It skips issues that are waiting for approval and stops retrying a phase after `maxAttempts` runs with no outcome. It runs up to `concurrency` phases at once, but never two building phases, because building edits the checkout.
 5. `factory serve` starts a local web board on `127.0.0.1` with approve and reject buttons. Open the address it prints: the token in it is kept only in memory and is the only key to approvals. Pass `--port 0` to bind an OS-assigned port.
 6. `factory status` prints the board, pending approvals, and recent runs.
+
+Epic automation runs a whole Beads epic in parallel: `factory auto-plan <epic>` shows the dependency waves, and `factory auto <epic>` asks you to approve the plan once at a terminal. Then Factory builds ready children at the same time, each in its own worktree beside the checkout (up to `autoConcurrency`, default 3). It reviews each child and merges it into `factory/<epic>` through a serial queue that runs the committed `integrate` command on the merged result. Guarded paths, deleted tests, edits outside a child's `Files:` claim, and repeated failures wait for `factory auto-release`. It never pushes or touches your branch. In OpenCode, ask `factory` to build the epic; it uses the `factory_auto` tool. See [epic automation](opencode-workflow/README.md#epic-automation).
 
 Harness library commands (same core as the OpenCode tools): `factory library`, `library-reuse`, `harness-propose`, `harness-probe`, `harness-compose`, `lesson`, and `harness-approve`. Compose and retain need an interactive terminal or stay pending. See [workflow configuration](opencode-workflow/README.md#harness-library).
 

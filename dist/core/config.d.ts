@@ -22,7 +22,16 @@ export interface FactoryConfig {
     concurrency: number;
     maxAttempts: number;
     phaseTimeoutSeconds: number;
+    /** The check `factory auto` runs on each merged result before it moves the epic branch. */
+    integrate?: string[] | undefined;
+    /** Epic children building at once under `factory auto`, each in its own worktree. */
+    autoConcurrency: number;
+    /** Failed merges (conflict or failed check) before a child waits for a person. */
+    maxMergeAttempts: number;
+    /** Globs a child may change only with a person's approval before it merges. */
+    guardedPaths: string[];
 }
+export declare const DEFAULT_GUARDED_PATHS: string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;
 export interface ParseConfigOptions {
     path?: string;

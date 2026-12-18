@@ -43,6 +43,7 @@ test('V2 setup installs assets and activates workflow without changing config or
       'factory-intake',
       'factory-repro',
       'factory-triage',
+      'factory_auto',
       'factory_harness_compose',
       'factory_harness_probe',
       'factory_harness_propose',

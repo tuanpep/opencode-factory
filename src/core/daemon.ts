@@ -1,4 +1,5 @@
 import { pendingApprovals } from './approvals.ts'
+import { autoManagedIssues } from './auto.ts'
 import { readBeadsIssue } from './beads.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
@@ -94,9 +95,11 @@ export async function tick(directory: string, { running = new Map(), overrides =
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
   const board = await (overrides.collectBoard ?? collectBoard)(directory)
   const started: string[] = []
+  // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.
+  const managed = autoManagedIssues(directory)
   for (const card of runnable(board, config)) {
     if (running.size >= config.concurrency) break
-    if (running.has(card.id)) continue
+    if (running.has(card.id) || managed.has(card.id)) continue
     if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building')) continue
     const job: Job = { phase: card.phase, promise: undefined }
     running.set(card.id, job)

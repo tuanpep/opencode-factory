@@ -1,11 +1,69 @@
 import { spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { factoryStatePath } from './state.js';
+import { errorCode } from './types.js';
 export const issuePattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}(?:\.[a-zA-Z0-9_-]+)*$/;
 /** True for a string that can name a Beads issue. */
 export function isIssueID(value) {
     return typeof value === 'string' && value.length <= 200 && issuePattern.test(value);
 }
+const sleeper = new Int32Array(new SharedArrayBuffer(4));
+const LOCK_STALE_MS = 60000;
+function lockHolderAlive(path) {
+    try {
+        const pid = Number(readFileSync(path, 'utf8'));
+        if (Date.now() - statSync(path).mtimeMs > LOCK_STALE_MS)
+            return false;
+        if (!Number.isInteger(pid) || pid <= 0)
+            return false;
+        process.kill(pid, 0);
+        return true;
+    }
+    catch (error) {
+        return errorCode(error) === 'EPERM';
+    }
+}
+// Beads' embedded store takes one writer at a time, and parallel epic children report outcomes from separate
+// processes. Every Beads write in this checkout's repository takes this lock first. Reads run unlocked.
+export function withBeadsLock(directory, fn, { timeoutMs = 60000 } = {}) {
+    let path;
+    try {
+        path = factoryStatePath(directory, 'beads.lock');
+    }
+    catch {
+        return fn();
+    }
+    mkdirSync(dirname(path), { recursive: true });
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+        try {
+            writeFileSync(path, String(process.pid), { flag: 'wx' });
+            break;
+        }
+        catch (error) {
+            if (errorCode(error) !== 'EEXIST')
+                throw error;
+            if (!lockHolderAlive(path)) {
+                rmSync(path, { force: true });
+                continue;
+            }
+            if (Date.now() > deadline)
+                throw new Error('Another Factory process holds the Beads write lock; retry when it finishes.');
+            Atomics.wait(sleeper, 0, 0, 50);
+        }
+    }
+    try {
+        return fn();
+    }
+    finally {
+        rmSync(path, { force: true });
+    }
+}
+const READ_ONLY = new Set(['show', 'ready', 'children', 'list', 'swarm']);
 export function runBeads(directory, args) {
-    const result = spawnSync('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, windowsHide: true });
+    const call = () => spawnSync('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, windowsHide: true });
+    const result = READ_ONLY.has(args[0] ?? '') ? call() : withBeadsLock(directory, call);
     if (result.error || result.status !== 0) {
         throw new Error('Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.');
     }
@@ -33,6 +91,33 @@ export function claimBeadsIssue(directory, key, sessionID) {
     if (!/^ses_[a-zA-Z0-9_-]+$/.test(sessionID))
         throw new Error('Factory needs a valid session ID to claim Beads work.');
     runBeads(directory, ['update', key, '--claim', '--actor', `factory-${sessionID}`, '--json', '--sandbox']);
+}
+// Claims an issue for a named Factory actor, such as the epic automation.
+export function claimBeadsIssueAs(directory, key, actor) {
+    if (!/^factory-[a-zA-Z0-9_.-]+$/.test(actor))
+        throw new Error('Factory claims Beads work only as a factory-<name> actor.');
+    runBeads(directory, ['update', key, '--claim', '--actor', actor, '--json', '--sandbox']);
+}
+/** An epic's children, closed ones included. */
+export function listBeadsChildren(directory, epic) {
+    const data = runBeads(directory, ['children', epic, '--json', '--readonly', '--sandbox']);
+    if (!Array.isArray(data))
+        throw new Error('Beads returned an invalid child list.');
+    return data;
+}
+/** The epic's descendants that are open with no open blocker. */
+export function listReadyChildren(directory, epic) {
+    const data = runBeads(directory, ['ready', '--parent', epic, '--json', '--readonly', '--sandbox', '--limit', '0']);
+    if (!Array.isArray(data))
+        throw new Error('Beads returned an invalid ready queue.');
+    return data;
+}
+/** `bd swarm validate`: cycles, orphans, and the waves of parallel work in an epic. */
+export function validateSwarm(directory, epic) {
+    const data = runBeads(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']);
+    if (!data || typeof data !== 'object' || !('swarmable' in data))
+        throw new Error('Beads returned an invalid swarm plan.');
+    return data;
 }
 export function addBeadsLabel(directory, key, label) {
     runBeads(directory, ['label', 'add', key, label, '--json', '--sandbox']);

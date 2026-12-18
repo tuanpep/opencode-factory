@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { pendingApprovals } from '../core/approvals.ts'
+import { autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.ts'
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict, type Approver } from '../core/board.ts'
 import { CONFIG_PATH } from '../core/config.ts'
 import { collectBoard, runDaemon, type Board } from '../core/daemon.ts'
@@ -29,6 +30,13 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
   factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
   factory daemon [--interval 30] [--once]    keep running working phases, within the configured limits
   factory serve [--port 4477]                local web board with approve and reject buttons
+
+Epic automation (a Beads epic whose children and dependencies are the plan):
+  factory auto-plan <epic>                   show the waves, claims, and anything that blocks a start
+  factory auto <epic> [--interval 15]        approve the plan once (interactive terminal), then build children in
+                                             parallel worktrees and merge each into factory/<epic>; rerun to resume
+  factory auto-status [epic]                 show each automated epic and what waits for you
+  factory auto-release <epic> <issue>        let a held child merge or retry (interactive terminal only)
 
 Commands agents run to end a phase:
   factory report <issue> <phase> <outcome> --reason <text> [--summary-file <path>] [--artifact <path>]
@@ -172,6 +180,9 @@ const TEMPLATE = {
   concurrency: 1,
   maxAttempts: 2,
   phaseTimeoutSeconds: 3600,
+  integrate: ['npm', 'test'],
+  autoConcurrency: 3,
+  maxMergeAttempts: 2,
 }
 
 const RATING_FLAGS = ['severity', 'effort', 'impact'] as const
@@ -282,6 +293,51 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
       const answer = await ask(`Approve pending harness ${id}? Type the id to confirm: `)
       if (answer !== id) throw new Error('Not confirmed; nothing changed.')
       return applyStaged(directory, id)
+    }
+    case 'auto-plan': {
+      const [epic] = need(args, 1, 'factory auto-plan <epic>')
+      return (await previewEpic(directory, epic)).text
+    }
+    case 'auto': {
+      if (env.FACTORY_RUN) throw new Error('A phase run cannot start epic automation.')
+      const [epic] = need(args, 1, 'factory auto <epic>')
+      const existing = readAutoState(directory, epic)
+      const preview = await previewEpic(directory, epic)
+      if (preview.problems.length) throw new Error(preview.text)
+      const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id))
+      if (!existing || existing.status === 'finished' || unapproved.length) {
+        // Approving the plan is a person's decision, made once per epic (and again for children added later).
+        if (!interactive(env)) {
+          throw new Error(`${epic} needs a person to approve its plan${existing ? ` (${unapproved.map((child) => child.id).join(', ')} not yet approved)` : ''}. Run factory auto ${epic} at an interactive terminal.`)
+        }
+        console.log(preview.text)
+        const answer = await ask(`\nApprove this plan? Type the epic ID to confirm: `)
+        if (answer !== epic) throw new Error('Not approved; nothing changed.')
+        await startEpic(directory, epic, { approvedBy: 'person (terminal)' })
+      }
+      const controller = new AbortController()
+      process.once('SIGINT', () => controller.abort())
+      process.once('SIGTERM', () => controller.abort())
+      const summary = await runAuto(directory, epic, {
+        intervalSeconds: Number(values.interval ?? 15),
+        signal: controller.signal,
+        log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
+      })
+      return summary.text
+    }
+    case 'auto-status': {
+      const [epic] = args
+      const states = epic ? [readAutoState(directory, epic)].filter((state) => state !== undefined) : readAutoStates(directory)
+      if (!states.length) return epic ? `${epic} is not automated.` : 'No automated epics.'
+      return states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? '\n(running now)' : ''}`).join('\n\n')
+    }
+    case 'auto-release': {
+      if (!interactive(env)) throw new Error('factory auto-release needs a person at an interactive terminal.')
+      const [epic, issue] = need(args, 2, 'factory auto-release <epic> <issue>')
+      const hold = readAutoState(directory, epic)?.children[issue]?.hold
+      const answer = await ask(`Release ${issue}${hold ? ` (waits: ${hold})` : ''}? Type the issue ID to confirm: `)
+      if (answer !== issue) throw new Error('Not confirmed; nothing changed.')
+      return releaseChild(directory, epic, issue, { by: 'person (terminal)' })
     }
     case 'status':
       return printBoard(await collectBoard(directory))

@@ -145,7 +145,7 @@ export async function spawnRunner(runner, { env, timeoutSeconds, logPath, ...slo
     return error === undefined ? { exit, timedOut } : { exit, timedOut, error };
 }
 // Runs the issue's current phase once with the configured agent command and reports what happened.
-export async function runPhase(directory, issueID, { overrides = {}, now = () => new Date(), env = process.env } = {}) {
+export async function runPhase(directory, issueID, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {} } = {}) {
     if (!isIssueID(issueID))
         throw new Error('Factory needs a Beads issue ID.');
     const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
@@ -172,13 +172,13 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     const startedAt = now().toISOString();
     try {
         const events = readFactoryEvents(directory);
-        const prompt = (overrides.buildPrompt ?? buildPrompt)({ issue, phase, directory, events });
+        const prompt = (overrides.buildPrompt ?? buildPrompt)({ issue, phase, directory: workdir, events });
         mkdirSync(runs, { recursive: true });
         writeFileSync(promptFile, prompt);
         const passed = Object.fromEntries(runner.env.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]));
-        const runEnv = { ...env, ...passed, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() };
+        const runEnv = { ...env, ...passed, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() };
         const result = await (overrides.spawn ?? spawnRunner)(runner, {
-            prompt, promptFile, issue: issueID, phase, directory, env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
+            prompt, promptFile, issue: issueID, phase, directory: workdir, env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
         });
         const reported = readFactoryEvents(directory).filter((event) => event.session === id && event.issue === issueID && event.phase === phase);
         const last = reported.at(-1);

@@ -197,10 +197,14 @@ export interface RunPhaseOptions {
   overrides?: RunPhaseOverrides
   now?: Clock
   env?: NodeJS.ProcessEnv
+  /** The checkout the agent works in, such as an epic child's worktree. Factory state stays shared. */
+  workdir?: string
+  /** Extra variables for this run, such as FACTORY_SLOT. */
+  runEnv?: Record<string, string>
 }
 
 // Runs the issue's current phase once with the configured agent command and reports what happened.
-export async function runPhase(directory: string, issueID: string, { overrides = {}, now = () => new Date(), env = process.env }: RunPhaseOptions = {}): Promise<RunRecord> {
+export async function runPhase(directory: string, issueID: string, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {} }: RunPhaseOptions = {}): Promise<RunRecord> {
   if (!isIssueID(issueID)) throw new Error('Factory needs a Beads issue ID.')
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
   const runner = config.runner
@@ -220,13 +224,13 @@ export async function runPhase(directory: string, issueID: string, { overrides =
   const startedAt = now().toISOString()
   try {
     const events = readFactoryEvents(directory)
-    const prompt = (overrides.buildPrompt ?? buildPrompt)({ issue, phase, directory, events })
+    const prompt = (overrides.buildPrompt ?? buildPrompt)({ issue, phase, directory: workdir, events })
     mkdirSync(runs, { recursive: true })
     writeFileSync(promptFile, prompt)
     const passed = Object.fromEntries(runner.env.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]))
-    const runEnv = { ...env, ...passed, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() }
+    const runEnv = { ...env, ...passed, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() }
     const result = await (overrides.spawn ?? spawnRunner)(runner, {
-      prompt, promptFile, issue: issueID, phase, directory, env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
+      prompt, promptFile, issue: issueID, phase, directory: workdir, env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
     })
     const reported = readFactoryEvents(directory).filter((event) => event.session === id && event.issue === issueID && event.phase === phase)
     const last = reported.at(-1)

@@ -50,6 +50,10 @@ export interface RunPhaseOptions {
     overrides?: RunPhaseOverrides;
     now?: Clock;
     env?: NodeJS.ProcessEnv;
+    /** The checkout the agent works in, such as an epic child's worktree. Factory state stays shared. */
+    workdir?: string;
+    /** Extra variables for this run, such as FACTORY_SLOT. */
+    runEnv?: Record<string, string>;
 }
-export declare function runPhase(directory: string, issueID: string, { overrides, now, env }?: RunPhaseOptions): Promise<RunRecord>;
+export declare function runPhase(directory: string, issueID: string, { overrides, now, env, workdir, runEnv: extraEnv }?: RunPhaseOptions): Promise<RunRecord>;
 export {};

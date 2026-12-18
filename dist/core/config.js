@@ -10,6 +10,12 @@ export const RUNNER_PRESETS = {
     opencode: { command: ['opencode', 'run', '--standalone', '--agent', 'factory', '--title', 'Factory {issue} {phase}', '{prompt}'] },
 };
 const PLACEHOLDERS = ['{prompt}', '{promptFile}'];
+// Changes that wait for a person before `factory auto` merges them: lockfiles, CI, migrations, auth, the Factory
+// config itself. A project replaces the list with `guardedPaths`.
+export const DEFAULT_GUARDED_PATHS = [
+    '**/package-lock.json', '**/yarn.lock', '**/pnpm-lock.yaml', '**/bun.lockb', '**/Cargo.lock', '**/go.sum', '**/poetry.lock',
+    '.github/**', '.gitlab-ci.yml', '**/migrations/**', '**/auth/**', 'factory.json', '.opencode/**',
+];
 // Schema pieces. Each carries the message a person sees, naming the file it came from.
 const argv = (path, name) => {
     const error = `${path} ${name} must be a non-empty array of strings (a program and its arguments, run without a shell).`;
@@ -71,6 +77,10 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         concurrency: integer(path, 'concurrency', 1, 8, 1),
         maxAttempts: integer(path, 'maxAttempts', 1, 10, 2),
         phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
+        integrate: argv(path, 'integrate').optional(),
+        autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
+        maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),
+        guardedPaths: orDefault(z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }), DEFAULT_GUARDED_PATHS),
     });
     const parsed = parseWith(schema, config);
     return { path, ...parsed, runner: parseRunner(config.runner, path) };

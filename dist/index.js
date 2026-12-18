@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorMessage } from './core/types.js';
 import { globalConfigDir, installPlugins, packageRoot } from './install.js';
+import { registerFactoryAuto } from './opencode/auto.js';
 import { registerFactoryBoard } from './opencode/board.js';
 import { registerFactoryHarness } from './opencode/harness.js';
 import { registerFactoryIntake } from './opencode/intake.js';
@@ -58,6 +59,7 @@ async function setupFactory(ctx) {
     await registerFactoryRepro(ctx);
     await registerFactoryFix(ctx);
     await registerFactoryBoard(ctx);
+    await registerFactoryAuto(ctx);
     await registerFactoryHarness(ctx);
     await registerFactoryLimits(ctx);
     const workflow = parseWorkflow(readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'));

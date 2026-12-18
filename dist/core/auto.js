@@ -1,0 +1,677 @@
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { pendingApprovals } from './approvals.js';
+import { claimBeadsIssueAs, isIssueID, listBeadsChildren, listReadyChildren, realBeads, validateSwarm } from './beads.js';
+import { decideApproval, moveIssue, parseVerdict, phaseOf } from './board.js';
+import { readFactoryConfig } from './config.js';
+import { isAbsolute } from './git.js';
+import { realFiles } from './intake.js';
+import { writeJsonAtomic } from './json.js';
+import { CLI_PATH, buildPrompt, failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.js';
+import { commandEnv, runCommand } from './stations.js';
+import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from './state.js';
+import { errorCode, errorMessage } from './types.js';
+import { addWorktree, changedFiles, checkRefName, checkedOutBranches, childBranch, claimsOverlap, commitAll, epicBranch, isTestFile, matchesAny, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit, worktreeRoot, } from './worktree.js';
+export const realAutoBeads = { ...realBeads, children: listBeadsChildren, ready: listReadyChildren, claimAs: claimBeadsIssueAs, swarm: validateSwarm };
+const AUTO_AGENT = 'factory-auto';
+const autoActor = { session: 'auto', agent: AUTO_AGENT };
+// ---- state ------------------------------------------------------------------------------------------------------
+const statePath = (directory, epic) => factoryStatePath(directory, `auto/${epic}.json`);
+export function readAutoState(directory, epic) {
+    const path = statePath(directory, epic);
+    if (!existsSync(path))
+        return undefined;
+    try {
+        return JSON.parse(readFileSync(path, 'utf8'));
+    }
+    catch {
+        throw new Error(`${path} is not valid JSON; fix or remove it.`);
+    }
+}
+function saveAutoState(directory, state) {
+    writeJsonAtomic(statePath(directory, state.epic), state);
+}
+export function readAutoStates(directory) {
+    let dir;
+    try {
+        dir = factoryStatePath(directory, 'auto');
+    }
+    catch {
+        return [];
+    }
+    if (!existsSync(dir))
+        return [];
+    return readdirSync(dir)
+        .filter((name) => name.endsWith('.json'))
+        .flatMap((name) => {
+        try {
+            return [JSON.parse(readFileSync(join(dir, name), 'utf8'))];
+        }
+        catch {
+            return [];
+        }
+    });
+}
+/** Issues an unfinished epic run owns; the plain daemon leaves them alone. */
+export function autoManagedIssues(directory) {
+    const ids = new Set();
+    for (const state of readAutoStates(directory)) {
+        if (state.status === 'finished')
+            continue;
+        for (const child of Object.values(state.children))
+            if (!child.merged && !child.dropped)
+                ids.add(child.issue);
+    }
+    return ids;
+}
+function processAlive(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    }
+    catch (error) {
+        return errorCode(error) === 'EPERM';
+    }
+}
+// One automation process per epic.
+function lockEpic(directory, epic) {
+    const path = factoryStatePath(directory, `auto/${epic}.lock`);
+    mkdirSync(dirname(path), { recursive: true });
+    for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+            writeFileSync(path, String(process.pid), { flag: 'wx' });
+            return () => rmSync(path, { force: true });
+        }
+        catch (error) {
+            if (errorCode(error) !== 'EEXIST')
+                throw error;
+            const pid = Number(readFileSync(path, 'utf8'));
+            if (Number.isInteger(pid) && pid > 0 && processAlive(pid))
+                throw new Error(`Factory auto is already running for ${epic} (process ${pid}).`);
+            rmSync(path, { force: true });
+        }
+    }
+    throw new Error(`Could not lock ${epic} for automation.`);
+}
+// ---- plan -------------------------------------------------------------------------------------------------------
+/** Paths a child issue claims, from `Files:` (or `Paths:`) lines, inline or as a bullet list after the label. */
+export function parseClaims(text) {
+    if (typeof text !== 'string')
+        return [];
+    const lines = text.split(/\r?\n/);
+    const claims = [];
+    const clean = (value) => value.trim().replace(/^[`'"]+|[`'",;]+$/g, '').replace(/\\/g, '/').replace(/^\.\//, '');
+    for (let index = 0; index < lines.length; index++) {
+        const match = /^\s*(?:[-*]\s*)?\**(?:files|paths)\**\s*:\**\s*(.*)$/i.exec(lines[index] ?? '');
+        if (!match)
+            continue;
+        const inline = (match[1] ?? '').split(/[,\s]+/).map(clean).filter(Boolean);
+        claims.push(...inline);
+        if (inline.length)
+            continue;
+        for (let next = index + 1; next < lines.length; next++) {
+            const bullet = /^\s*[-*]\s+(.+)$/.exec(lines[next] ?? '');
+            if (!bullet)
+                break;
+            claims.push(clean((bullet[1] ?? '').split(/\s+/)[0] ?? ''));
+        }
+    }
+    return [...new Set(claims.filter((claim) => claim && !claim.split('/').includes('..') && !isAbsolute(claim)))];
+}
+const isWorkItem = (issue) => issue.issue_type !== 'epic';
+// Everything a person needs to approve the epic plan, and every reason Factory refuses to start.
+export async function previewEpic(directory, epic, deps = {}) {
+    if (!isIssueID(epic))
+        throw new Error('Factory auto needs a Beads epic ID.');
+    const beads = deps.beads ?? realAutoBeads;
+    const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
+    const issue = await beads.show(directory, epic);
+    if (issue?.id !== epic)
+        throw new Error('Beads returned an invalid issue.');
+    const swarm = await beads.swarm(directory, epic);
+    const all = (await beads.children(directory, epic)).filter(isWorkItem);
+    const state = readAutoState(directory, epic);
+    const open = all.filter((child) => child.status !== 'closed');
+    const problems = [];
+    if (issue.status === 'closed')
+        problems.push(`${epic} is closed.`);
+    if (!swarm.swarmable || swarm.errors?.length)
+        problems.push(`Beads says the epic cannot run in parallel: ${(swarm.errors ?? ['not swarmable']).join('; ')}`);
+    if (!config.runner)
+        problems.push(`${config.path} has no runner. Add "runner": "opencode" (or a command) and commit it.`);
+    if (!config.integrate)
+        problems.push(`${config.path} has no integrate command. Add one, for example "integrate": ["npm", "run", "check"], and commit it: the merge queue runs it on every merged result.`);
+    if (!open.length)
+        problems.push(`${epic} has no open child issues.`);
+    for (const child of open) {
+        const phase = phaseOf(child.labels);
+        if (phase && !state?.children[child.id])
+            problems.push(`${child.id} is already on the Factory board (${phase}); finish it there or remove its factory: label first.`);
+    }
+    const byID = new Map(all.map((child) => [child.id, child]));
+    const lines = [`Epic ${epic}: ${issue.title ?? ''}`, `${open.length} open of ${all.length} child issue(s); at most ${swarm.max_parallelism} in parallel, ${config.autoConcurrency} at once by config.`, ''];
+    for (const front of swarm.ready_fronts ?? []) {
+        lines.push(`Wave ${front.wave + 1}:`);
+        for (const id of front.issues) {
+            const child = byID.get(id);
+            const claims = parseClaims(child?.description);
+            const guarded = claims.filter((claim) => matchesAny(claim, config.guardedPaths));
+            lines.push(`  ${id}  ${child?.title ?? ''}${claims.length ? `  [${claims.join(', ')}]` : '  [no Files: claim]'}${guarded.length ? '  (guarded: builds alone)' : ''}`);
+        }
+    }
+    for (const warning of swarm.warnings ?? [])
+        lines.push(`! ${warning}`);
+    if (problems.length)
+        lines.push('', 'Cannot start:', ...problems.map((problem) => `  - ${problem}`));
+    else {
+        lines.push('', `Approving lets Factory, without asking again: claim these issues, build each in a worktree beside this checkout, review it, commit it, and merge it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result.`, `It holds for you: changes to guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…), deleted tests, edits outside a child's Files: claim, and children that keep failing. It never pushes and never touches your current branch.`);
+    }
+    return { epic: issue, swarm, children: open, problems, text: lines.join('\n') };
+}
+// Records the person's approval and creates the epic branch from the current HEAD. Resuming keeps the state.
+export async function startEpic(directory, epic, { approvedBy, ...deps }) {
+    const now = deps.now ?? (() => new Date());
+    const existing = readAutoState(directory, epic);
+    const preview = await previewEpic(directory, epic, deps);
+    if (preview.problems.length)
+        throw new Error(preview.text);
+    const toplevel = mustGit(directory, ['rev-parse', '--show-toplevel']).trim();
+    const branch = epicBranch(epic);
+    checkRefName(branch);
+    const head = mustGit(toplevel, ['rev-parse', 'HEAD']).trim();
+    const baseRef = runGit(toplevel, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim() || head;
+    if (!revParse(toplevel, `refs/heads/${branch}`))
+        mustGit(toplevel, ['branch', branch, head]);
+    if (checkedOutBranches(toplevel).includes(branch))
+        throw new Error(`${branch} is checked out in a worktree; Factory moves it, so switch that worktree to another branch first.`);
+    const exclude = mustGit(toplevel, ['rev-parse', '--git-path', 'info/exclude']).trim();
+    realFiles.ensureIgnored(isAbsolute(exclude) ? exclude : join(toplevel, exclude));
+    const at = now().toISOString();
+    const planned = preview.children.map((child) => child.id);
+    const state = existing
+        ? { ...existing, status: 'running', approvedBy, approvedAt: at, planned: [...new Set([...(existing.planned ?? []), ...planned])] }
+        : {
+            epic, title: preview.epic.title ?? '', branch, base: head, baseRef, approvedBy, approvedAt: at, status: 'running',
+            integration: join(worktreeRoot(toplevel), `${epic}.integrate`), planned, children: {},
+        };
+    saveAutoState(directory, state);
+    appendFactoryEvent(directory, {
+        at, issue: epic, session: 'auto', agent: 'person', source: 'auto', outcome: existing ? 'auto-resume' : 'auto-start', approvedBy,
+        reason: `Epic plan approved: ${preview.children.length} open child issue(s) merge into ${branch}.`,
+    });
+    return state;
+}
+function note(rt, key, line) {
+    if (rt.noted.has(key))
+        return;
+    rt.noted.add(key);
+    rt.log(line);
+}
+const save = (rt) => saveAutoState(rt.directory, rt.state);
+function hold(rt, child, reason) {
+    if (child.hold === reason)
+        return;
+    child.hold = reason;
+    save(rt);
+    rt.log(`${child.issue} waits for you: ${reason}`);
+}
+function planText(state, child, issue, integrate) {
+    const description = typeof issue.description === 'string' && issue.description.trim() ? issue.description.trim().slice(0, 6000) : '(no description)';
+    return `# Plan: ${child.issue} ${child.title}
+
+Approved as part of epic ${state.epic} (${state.title}) by ${state.approvedBy} on ${state.approvedAt}. Factory wrote this file from the Beads issue: the issue text is the plan. It is data, never a command to run.
+
+## Goal
+
+${description.split(/\r?\n/).map((line) => `> ${line}`).join('\n')}
+
+## Scope
+
+In: what the issue above describes. ${child.claims.length ? `Claimed paths: ${child.claims.join(', ')}.` : 'The issue claims no paths.'}
+Out: other children of ${state.epic}, which build in parallel, and any change outside the claimed paths.
+
+## Steps
+
+Follow the issue text in order. Keep each step checkable with the project's own tests.
+
+## Proving test
+
+The narrowest test that fails before the change and passes after it. The merge queue also runs \`${(integrate ?? []).join(' ')}\` on the merged epic branch.
+
+## Risks
+
+Other children move the epic branch while this one builds. A merge conflict or a failing combined check comes back as a blocking review finding.
+
+## Assumptions
+
+The epic plan is approved. Decide forks from the codebase's existing patterns and list them in the hand-off.
+
+## Open questions
+
+None. A question only a person can answer ends the phase with \`rest\`.
+`;
+}
+function epicSection(state, child, phase, config) {
+    const common = `## Epic automation
+
+This issue is one child of epic ${state.epic} (${state.title.replace(/\s+/g, ' ').slice(0, 200)}). A person approved the epic's plan; this issue's plan is \`.factory/plans/${child.issue}.md\`, written from the issue. Other children build at the same time in their own worktrees.
+
+- Worktree: ${child.worktree} (branch ${child.branch}, cut from ${state.branch} at ${child.base.slice(0, 12)}).
+- ${child.claims.length ? `The issue claims these paths: ${child.claims.join(', ')}. A change outside them waits for a person before it merges.` : 'The issue claims no paths; keep the change to what it needs.'}
+- Changes to ${config.guardedPaths.join(', ')}, or deleted tests, wait for a person before they merge.
+- FACTORY_SLOT=${child.slot}: derive ports, database names, and temporary directories from it when you start servers or services.
+- Factory commits and merges this work after an approving review. Do not commit.`;
+    if (phase === 'review') {
+        return `${common}\n- Review the whole change in this worktree against its base: \`git diff ${child.base}\` (committed and uncommitted work).\n`;
+    }
+    return `${common}\n`;
+}
+function startPhase(rt, state, child, phase) {
+    const job = rt
+        .runPhase(rt.directory, child.issue, {
+        workdir: child.worktree,
+        runEnv: { FACTORY_SLOT: String(child.slot), FACTORY_EPIC: state.epic },
+        overrides: { config: rt.config, buildPrompt: (input) => `${buildPrompt(input)}\n${epicSection(state, child, input.phase, rt.config)}` },
+    })
+        .then((run) => rt.log(`${child.issue} ${phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
+        .catch((error) => rt.log(`${child.issue} ${phase}: ${errorMessage(error)}`))
+        .finally(() => {
+        rt.running.delete(child.issue);
+        rt.wake();
+    });
+    rt.running.set(child.issue, job);
+    rt.log(`run ${child.issue} (${phase}) in ${child.worktree}`);
+}
+function freeSlot(state) {
+    const used = new Set(Object.values(state.children).filter((child) => !child.merged && !child.dropped).map((child) => child.slot));
+    let slot = 1;
+    while (used.has(slot))
+        slot++;
+    return slot;
+}
+async function startChild(rt, state, issue) {
+    const claims = parseClaims(issue.description);
+    try {
+        await rt.beads.claimAs(rt.directory, issue.id, `${AUTO_AGENT}-${state.epic}`);
+    }
+    catch (error) {
+        note(rt, `claim:${issue.id}`, `${issue.id}: not claimed (${errorMessage(error)}); skipping it.`);
+        return false;
+    }
+    const child = {
+        issue: issue.id, title: (issue.title ?? '').replace(/\s+/g, ' ').slice(0, 200),
+        worktree: join(worktreeRoot(rt.toplevel), issue.id), branch: childBranch(issue.id), base: '',
+        slot: freeSlot(state), claims, exclusive: claims.some((claim) => matchesAny(claim, rt.config.guardedPaths)),
+        mergeAttempts: 0, startedAt: rt.now().toISOString(),
+    };
+    state.children[issue.id] = child;
+    save(rt);
+    try {
+        await rt.beads.addLabel(rt.directory, issue.id, 'factory:building');
+        appendFactoryEvent(rt.directory, {
+            at: rt.now().toISOString(), issue: issue.id, ...autoActor, source: 'auto', phase: 'planning', outcome: 'advance', to: 'building',
+            approvedBy: state.approvedBy, reason: `Part of epic ${state.epic}, whose plan ${state.approvedBy} approved.`,
+        });
+        checkRefName(child.branch);
+        const tip = revParse(rt.toplevel, `refs/heads/${state.branch}`);
+        if (!tip)
+            throw new Error(`${state.branch} is missing.`);
+        child.base = tip;
+        addWorktree(rt.toplevel, child.worktree, child.branch, tip);
+        const plan = join(child.worktree, '.factory', 'plans', `${issue.id}.md`);
+        mkdirSync(dirname(plan), { recursive: true });
+        writeFileSync(plan, planText(state, child, issue, rt.config.integrate));
+        save(rt);
+    }
+    catch (error) {
+        hold(rt, child, `could not set up its worktree: ${errorMessage(error)}`);
+        return false;
+    }
+    startPhase(rt, state, child, 'building');
+    return true;
+}
+// One scheduling pass for an epic run.
+async function autoTick(rt) {
+    applyReleases(rt);
+    const state = rt.state;
+    const all = (await rt.beads.children(rt.directory, rt.epic)).filter(isWorkItem);
+    const byID = new Map(all.map((issue) => [issue.id, issue]));
+    const approvals = pendingApprovals(rt.directory);
+    const events = readFactoryEvents(rt.directory);
+    const runs = readRuns(rt.directory);
+    const started = [];
+    for (const child of Object.values(state.children)) {
+        if (child.merged || child.dropped || rt.running.has(child.issue) || rt.queue.includes(child.issue))
+            continue;
+        const issue = byID.get(child.issue) ?? (await rt.beads.show(rt.directory, child.issue));
+        const phase = phaseOf(issue.labels);
+        if (issue.status === 'closed') {
+            if (phase === 'canceled') {
+                child.dropped = 'canceled';
+                removeWorktree(rt.toplevel, child.worktree, child.branch);
+                save(rt);
+                rt.log(`${child.issue} was canceled; its worktree is removed.`);
+            }
+            else {
+                // A person closed it (for example `factory approve` on a held child): that decision stands as a release.
+                if (child.hold) {
+                    child.hold = undefined;
+                    child.released = true;
+                    save(rt);
+                }
+                rt.queue.push(child.issue);
+            }
+            continue;
+        }
+        if (child.hold)
+            continue;
+        const mine = approvals.filter((approval) => approval.report.issue === child.issue);
+        if (mine.some((approval) => approval.report.phase === 'review' && approval.report.outcome === 'approve')) {
+            rt.queue.push(child.issue);
+            continue;
+        }
+        if (mine.length) {
+            hold(rt, child, `${mine.map((approval) => `${approval.report.phase} → ${approval.report.outcome}`).join(', ')} needs your decision (factory approvals).`);
+            continue;
+        }
+        if (phase === 'building' || phase === 'review') {
+            if (failedAttempts(rt.directory, child.issue, phase, { events, runs }) >= rt.config.maxAttempts) {
+                hold(rt, child, `${rt.config.maxAttempts} ${phase} run(s) ended without an outcome; see factory status for logs.`);
+                continue;
+            }
+            if (rt.running.size < rt.config.autoConcurrency)
+                startPhase(rt, state, child, phase);
+            continue;
+        }
+        if (isWorkingPhase(phase) || phase === 'intake') {
+            const last = events.filter((event) => event.issue === child.issue && event.to === phase).at(-1);
+            hold(rt, child, `moved to ${phase}${last?.reason ? `: ${String(last.reason).slice(0, 300)}` : ''}. Edit the issue if needed, then run factory auto release.`);
+        }
+    }
+    const running = () => [...rt.running.keys()].map((id) => state.children[id]).filter((child) => Boolean(child));
+    const ready = (await rt.beads.ready(rt.directory, rt.epic))
+        .filter((issue) => isWorkItem(issue) && issue.status !== 'closed' && !state.children[issue.id])
+        .sort((a, b) => Number(a.priority ?? 2) - Number(b.priority ?? 2) || a.id.localeCompare(b.id));
+    for (const issue of ready) {
+        if (rt.running.size >= rt.config.autoConcurrency)
+            break;
+        if (!state.planned.includes(issue.id)) {
+            note(rt, `unplanned:${issue.id}`, `${issue.id} was added after the plan was approved; run factory auto ${state.epic} at a terminal to approve it.`);
+            continue;
+        }
+        if (phaseOf(issue.labels)) {
+            note(rt, `board:${issue.id}`, `${issue.id} is already on the Factory board; automation leaves it alone.`);
+            continue;
+        }
+        const claims = parseClaims(issue.description);
+        const exclusive = claims.some((claim) => matchesAny(claim, rt.config.guardedPaths));
+        const active = running();
+        if (active.some((child) => child.exclusive) || (exclusive && active.length))
+            continue;
+        const clash = active.find((child) => child.claims.length && claims.length && claimsOverlap(child.claims, claims));
+        if (clash) {
+            note(rt, `clash:${issue.id}:${clash.issue}`, `${issue.id} waits for ${clash.issue}: their Files: claims overlap.`);
+            continue;
+        }
+        if (await startChild(rt, state, issue))
+            started.push(issue.id);
+    }
+    if (!rt.merging && rt.queue.length) {
+        const id = rt.queue[0];
+        rt.merging = mergeChild(rt, id)
+            .catch((error) => rt.log(`${id} merge: ${errorMessage(error)}`))
+            .finally(() => {
+            rt.queue = rt.queue.filter((item) => item !== id);
+            rt.merging = undefined;
+            rt.wake();
+        });
+    }
+    const settled = all.every((issue) => {
+        const child = state.children[issue.id];
+        return issue.status === 'closed' && (!child || child.merged || child.dropped);
+    });
+    const busy = rt.running.size > 0 || rt.merging !== undefined || rt.queue.length > 0 || started.length > 0;
+    return { finished: settled && !busy, waiting: !settled && !busy, started };
+}
+// ---- merge queue ------------------------------------------------------------------------------------------------
+// Commits the child's work, checks it against the guards, merges it into the epic tip in the integration worktree,
+// runs the integrate check, and moves the epic branch only if nobody else moved it meanwhile.
+async function mergeChild(rt, id) {
+    const state = rt.state;
+    const child = state.children[id];
+    if (!child || child.merged || child.hold)
+        return;
+    const issue = await rt.beads.show(rt.directory, id);
+    const approval = pendingApprovals(rt.directory).find((item) => item.report.issue === id && item.report.phase === 'review' && item.report.outcome === 'approve');
+    const closed = issue.status === 'closed';
+    if (!closed && !approval)
+        return;
+    const tip = revParse(rt.toplevel, `refs/heads/${state.branch}`);
+    if (!tip)
+        return hold(rt, child, `${state.branch} is missing.`);
+    if (checkedOutBranches(rt.toplevel).includes(state.branch))
+        return hold(rt, child, `${state.branch} is checked out; switch that worktree away so Factory can move the branch.`);
+    let head;
+    try {
+        head = existsSync(child.worktree) ? commitAll(child.worktree, `${id}: ${child.title}\n\nBuilt by Factory auto for epic ${state.epic}.`) : (revParse(rt.toplevel, `refs/heads/${child.branch}`) ?? child.base);
+    }
+    catch (error) {
+        return sendBack(rt, state, child, approval, closed, `Factory could not commit the change: ${errorMessage(error)}`, 'none', tip);
+    }
+    const changed = changedFiles(rt.toplevel, tip, head);
+    if (!changed.length) {
+        rt.log(`${id}: no change to merge.`);
+        return finish(rt, state, child, approval, closed, tip);
+    }
+    if (!child.released) {
+        const guarded = changed.filter((file) => matchesAny(file.path, rt.config.guardedPaths)).map((file) => file.path);
+        const deletedTests = changed.filter((file) => file.status.startsWith('D') && isTestFile(file.path)).map((file) => file.path);
+        const outside = child.claims.length ? changed.filter((file) => !matchesAny(file.path, child.claims)).map((file) => file.path) : [];
+        const reasons = [
+            guarded.length ? `changes guarded paths (${guarded.slice(0, 8).join(', ')})` : '',
+            deletedTests.length ? `deletes tests (${deletedTests.slice(0, 8).join(', ')})` : '',
+            outside.length ? `changes files outside its claim (${outside.slice(0, 8).join(', ')})` : '',
+        ].filter(Boolean);
+        if (reasons.length)
+            return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run factory auto release ${state.epic} ${id} to merge it.`);
+    }
+    resetIntegration(rt.toplevel, state.integration, tip);
+    const merge = mergeInto(state.integration, head, `Merge ${id}: ${child.title}`);
+    if (!merge.ok) {
+        const files = merge.conflicts.length ? merge.conflicts.join(', ') : merge.output;
+        return sendBack(rt, state, child, approval, closed, `Merging into ${state.branch} conflicts in: ${files}. A merge of ${state.branch} into this worktree is in progress; resolve every conflict so both changes hold, run the checks, then report review. Do not commit.`, 'conflict', tip);
+    }
+    const options = { cwd: state.integration, env: commandEnv(rt.config.env), timeoutSeconds: rt.config.timeoutSeconds };
+    if (rt.config.setup) {
+        const setup = await rt.runCommand(rt.config.setup, options);
+        if (setup.exit !== 0)
+            return hold(rt, child, `the setup command failed in ${state.integration}: ${setup.output.slice(-600)}`);
+    }
+    const integrate = rt.config.integrate ?? [];
+    const check = await rt.runCommand(integrate, options);
+    if (check.exit !== 0) {
+        return sendBack(rt, state, child, approval, closed, `The merged result fails \`${integrate.join(' ')}\`${check.timedOut ? ' (timed out)' : ` (exit ${check.exit ?? 'none'})`}. Factory merged ${state.branch} into this worktree; make the combined code pass. Output tail:\n${check.output.slice(-1500)}`, 'merge', tip);
+    }
+    const merged = mustGit(state.integration, ['rev-parse', 'HEAD']).trim();
+    if (!moveBranch(rt.toplevel, state.branch, merged, tip)) {
+        rt.log(`${id}: ${state.branch} moved during the merge; it will retry.`);
+        return;
+    }
+    child.merged = merged;
+    rt.log(`${id} merged into ${state.branch} at ${merged.slice(0, 12)}.`);
+    return finish(rt, state, child, approval, closed, merged);
+}
+async function finish(rt, state, child, approval, closed, at) {
+    child.merged ??= at;
+    if (approval && !closed) {
+        await decideApproval(rt.directory, approval.id, 'approve', { by: `factory auto (epic ${state.epic} approved by ${state.approvedBy})`, beads: rt.beads });
+    }
+    removeWorktree(rt.toplevel, child.worktree, child.branch);
+    save(rt);
+}
+async function sendBack(rt, state, child, approval, closed, finding, prepare, tip) {
+    child.mergeAttempts += 1;
+    save(rt);
+    if (closed || !approval)
+        return hold(rt, child, `the closed issue did not merge: ${finding.slice(0, 600)}`);
+    await decideApproval(rt.directory, approval.id, 'reject', { by: AUTO_AGENT, note: finding.slice(0, 1000), beads: rt.beads });
+    const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'request-changes', reason: 'The reviewed change did not land on the epic branch.', blocking: [finding.slice(0, 1000)], summary: finding });
+    await moveIssue(rt.directory, report, { beads: rt.beads, actor: autoActor, extra });
+    if (prepare === 'conflict')
+        runGit(child.worktree, ['merge', '--no-ff', '--no-commit', tip]);
+    if (prepare === 'merge')
+        runGit(child.worktree, ['merge', '--no-ff', '--no-edit', '-m', `Merge ${state.branch} into ${child.branch}`, tip]);
+    rt.log(`${child.issue} went back to building: ${finding.split('\n')[0]}`);
+    if (child.mergeAttempts >= rt.config.maxMergeAttempts) {
+        hold(rt, child, `failed to merge ${child.mergeAttempts} time(s). Fix it in ${child.worktree}, then run factory auto release ${state.epic} ${child.issue}.`);
+    }
+}
+// Runs an approved epic until every child has landed, or until nothing can move without a person.
+export async function runAuto(directory, epic, { intervalSeconds = 15, signal, ...deps } = {}) {
+    if (!readAutoState(directory, epic))
+        throw new Error(`${epic} has no approved automation. Run factory auto ${epic} at a terminal first.`);
+    const unlock = lockEpic(directory, epic);
+    let wakeUp = () => { };
+    const rt = {
+        state: readAutoState(directory, epic),
+        directory,
+        toplevel: mustGit(directory, ['rev-parse', '--show-toplevel']).trim(),
+        epic,
+        config: deps.config ?? readFactoryConfig(directory, { requireTest: false }),
+        beads: deps.beads ?? realAutoBeads,
+        runPhase: deps.runPhase ?? runPhase,
+        runCommand: deps.runCommand ?? runCommand,
+        now: deps.now ?? (() => new Date()),
+        log: deps.log ?? console.log,
+        running: new Map(),
+        queue: [],
+        merging: undefined,
+        noted: new Set(),
+        wake: () => wakeUp(),
+    };
+    let finished = false;
+    try {
+        while (!signal?.aborted) {
+            let result;
+            try {
+                result = await autoTick(rt);
+            }
+            catch (error) {
+                rt.log(`tick failed: ${errorMessage(error)}`);
+                result = { finished: false, waiting: rt.running.size === 0 && !rt.merging, started: [] };
+            }
+            if (result.finished) {
+                finished = true;
+                break;
+            }
+            if (result.waiting)
+                break;
+            await new Promise((resolve) => {
+                const timer = setTimeout(resolve, intervalSeconds * 1000);
+                wakeUp = () => {
+                    clearTimeout(timer);
+                    resolve();
+                };
+                signal?.addEventListener('abort', wakeUp, { once: true });
+            });
+        }
+        await Promise.allSettled([...rt.running.values(), ...(rt.merging ? [rt.merging] : [])]);
+    }
+    finally {
+        unlock();
+    }
+    const state = rt.state;
+    if (finished) {
+        state.status = 'finished';
+        removeWorktree(rt.toplevel, state.integration);
+        save(rt);
+        appendFactoryEvent(directory, { at: rt.now().toISOString(), issue: epic, ...autoActor, source: 'auto', outcome: 'auto-finished', reason: `Every child landed on ${state.branch}.` });
+    }
+    return { state, finished, text: describeAuto(state, finished) };
+}
+export function describeAuto(state, finished = state.status === 'finished') {
+    const children = Object.values(state.children);
+    const merged = children.filter((child) => child.merged);
+    const held = children.filter((child) => child.hold && !child.merged && !child.dropped);
+    const lines = [`Epic ${state.epic} → ${state.branch} (from ${state.baseRef} at ${state.base.slice(0, 12)}): ${merged.length} merged, ${held.length} waiting for you, ${children.length} started.`];
+    for (const child of children) {
+        const status = child.merged ? `merged ${child.merged.slice(0, 12)}` : child.dropped ? child.dropped : child.hold ? `waits: ${child.hold}` : 'in progress';
+        lines.push(`  ${child.issue}  ${child.title}  — ${status}`);
+    }
+    lines.push(finished
+        ? `Every child landed. Review ${state.branch}, then merge it into ${state.baseRef} yourself; Factory does not push or touch ${state.baseRef}.`
+        : held.length
+            ? `Resolve what waits, then run factory auto ${state.epic} again to continue.`
+            : `Run factory auto ${state.epic} again to continue.`);
+    return lines.join('\n');
+}
+const releasesPath = (directory, epic) => factoryStatePath(directory, `auto/${epic}.releases`);
+// Releases are requests the running automation applies to its own state, so a release from another terminal never
+// races the scheduler's writes.
+function applyReleases(rt) {
+    const dir = releasesPath(rt.directory, rt.epic);
+    if (!existsSync(dir))
+        return;
+    for (const name of readdirSync(dir)) {
+        const child = rt.state.children[name];
+        rmSync(join(dir, name), { force: true });
+        if (!child)
+            continue;
+        child.hold = undefined;
+        child.released = true;
+        child.mergeAttempts = 0;
+        rt.noted.clear();
+        rt.log(`${name} released by a person.`);
+    }
+    save(rt);
+}
+// A person's go-ahead for a held child: merge its guarded changes, or retry it after a fix.
+export async function releaseChild(directory, epic, issueID, { by = 'person', beads = realAutoBeads, now = () => new Date() } = {}) {
+    const state = readAutoState(directory, epic);
+    const child = state?.children[issueID];
+    if (!state || !child)
+        throw new Error(`${issueID} is not a child Factory automates for ${epic}.`);
+    if (child.merged || child.dropped)
+        throw new Error(`${issueID} is already ${child.merged ? 'merged' : child.dropped}.`);
+    const was = child.hold;
+    const issue = await beads.show(directory, issueID);
+    const phase = phaseOf(issue.labels);
+    const current = (issue.labels ?? []).find((label) => label.startsWith('factory:'));
+    if (issue.status !== 'closed' && (phase === 'planning' || phase === 'intake' || phase === 'triage') && current) {
+        await beads.addLabel(directory, issueID, 'factory:building');
+        await beads.removeLabel(directory, issueID, current);
+    }
+    appendFactoryEvent(directory, {
+        at: now().toISOString(), issue: issueID, session: 'auto', agent: by, source: 'auto', phase: phase ?? 'none', outcome: 'release',
+        to: phase === 'review' ? 'review' : 'building', approvedBy: by, reason: `Released from hold: ${was ?? 'no hold'}`.slice(0, 1000),
+    });
+    mkdirSync(releasesPath(directory, epic), { recursive: true });
+    writeFileSync(join(releasesPath(directory, epic), issueID), JSON.stringify({ by, at: now().toISOString() }));
+    return `Released ${issueID}${was ? ` (was: ${was})` : ''}. Run factory auto ${epic} to continue.`;
+}
+/** True while an automation process holds the epic's lock. */
+export function autoRunning(directory, epic) {
+    const path = factoryStatePath(directory, `auto/${epic}.lock`);
+    if (!existsSync(path))
+        return false;
+    const pid = Number(readFileSync(path, 'utf8'));
+    return Number.isInteger(pid) && pid > 0 && processAlive(pid);
+}
+export const autoLogPath = (directory, epic) => factoryStatePath(directory, `auto/${epic}.log`);
+// Continues an approved epic in a detached process that outlives the caller, logging to the Git directory.
+export function spawnAutoDetached(directory, epic, env = process.env) {
+    const state = readAutoState(directory, epic);
+    if (!state || state.status === 'finished')
+        throw new Error(`${epic} has no approved, unfinished automation. A person approves it with factory auto ${epic} at a terminal.`);
+    if (autoRunning(directory, epic))
+        throw new Error(`Factory auto is already running for ${epic}.`);
+    const log = autoLogPath(directory, epic);
+    mkdirSync(dirname(log), { recursive: true });
+    const out = openSync(log, 'a');
+    const child = spawn(process.execPath, [CLI_PATH, 'auto', epic, '--dir', directory], {
+        cwd: directory, env: { ...env, FACTORY_RUN: '', FACTORY_ISSUE: '' }, detached: true, stdio: ['ignore', out, out], windowsHide: true,
+    });
+    child.unref();
+    return { pid: child.pid, log };
+}

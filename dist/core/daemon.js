@@ -1,4 +1,5 @@
 import { pendingApprovals } from './approvals.js';
+import { autoManagedIssues } from './auto.js';
 import { readBeadsIssue } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig } from './config.js';
@@ -49,10 +50,12 @@ export async function tick(directory, { running = new Map(), overrides = {}, log
     const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
     const board = await (overrides.collectBoard ?? collectBoard)(directory);
     const started = [];
+    // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.
+    const managed = autoManagedIssues(directory);
     for (const card of runnable(board, config)) {
         if (running.size >= config.concurrency)
             break;
-        if (running.has(card.id))
+        if (running.has(card.id) || managed.has(card.id))
             continue;
         if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building'))
             continue;

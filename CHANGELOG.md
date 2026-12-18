@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Epic automation: `factory auto-plan`, `factory auto`, `factory auto-status`, `factory auto-release`, and the OpenCode `factory_auto` tool. A person approves a Beads epic's plan once (`bd swarm validate` waves and `Files:` claims). Factory then builds ready children in parallel git worktrees beside the checkout, reviews each, and lands it on `factory/<epic>` through a serial merge queue. The queue runs the committed `integrate` command on the merged result and moves the branch with a compare-and-swap. Guarded paths, deleted tests, out-of-claim edits, and repeated failures wait for a person.
+- `factory.json` settings `integrate`, `autoConcurrency` (default 3), `maxMergeAttempts` (default 2), and `guardedPaths`.
+
+### Changed
+
+- Factory state resolves through the common Git directory, so runs in linked worktrees share the board, approvals, and receipts.
+- Beads writes take a cross-process lock (`.git/factory/beads.lock`), because parallel runs report outcomes at the same time.
+- `factory daemon` skips issues that an unfinished epic automation owns.
+
 ## 0.8.3
 
 ### Changed
