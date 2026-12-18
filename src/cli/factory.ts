@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { pendingApprovals } from '../core/approvals.ts'
-import { autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.ts'
+import { CONFIG_APPROVER, autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.ts'
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict, type Approver } from '../core/board.ts'
 import { CONFIG_PATH } from '../core/config.ts'
 import { collectBoard, runDaemon, type Board } from '../core/daemon.ts'
@@ -34,7 +34,8 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
 Epic automation (a Beads epic whose children and dependencies are the plan):
   factory auto-plan <epic>                   show the waves, claims, and anything that blocks a start
   factory auto <epic> [--interval 15]        approve the plan once (interactive terminal), then build children in
-                                             parallel worktrees and merge each into factory/<epic>; rerun to resume
+                                             parallel worktrees and merge each into factory/<epic>; rerun to resume.
+                                             With "autoApprove": true committed in factory.json, no person is asked
   factory auto-status [epic]                 show each automated epic and what waits for you
   factory auto-release <epic> <issue>        let a held child merge or retry (interactive terminal only)
 
@@ -305,7 +306,11 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
       const preview = await previewEpic(directory, epic)
       if (preview.problems.length) throw new Error(preview.text)
       const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id))
-      if (!existing || existing.status === 'finished' || unapproved.length) {
+      if ((!existing || existing.status === 'finished' || unapproved.length) && preview.autoApprove) {
+        // Full auto: the committed config approves the plan, so no person is asked.
+        console.log(preview.text)
+        await startEpic(directory, epic, { approvedBy: CONFIG_APPROVER })
+      } else if (!existing || existing.status === 'finished' || unapproved.length) {
         // Approving the plan is a person's decision, made once per epic (and again for children added later).
         if (!interactive(env)) {
           throw new Error(`${epic} needs a person to approve its plan${existing ? ` (${unapproved.map((child) => child.id).join(', ')} not yet approved)` : ''}. Run factory auto ${epic} at an interactive terminal.`)

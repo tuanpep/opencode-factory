@@ -84,7 +84,7 @@ When the user asks to build or implement a Beads epic whose children and depende
 
 1. Call `factory_auto` with `action: plan` and the epic ID. Show the person the waves, each child's `Files:` claim, and anything under "Cannot start". Children without a `Files:` line still run, but claims let Factory keep overlapping children apart; offer to add them.
 2. If nothing blocks, call `action: start`. The host asks the person to approve the plan once. A background process then claims ready children, builds each in its own worktree beside the checkout (up to `autoConcurrency` at once), reviews it, commits it, and merges it into `factory/<epic>` only after the committed `integrate` check passes on the merged result. It never pushes and never touches the person's branch.
-3. Say in one line what started and end your response. When asked, call `action: status` and relay what waits for the person: guarded paths, deleted tests, edits outside a claim, or repeated merge failures. They release a child with `factory auto-release <epic> <issue>` at a terminal, and merge `factory/<epic>` into their branch themselves.
+3. Say in one line what started and end your response. When asked, call `action: status` and relay what waits for the person: guarded paths, deleted tests, edits outside a claim, or repeated merge failures. They release a child with `factory auto-release <epic> <issue>` at a terminal, and merge `factory/<epic>` into their branch themselves. With `"autoApprove": true` in the committed `factory.json`, step 2 asks nobody and nothing waits for approval; only repeated failures stop a child.
 
 ## Waiting on children
 

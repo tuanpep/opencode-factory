@@ -32,6 +32,11 @@ export interface FactoryConfig {
     guardedPaths: string[];
     /** Minutes without new log output before the web board flags a run as stuck. */
     stuckMinutes: number;
+    /**
+     * Full auto: `factory auto` starts an epic and decides every approval itself (plan, late children, done and
+     * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
+     */
+    autoApprove: boolean;
 }
 export declare const DEFAULT_GUARDED_PATHS: string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;

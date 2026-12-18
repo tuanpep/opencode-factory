@@ -1,5 +1,5 @@
 // OpenCode adapter for epic automation in core/auto.ts.
-import { autoLogPath, autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, spawnAutoDetached, startEpic } from '../core/auto.js';
+import { CONFIG_APPROVER, autoLogPath, autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, spawnAutoDetached, startEpic } from '../core/auto.js';
 import { sessionDirectory } from './board.js';
 import { addFactoryTool, assertAction } from './tool.js';
 export async function factoryAuto(ctx, { sessionID, input, context, overrides = {} }) {
@@ -28,9 +28,15 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
     const existing = readAutoState(directory, epic);
     const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id));
     if (!existing || existing.status === 'finished' || unapproved.length) {
-        // The host asks the person, once per epic: this is the plan approval.
-        await assertAction(ctx, { sessionID, context, action: 'factory_auto', resource: `approve:${epic}` });
-        await startEpic(directory, epic, { ...overrides.deps, approvedBy: `person (opencode session ${sessionID})` });
+        if (preview.autoApprove) {
+            // Full auto: the committed config approves the plan; nobody is asked.
+            await startEpic(directory, epic, { ...overrides.deps, approvedBy: CONFIG_APPROVER });
+        }
+        else {
+            // The host asks the person, once per epic: this is the plan approval.
+            await assertAction(ctx, { sessionID, context, action: 'factory_auto', resource: `approve:${epic}` });
+            await startEpic(directory, epic, { ...overrides.deps, approvedBy: `person (opencode session ${sessionID})` });
+        }
     }
     const { pid, log } = (overrides.spawn ?? spawnAutoDetached)(directory, epic, env);
     return `Factory auto is building ${epic} in the background (process ${pid ?? 'unknown'}). Children merge into factory/${epic}; nothing is pushed and your branch is untouched. Log: ${log}. Check progress with factory_auto action status.\n\n${preview.text}`;

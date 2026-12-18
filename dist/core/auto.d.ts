@@ -22,6 +22,8 @@ export interface ChildState {
     hold?: string;
     /** A person allowed its guarded or out-of-claim changes to merge. */
     released?: boolean;
+    /** Times full auto put it back to building after it left for planning, triage, or intake. */
+    autoReturns?: number;
 }
 export interface AutoState {
     epic: string;
@@ -67,7 +69,11 @@ export interface EpicPreview {
     children: BeadsIssue[];
     problems: string[];
     text: string;
+    /** `autoApprove` in the committed config: the plan starts without a person. */
+    autoApprove: boolean;
 }
+/** Who approved the plan when the committed config approves it. */
+export declare const CONFIG_APPROVER = "factory auto (autoApprove in the committed Factory config)";
 export declare function previewEpic(directory: string, epic: string, deps?: AutoDeps): Promise<EpicPreview>;
 export interface StartOptions extends AutoDeps {
     approvedBy: string;

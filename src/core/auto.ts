@@ -56,6 +56,8 @@ export interface ChildState {
   hold?: string
   /** A person allowed its guarded or out-of-claim changes to merge. */
   released?: boolean
+  /** Times full auto put it back to building after it left for planning, triage, or intake. */
+  autoReturns?: number
 }
 
 export interface AutoState {
@@ -203,7 +205,12 @@ export interface EpicPreview {
   children: BeadsIssue[]
   problems: string[]
   text: string
+  /** `autoApprove` in the committed config: the plan starts without a person. */
+  autoApprove: boolean
 }
+
+/** Who approved the plan when the committed config approves it. */
+export const CONFIG_APPROVER = 'factory auto (autoApprove in the committed Factory config)'
 
 // Everything a person needs to approve the epic plan, and every reason Factory refuses to start.
 export async function previewEpic(directory: string, epic: string, deps: AutoDeps = {}): Promise<EpicPreview> {
@@ -239,14 +246,20 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
   }
   for (const warning of swarm.warnings ?? []) lines.push(`! ${warning}`)
   if (problems.length) lines.push('', 'Cannot start:', ...problems.map((problem) => `  - ${problem}`))
-  else {
+  else if (config.autoApprove) {
+    lines.push(
+      '',
+      `autoApprove is on in ${config.path}: Factory starts without asking and decides every approval itself. It claims these issues, builds each in a worktree beside this checkout, reviews it, commits it, and merges it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result, guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…) and deleted tests included.`,
+      `It stops only when nothing can move: a child that keeps failing its runs or its merge, or a failing setup command. It never pushes and never touches your current branch.`,
+    )
+  } else {
     lines.push(
       '',
       `Approving lets Factory, without asking again: claim these issues, build each in a worktree beside this checkout, review it, commit it, and merge it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result.`,
       `It holds for you: changes to guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…), deleted tests, edits outside a child's Files: claim, and children that keep failing. It never pushes and never touches your current branch.`,
     )
   }
-  return { epic: issue, swarm, children: open, problems, text: lines.join('\n') }
+  return { epic: issue, swarm, children: open, problems, text: lines.join('\n'), autoApprove: config.autoApprove }
 }
 
 export interface StartOptions extends AutoDeps {
@@ -320,6 +333,22 @@ function hold(rt: Runtime, child: ChildState, reason: string): void {
   rt.log(`${child.issue} waits for you: ${reason}`)
 }
 
+// Full auto: a child that left for planning, triage, or intake goes back to building with the reason in its log,
+// at most maxAttempts times before it waits for a person.
+async function returnToBuilding(rt: Runtime, child: ChildState, issue: BeadsIssue, phase: string, why: unknown): Promise<void> {
+  const current = (issue.labels ?? []).find((label) => label.startsWith('factory:'))
+  child.autoReturns = (child.autoReturns ?? 0) + 1
+  save(rt)
+  await rt.beads.addLabel(rt.directory, child.issue, 'factory:building')
+  if (current && current !== 'factory:building') await rt.beads.removeLabel(rt.directory, child.issue, current)
+  const reason = `Back to building from ${phase} (autoApprove, ${child.autoReturns}/${rt.config.maxAttempts})${why ? `: ${String(why).slice(0, 600)}` : ''}`
+  appendFactoryEvent(rt.directory, {
+    at: rt.now().toISOString(), issue: child.issue, ...autoActor, source: 'auto', phase, outcome: 'auto-return', to: 'building',
+    approvedBy: `${AUTO_AGENT} (autoApprove)`, reason,
+  })
+  rt.log(`${child.issue}: ${reason}`)
+}
+
 function planText(state: AutoState, child: ChildState, issue: BeadsIssue, integrate: string[] | undefined): string {
   const description = typeof issue.description === 'string' && issue.description.trim() ? issue.description.trim().slice(0, 6000) : '(no description)'
   return `# Plan: ${child.issue} ${child.title}
@@ -363,8 +392,8 @@ function epicSection(state: AutoState, child: ChildState, phase: string, config:
 This issue is one child of epic ${state.epic} (${state.title.replace(/\s+/g, ' ').slice(0, 200)}). A person approved the epic's plan; this issue's plan is \`.factory/plans/${child.issue}.md\`, written from the issue. Other children build at the same time in their own worktrees.
 
 - Worktree: ${child.worktree} (branch ${child.branch}, cut from ${state.branch} at ${child.base.slice(0, 12)}).
-- ${child.claims.length ? `The issue claims these paths: ${child.claims.join(', ')}. A change outside them waits for a person before it merges.` : 'The issue claims no paths; keep the change to what it needs.'}
-- Changes to ${config.guardedPaths.join(', ')}, or deleted tests, wait for a person before they merge.
+- ${child.claims.length ? `The issue claims these paths: ${child.claims.join(', ')}. ${config.autoApprove ? 'Stay inside them.' : 'A change outside them waits for a person before it merges.'}` : 'The issue claims no paths; keep the change to what it needs.'}
+- ${config.autoApprove ? `No person reviews this run: Factory approves its outcomes itself. Change ${config.guardedPaths.join(', ')}, or delete tests, only when the issue needs it, and say why in the hand-off.` : `Changes to ${config.guardedPaths.join(', ')}, or deleted tests, wait for a person before they merge.`}
 - FACTORY_SLOT=${child.slot}: derive ports, database names, and temporary directories from it when you start servers or services.
 - Factory commits and merges this work after an approving review. Do not commit.`
   if (phase === 'review') {
@@ -503,6 +532,18 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
       rt.queue.push(child.issue)
       continue
     }
+    if (mine.length && rt.config.autoApprove) {
+      // Full auto: decide it now; the next pass sees the issue closed or canceled.
+      for (const approval of mine) {
+        try {
+          await decideApproval(rt.directory, approval.id, 'approve', { by: `${AUTO_AGENT} (autoApprove)`, beads: rt.beads })
+          rt.log(`${child.issue}: approved ${approval.report.phase} → ${approval.report.outcome} (autoApprove).`)
+        } catch (error) {
+          hold(rt, child, `${approval.report.phase} → ${approval.report.outcome} could not be applied: ${errorMessage(error)}`)
+        }
+      }
+      continue
+    }
     if (mine.length) {
       hold(rt, child, `${mine.map((approval) => `${approval.report.phase} → ${approval.report.outcome}`).join(', ')} needs your decision (factory approvals).`)
       continue
@@ -517,6 +558,10 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
     }
     if (isWorkingPhase(phase) || phase === 'intake') {
       const last = events.filter((event) => event.issue === child.issue && event.to === phase).at(-1)
+      if (rt.config.autoApprove && (child.autoReturns ?? 0) < rt.config.maxAttempts) {
+        await returnToBuilding(rt, child, issue, phase, last?.reason)
+        continue
+      }
       hold(rt, child, `moved to ${phase}${last?.reason ? `: ${String(last.reason).slice(0, 300)}` : ''}. Edit the issue if needed, then run factory auto release.`)
     }
   }
@@ -527,6 +572,11 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
     .sort((a, b) => Number(a.priority ?? 2) - Number(b.priority ?? 2) || a.id.localeCompare(b.id))
   for (const issue of ready) {
     if (rt.running.size >= rt.config.autoConcurrency) break
+    if (!state.planned.includes(issue.id) && rt.config.autoApprove) {
+      state.planned.push(issue.id)
+      save(rt)
+      rt.log(`${issue.id} joined the plan after it started (autoApprove).`)
+    }
     if (!state.planned.includes(issue.id)) {
       note(rt, `unplanned:${issue.id}`, `${issue.id} was added after the plan was approved; run factory auto ${state.epic} at a terminal to approve it.`)
       continue
@@ -603,7 +653,13 @@ async function mergeChild(rt: Runtime, id: string): Promise<void> {
       deletedTests.length ? `deletes tests (${deletedTests.slice(0, 8).join(', ')})` : '',
       outside.length ? `changes files outside its claim (${outside.slice(0, 8).join(', ')})` : '',
     ].filter(Boolean)
-    if (reasons.length) return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run factory auto release ${state.epic} ${id} to merge it.`)
+    if (reasons.length && rt.config.autoApprove) {
+      rt.log(`${id} ${reasons.join('; ')}; merging anyway (autoApprove).`)
+      appendFactoryEvent(rt.directory, {
+        at: rt.now().toISOString(), issue: id, ...autoActor, source: 'auto', outcome: 'auto-approve-merge', approvedBy: `${AUTO_AGENT} (autoApprove)`,
+        reason: `Merged without a person: ${reasons.join('; ')}`.slice(0, 1000),
+      })
+    } else if (reasons.length) return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run factory auto release ${state.epic} ${id} to merge it.`)
   }
 
   resetIntegration(rt.toplevel, state.integration, tip)

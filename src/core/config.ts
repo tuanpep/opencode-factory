@@ -46,6 +46,11 @@ export interface FactoryConfig {
   guardedPaths: string[]
   /** Minutes without new log output before the web board flags a run as stuck. */
   stuckMinutes: number
+  /**
+   * Full auto: `factory auto` starts an epic and decides every approval itself (plan, late children, done and
+   * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
+   */
+  autoApprove: boolean
 }
 
 // Changes that wait for a person before `factory auto` merges them: lockfiles, CI, migrations, auth, the Factory
@@ -126,6 +131,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
     maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),
     stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
+    autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
     guardedPaths: orDefault(
       z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }),
       DEFAULT_GUARDED_PATHS,

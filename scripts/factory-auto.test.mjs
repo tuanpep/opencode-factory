@@ -171,6 +171,57 @@ test('a guarded change waits for a person, and a release lets it merge', async (
   }
 })
 
+test('with autoApprove a guarded change, a done outcome, a replan, and a late child all go on without a person', async () => {
+  const { directory, git, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([
+      { id: 'ep.1', title: 'Deps', description: 'Files: lib.js' },
+      { id: 'ep.2', title: 'Already there', description: 'Files: two.txt' },
+      { id: 'ep.3', title: 'Replans once', description: 'Files: three.txt' },
+    ]))
+    const config = configFor({ autoApprove: true, autoConcurrency: 3 })
+    const replanned = new Set()
+    const approveRun = fakeAgent(beads, (workdir, issue) => {
+      if (issue === 'ep.1') {
+        writeFileSync(join(workdir, 'lib.js'), 'x\n')
+        writeFileSync(join(workdir, 'package-lock.json'), '{}\n')
+      } else writeFileSync(join(workdir, issue === 'ep.3' ? 'three.txt' : 'four.txt'), `${issue}\n`)
+    })
+    const runPhase = async (dir, issue, options) => {
+      const phase = beads.db.get(issue).labels.find((label) => label.startsWith('factory:')).slice(8)
+      const actor = { session: `run-${issue}`, agent: 'factory' }
+      if (issue === 'ep.2' && phase === 'building') {
+        await moveIssue(dir, parseReport({ issue, phase, outcome: 'done', reason: 'Nothing to build.' }, 'factory'), { beads, actor })
+        return { id: 'run', issue, phase, runner: 'fake', startedAt: '', endedAt: '', exit: 0, timedOut: false, result: 'pending-approval', log: '' }
+      }
+      if (issue === 'ep.3' && phase === 'building' && !replanned.has(issue)) {
+        replanned.add(issue)
+        await moveIssue(dir, parseReport({ issue, phase, outcome: 'replan', reason: 'Plan looked wrong.' }, 'factory'), { beads, actor })
+        return { id: 'run', issue, phase, runner: 'fake', startedAt: '', endedAt: '', exit: 0, timedOut: false, result: 'moved', log: '' }
+      }
+      return approveRun(dir, issue, options)
+    }
+    const state = await startEpic(directory, 'ep', { approvedBy: 'config', beads, config })
+    // A child added after the plan was approved joins it.
+    beads.db.set('ep.4', { id: 'ep.4', parent: 'ep', issue_type: 'task', title: 'Late', description: 'Files: four.txt', status: 'open', labels: [], deps: [] })
+    assert.equal(state.planned.includes('ep.4'), false)
+    const lines = []
+    const summary = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.equal(summary.finished, true, lines.join('\n'))
+    assert.deepEqual(git('ls-tree', '--name-only', 'factory/ep').split('\n').sort(), ['check.js', 'four.txt', 'lib.js', 'package-lock.json', 'three.txt'])
+    for (const id of ['ep.1', 'ep.2', 'ep.3', 'ep.4']) assert.equal(beads.db.get(id).status, 'closed', id)
+    const after = readAutoState(directory, 'ep')
+    assert.equal(Object.values(after.children).some((child) => child.hold), false)
+    assert.equal(after.children['ep.3'].autoReturns, 1)
+    const outcomes = readFactoryEvents(directory).map((event) => event.outcome)
+    assert.ok(outcomes.includes('auto-approve-merge'))
+    assert.ok(outcomes.includes('auto-return'))
+    assert.ok(lines.some((line) => /ep\.4 joined the plan/.test(line)))
+  } finally {
+    cleanup()
+  }
+})
+
 test('a merge conflict sends the child back to building with the conflict to resolve', async () => {
   const { directory, git, cleanup } = project({ 'shared.txt': 'base\n' })
   try {
@@ -268,6 +319,30 @@ test('the factory_auto tool asks the person once to approve, then starts the run
     const headless = {}
     await registerFactoryAuto({ ...ctx, tool: { transform: async (fn) => fn({ add: (value) => { headless[value.name] = value } }) } }, { env: { FACTORY_RUN: 'run-1' }, deps: { beads, config }, spawn })
     await assert.rejects(headless.factory_auto.execute({ action: 'start', epic: 'ep' }, { sessionID: 'ses_a', agent: 'factory', messageID: 'm', id: 't' }), /phase run cannot start/)
+  } finally {
+    cleanup()
+  }
+})
+
+test('with autoApprove the factory_auto tool starts the plan without asking', async () => {
+  const { registerFactoryAuto } = await import('../dist/opencode/auto.js')
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+    const config = configFor({ autoApprove: true })
+    const asked = []
+    const tools = {}
+    const ctx = {
+      tool: { transform: async (fn) => fn({ add: (value) => { tools[value.name] = value } }) },
+      permission: { assert: async (input) => { asked.push(input.action) } },
+      session: { get: async () => ({ location: { directory } }) },
+    }
+    await registerFactoryAuto(ctx, { env: {}, deps: { beads, config }, spawn: () => ({ pid: 1, log: 'log' }) })
+    const started = await tools.factory_auto.execute({ action: 'start', epic: 'ep' }, { sessionID: 'ses_a', agent: 'factory', messageID: 'm', id: 't' })
+    assert.match(started.content, /autoApprove is on/)
+    assert.deepEqual(asked, [])
+    assert.match(readAutoState(directory, 'ep').approvedBy, /autoApprove/)
+    assert.throws(() => configFor({ autoApprove: 'yes' }), /autoApprove must be true or false/)
   } finally {
     cleanup()
   }
