@@ -1,0 +1,13 @@
+{
+  "placeholder": "Đi tới issue, lượt chạy, epic hoặc màn hình",
+  "nothingFound": "Không tìm thấy",
+  "action": "Thao tác",
+  "darkTheme": "Chuyển sang chế độ tối",
+  "lightTheme": "Chuyển sang chế độ sáng",
+  "kind": {
+    "screen": "Màn hình",
+    "issue": "Issue",
+    "run": "Lượt chạy",
+    "epic": "Epic"
+  }
+}

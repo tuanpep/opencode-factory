@@ -3,6 +3,7 @@ import type { AbstractIntlMessages } from "next-intl";
 import enApp from "@/messages/en/App.json";
 import enBoard from "@/messages/en/Board.json";
 import enBreadcrumbs from "@/messages/en/Breadcrumbs.json";
+import enCommand from "@/messages/en/Command.json";
 import enCommon from "@/messages/en/Common.json";
 import enEpics from "@/messages/en/Epics.json";
 import enError from "@/messages/en/Error.json";
@@ -16,6 +17,7 @@ import enStatus from "@/messages/en/Status.json";
 import viApp from "@/messages/vi/App.json";
 import viBoard from "@/messages/vi/Board.json";
 import viBreadcrumbs from "@/messages/vi/Breadcrumbs.json";
+import viCommand from "@/messages/vi/Command.json";
 import viCommon from "@/messages/vi/Common.json";
 import viEpics from "@/messages/vi/Epics.json";
 import viError from "@/messages/vi/Error.json";
@@ -33,6 +35,7 @@ const en: Messages = {
   App: enApp,
   Board: enBoard,
   Breadcrumbs: enBreadcrumbs,
+  Command: enCommand,
   Common: enCommon,
   Epics: enEpics,
   Error: enError,
@@ -49,6 +52,7 @@ const vi: Messages = {
   App: viApp,
   Board: viBoard,
   Breadcrumbs: viBreadcrumbs,
+  Command: viCommand,
   Common: viCommon,
   Epics: viEpics,
   Error: viError,

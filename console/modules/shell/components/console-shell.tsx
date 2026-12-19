@@ -5,6 +5,7 @@ import { useDisclosure } from "@mantine/hooks";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
+import { CommandPalette } from "@/modules/command/components/command-palette";
 import { ReadOnlyNote } from "@/modules/ui/components/read-only-note";
 
 import { BrandLink, HeaderToolbar } from "./app-header";
@@ -22,6 +23,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
 
   return (
     <>
+      <CommandPalette />
       <Anchor
         href="#main-content"
         pos="absolute"

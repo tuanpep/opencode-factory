@@ -1,0 +1,13 @@
+{
+  "placeholder": "Jump to an issue, run, epic, or screen",
+  "nothingFound": "Nothing found",
+  "action": "Action",
+  "darkTheme": "Switch to dark mode",
+  "lightTheme": "Switch to light mode",
+  "kind": {
+    "screen": "Screen",
+    "issue": "Issue",
+    "run": "Run",
+    "epic": "Epic"
+  }
+}
