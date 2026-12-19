@@ -17,7 +17,7 @@ Scoped to `console/` inside the opencode-factory monorepo. Paths below are relat
 | Feature writes           | Phase 1 read-only. When writes land, use `modules/<feature>/actions.ts` or the typed client in `lib/factory/client.ts` |
 | Shared presentational UI | `modules/ui/components/` (plain props only)                                                                            |
 | Feature-agnostic code    | `lib/` (factory client, i18n, query, env)                                                                              |
-| Copy                     | `messages/<locale>.json`                                                                                               |
+| Copy                     | `messages/<locale>/<Namespace>.json` (registered in `lib/i18n/messages.ts`)                                            |
 | Unit tests               | colocated `*.test.ts(x)`; `test-utils/render.tsx` for screens                                                          |
 | E2E                      | `e2e/*.spec.ts`                                                                                                        |
 | Env module               | `app/env.ts`                                                                                                           |
@@ -30,15 +30,15 @@ Scoped to `console/` inside the opencode-factory monorepo. Paths below are relat
 
 Package manager: `npm` (`packageManager` on repo root). Run from **repository root** when noted.
 
-| Field       | Value                                                                                    |
-| ----------- | ---------------------------------------------------------------------------------------- |
-| dev         | `npm run console:dev` (or `cd console && npm run dev`)                                   |
-| check       | `npm run console:check`                                                                  |
-| typecheck   | `cd console && npm run typecheck`                                                        |
-| lint        | `cd console && npm run lint`                                                             |
-| unit        | `cd console && npm run test:run`                                                         |
-| e2e         | `cd console && npm run test:e2e`                                                         |
-| i18n verify | keep `messages/en.json` and `messages/vi.json` keys in sync (no `i18n:check` script yet) |
+| Field       | Value                                                                                                               |
+| ----------- | ------------------------------------------------------------------------------------------------------------------- |
+| dev         | `npm run console:dev` (or `cd console && npm run dev`)                                                              |
+| check       | `npm run console:check`                                                                                             |
+| typecheck   | `cd console && npm run typecheck`                                                                                   |
+| lint        | `cd console && npm run lint`                                                                                        |
+| unit        | `cd console && npm run test:run`                                                                                    |
+| e2e         | `cd console && npm run test:e2e`                                                                                    |
+| i18n verify | keep `messages/en/*.json` and `messages/vi/*.json` in sync (the parity test in `lib/i18n/config.test.ts` checks it) |
 
 ## Git (repository root)
 
@@ -84,16 +84,16 @@ Package manager: `npm` (`packageManager` on repo root). Run from **repository ro
 
 ## i18n (`fe-i18n`)
 
-| Field           | Value                                     |
-| --------------- | ----------------------------------------- |
-| Library         | `next-intl`                               |
-| Routing         | cookie, no `[locale]` segment             |
-| Cookie          | `DX_LOCALE`                               |
-| Files           | `messages/en.json`, `messages/vi.json`    |
-| Default locale  | `vi`                                      |
-| Shipped locales | `vi`, `en`                                |
-| Client hook     | `useTranslations`                         |
-| Server          | `getTranslations` from `next-intl/server` |
+| Field           | Value                                                          |
+| --------------- | -------------------------------------------------------------- |
+| Library         | `next-intl`                                                    |
+| Routing         | cookie, no `[locale]` segment                                  |
+| Cookie          | `DX_LOCALE`                                                    |
+| Files           | `messages/en/<Namespace>.json`, `messages/vi/<Namespace>.json` |
+| Default locale  | `vi`                                                           |
+| Shipped locales | `vi`, `en`                                                     |
+| Client hook     | `useTranslations`                                              |
+| Server          | `getTranslations` from `next-intl/server`                      |
 
 ## Testing (`fe-testing`)
 

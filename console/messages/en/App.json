@@ -1,0 +1,8 @@
+{
+  "name": "Factory Console",
+  "language": "Language",
+  "languageError": "Could not change language. Please try again.",
+  "lightTheme": "Switch to light theme",
+  "darkTheme": "Switch to dark theme",
+  "skipToContent": "Skip to content"
+}

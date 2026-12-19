@@ -1,0 +1,12 @@
+{
+  "title": "Board",
+  "openCount": "{count, plural, one {# open issue} other {# open issues}}",
+  "filter": "Filter by label, title, or ID",
+  "filterSummary": "Filtered by “{query}”",
+  "clearFilter": "Clear filter",
+  "showCanceled": "Show canceled",
+  "emptyColumn": "No issues",
+  "emptyNoMatch": "No matches in this column",
+  "attempts": "{count, plural, one {# attempt} other {# attempts}}",
+  "problems": "Some issues could not be read"
+}

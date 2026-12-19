@@ -1,0 +1,16 @@
+{
+  "sections": "Issue sections",
+  "tabSummary": "Summary",
+  "tabPlan": "Plan",
+  "tabDiff": "Diff",
+  "timeline": "Timeline",
+  "noTimeline": "No events yet.",
+  "eventMove": "{from} to {to}",
+  "approvalFor": "Approval to move to {to}",
+  "approvals": "Waiting for a decision",
+  "plan": "Plan",
+  "diff": "Diff",
+  "untracked": "Untracked files",
+  "none": "Nothing recorded.",
+  "problems": "Problems"
+}

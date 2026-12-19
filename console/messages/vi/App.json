@@ -1,0 +1,8 @@
+{
+  "name": "Factory Console",
+  "language": "Ngôn ngữ",
+  "languageError": "Không đổi được ngôn ngữ. Vui lòng thử lại.",
+  "lightTheme": "Chuyển sang giao diện sáng",
+  "darkTheme": "Chuyển sang giao diện tối",
+  "skipToContent": "Chuyển đến nội dung"
+}

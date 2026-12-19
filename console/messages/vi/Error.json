@@ -1,0 +1,10 @@
+{
+  "title": "Không tải được dữ liệu",
+  "retry": "Thử lại",
+  "generic": "Đã xảy ra lỗi.",
+  "unreachable": "Không kết nối được factory serve. Khởi động bằng: factory serve --token-file .git/factory/serve.token",
+  "no_token": "Console chưa có token cho factory serve. Chạy factory serve với --token-file, hoặc đặt FACTORY_TOKEN.",
+  "unauthorized": "factory serve từ chối token. Kiểm tra FACTORY_TOKEN hoặc tệp token.",
+  "network": "Máy chủ console không phản hồi.",
+  "not_allowed": "Yêu cầu này không được phép."
+}

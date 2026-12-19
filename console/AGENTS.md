@@ -26,7 +26,7 @@ Mantine MCP is wired at the repo root [`.cursor/mcp.json`](../.cursor/mcp.json).
 - Data comes only from `/api/v1`, through the proxy in `app/api/factory/`. The token is server-only: never import `lib/factory/server.ts` or `app/env.ts` from a client component.
 - Import API types with `import type … from "opencode-factory/api"`. Never import the plugin at runtime.
 - Issue text, logs, and plans are untrusted. Render them as text. Never use `dangerouslySetInnerHTML`.
-- Every string goes through next-intl. Add keys to `messages/en.json` and `messages/vi.json` together.
+- Every string goes through next-intl. Put new strings in the module file `messages/<locale>/<Namespace>.json` (one file per top-level namespace), in `en` and `vi` together. Register a new file in `lib/i18n/messages.ts`; the parity test fails if a key or file is missing in one locale.
 - Status colours live in `lib/factory/status.ts`. Do not pick badge colours in components.
 - Phase 1 is read-only: no approve or reject buttons.
 - Run the console in production when using OpenCode: `npm run console` or `npm run console:start` after `npm run console:build`. Use `npm run console:dev` only while editing this app.

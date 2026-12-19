@@ -1,0 +1,10 @@
+{
+  "title": "Could not load data",
+  "retry": "Try again",
+  "generic": "Something went wrong.",
+  "unreachable": "factory serve is not reachable. Start it with: factory serve --token-file .git/factory/serve.token",
+  "no_token": "The console has no token for factory serve. Start factory serve with --token-file, or set FACTORY_TOKEN.",
+  "unauthorized": "factory serve refused the token. Check FACTORY_TOKEN or the token file.",
+  "network": "The console server did not answer.",
+  "not_allowed": "That request is not allowed."
+}

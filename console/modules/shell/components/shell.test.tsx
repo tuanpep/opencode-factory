@@ -3,7 +3,7 @@ import { MantineProvider } from "@mantine/core";
 import { NextIntlClientProvider } from "next-intl";
 import { afterEach, expect, test } from "vitest";
 
-import en from "@/messages/en.json";
+import { loadMessages } from "@/lib/i18n/messages";
 import { theme } from "@/theme";
 
 import { isActive } from "./app-nav";
@@ -19,7 +19,7 @@ test("the indicator names each connection state", () => {
   ] as const) {
     plain(
       <MantineProvider theme={theme}>
-        <NextIntlClientProvider locale="en" messages={en}>
+        <NextIntlClientProvider locale="en" messages={loadMessages("en")}>
           <ConnectionBadge status={status} />
         </NextIntlClientProvider>
       </MantineProvider>,

@@ -1,0 +1,12 @@
+{
+  "title": "Bảng",
+  "openCount": "{count} issue đang mở",
+  "filter": "Lọc theo nhãn, tiêu đề hoặc ID",
+  "filterSummary": "Đang lọc theo “{query}”",
+  "clearFilter": "Xóa bộ lọc",
+  "showCanceled": "Hiện mục đã hủy",
+  "emptyColumn": "Không có issue",
+  "emptyNoMatch": "Không có kết quả trong cột này",
+  "attempts": "{count} lần thử",
+  "problems": "Một số issue không đọc được"
+}

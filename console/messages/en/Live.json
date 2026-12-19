@@ -1,0 +1,6 @@
+{
+  "live": "Live",
+  "connecting": "Connecting",
+  "reconnecting": "Reconnecting",
+  "unreachable": "factory serve not reachable"
+}

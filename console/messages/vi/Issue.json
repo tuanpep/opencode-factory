@@ -1,0 +1,16 @@
+{
+  "sections": "Các phần issue",
+  "tabSummary": "Tóm tắt",
+  "tabPlan": "Kế hoạch",
+  "tabDiff": "Diff",
+  "timeline": "Dòng thời gian",
+  "noTimeline": "Chưa có sự kiện.",
+  "eventMove": "{from} sang {to}",
+  "approvalFor": "Duyệt để chuyển sang {to}",
+  "approvals": "Chờ quyết định",
+  "plan": "Kế hoạch",
+  "diff": "Diff",
+  "untracked": "Tệp chưa theo dõi",
+  "none": "Chưa có gì.",
+  "problems": "Vấn đề"
+}

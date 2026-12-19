@@ -1,0 +1,10 @@
+{
+  "label": "Main",
+  "menuToggle": "Open navigation",
+  "overview": "Overview",
+  "board": "Board",
+  "runs": "Runs",
+  "epics": "Epics",
+  "openMonitor": "Built-in board",
+  "openMonitorHint": "Approve, reject, settings"
+}

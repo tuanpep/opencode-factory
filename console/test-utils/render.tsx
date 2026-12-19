@@ -5,8 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 
-import en from "@/messages/en.json";
-import vi from "@/messages/vi.json";
+import { loadMessages } from "@/lib/i18n/messages";
 import { cssVariablesResolver, theme } from "@/theme";
 
 export function render(
@@ -31,7 +30,7 @@ export function render(
       >
         <NextIntlClientProvider
           locale={locale}
-          messages={locale === "vi" ? vi : en}
+          messages={loadMessages(locale === "vi" ? "vi" : "en")}
         >
           <QueryClientProvider client={queryClient}>
             <NuqsTestingAdapter searchParams={search}>
