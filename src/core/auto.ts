@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path'
 import { pendingApprovals } from './approvals.ts'
 import { claimBeadsIssueAs, isIssueID, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, realBeads, reopenBeadsIssue, validateSwarm, type SwarmPlan } from './beads.ts'
 import { decideApproval, moveIssue, parseVerdict, phaseOf } from './board.ts'
-import { readFactoryConfig, type FactoryConfig, type ShipConfig } from './config.ts'
+import { readFactoryConfig, uncommittedConfigNote, type FactoryConfig, type ShipConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
 import { isAbsolute } from './git.ts'
 import { realFiles } from './intake.ts'
@@ -992,6 +992,8 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
     return true
   }
   rt.log(`${epic}: up to ${rt.config.autoConcurrency} agent(s) for this epic. ${describeRunSlots(slots)}`)
+  const configNote = uncommittedConfigNote(directory)
+  if (configNote) rt.log(configNote)
   let failures = 0
   try {
     while (!signal?.aborted) {

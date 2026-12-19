@@ -73,6 +73,13 @@ export interface ParseConfigOptions {
 }
 export declare function parseFactoryConfig(text: string, { path, requireTest }?: ParseConfigOptions): FactoryConfig;
 export declare function readCommittedFile(directory: string, path: string): string | undefined;
+/**
+ * A warning when the working tree's config differs from the committed copy, which is the only one Factory reads.
+ * Undefined when they match or the directory is not a Git checkout.
+ */
+export declare function uncommittedConfigNote(directory: string): string | undefined;
+/** `text` with the uncommitted-config warning appended when there is one. */
+export declare function withConfigNote(directory: string, text: string): string;
 export declare function readFactoryConfig(directory: string, { requireTest }?: {
     requireTest?: boolean;
 }): FactoryConfig;

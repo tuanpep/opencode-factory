@@ -8,7 +8,7 @@ import { pendingApprovals } from '../core/approvals.js';
 import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.js';
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.js';
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict } from '../core/board.js';
-import { CONFIG_PATH, readFactoryConfig } from '../core/config.js';
+import { CONFIG_PATH, readFactoryConfig, withConfigNote } from '../core/config.js';
 import { describeRunSlots, machineRunSlots } from '../core/slots.js';
 import { describeActivity, formatCost } from '../core/activity.js';
 import { collectBoard, runDaemon } from '../core/daemon.js';
@@ -423,13 +423,13 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             const states = epic ? [readAutoState(directory, epic)].filter((state) => state !== undefined) : readAutoStates(directory);
             if (!states.length)
                 return epic ? `${epic} is not automated.` : 'No automated epics.';
-            return `${states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? '\n(running now)' : ''}`).join('\n\n')}\n\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`;
+            return withConfigNote(directory, `${states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? '\n(running now)' : ''}`).join('\n\n')}\n\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`);
         }
         case 'auto-ship':
         case 'auto-release':
             throw new Error(`factory ${command} was removed. Run factory auto <epic> to build, ship, or resume; factory auto <epic> --release <issue> releases a held child.`);
         case 'status':
-            return `${printBoard(await collectBoard(directory), runHealth(directory))}\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`;
+            return withConfigNote(directory, `${printBoard(await collectBoard(directory), runHealth(directory))}\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`);
         case 'approvals': {
             const list = pendingApprovals(directory);
             return list.length

@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { pendingApprovals } from './approvals.js';
 import { claimBeadsIssueAs, isIssueID, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, realBeads, reopenBeadsIssue, validateSwarm } from './beads.js';
 import { decideApproval, moveIssue, parseVerdict, phaseOf } from './board.js';
-import { readFactoryConfig } from './config.js';
+import { readFactoryConfig, uncommittedConfigNote } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
 import { isAbsolute } from './git.js';
 import { realFiles } from './intake.js';
@@ -844,6 +844,9 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
         return true;
     };
     rt.log(`${epic}: up to ${rt.config.autoConcurrency} agent(s) for this epic. ${describeRunSlots(slots)}`);
+    const configNote = uncommittedConfigNote(directory);
+    if (configNote)
+        rt.log(configNote);
     let failures = 0;
     try {
         while (!signal?.aborted) {

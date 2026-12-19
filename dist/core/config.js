@@ -116,6 +116,25 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });
 }
+/**
+ * A warning when the working tree's config differs from the committed copy, which is the only one Factory reads.
+ * Undefined when they match or the directory is not a Git checkout.
+ */
+export function uncommittedConfigNote(directory) {
+    const status = tryGit(directory, ['status', '--porcelain', '--', ...CONFIG_PATHS], { timeout: 10000 });
+    const paths = (status ?? '')
+        .split('\n')
+        .filter((line) => line.trim())
+        .map((line) => line.slice(3).trim());
+    if (!paths.length)
+        return undefined;
+    return `Uncommitted changes in ${paths.join(', ')} are ignored: Factory reads only the committed copy. Commit the file to apply them.`;
+}
+/** `text` with the uncommitted-config warning appended when there is one. */
+export function withConfigNote(directory, text) {
+    const note = uncommittedConfigNote(directory);
+    return note ? `${text}\n\n${note}` : text;
+}
 export function readFactoryConfig(directory, { requireTest = true } = {}) {
     for (const path of CONFIG_PATHS) {
         const text = readCommittedFile(directory, path);

@@ -1,6 +1,6 @@
 // OpenCode adapter for epic automation in core/auto.ts.
 import { CONFIG_APPROVER, autoLogPath, autoRunning, describeAuto, epicShippingPending, previewEpic, readAutoState, readAutoStates, spawnAutoDetached, startEpic } from '../core/auto.js';
-import { readFactoryConfig } from '../core/config.js';
+import { readFactoryConfig, withConfigNote } from '../core/config.js';
 import { sessionDirectory } from './board.js';
 import { addFactoryTool, assertAction } from './tool.js';
 export async function factoryAuto(ctx, { sessionID, input, context, overrides = {} }) {
@@ -12,12 +12,12 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
         const states = epic ? [readAutoState(directory, epic)].filter((state) => state !== undefined) : readAutoStates(directory);
         if (!states.length)
             return epic ? `${epic} is not automated.` : 'No automated epics.';
-        return states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? `\n(running now; log: ${autoLogPath(directory, state.epic)})` : ''}`).join('\n\n');
+        return withConfigNote(directory, states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? `\n(running now; log: ${autoLogPath(directory, state.epic)})` : ''}`).join('\n\n'));
     }
     if (!epic)
         throw new Error('factory_auto needs the epic ID.');
     if (action === 'plan')
-        return (await previewEpic(directory, epic, overrides.deps)).text;
+        return withConfigNote(directory, (await previewEpic(directory, epic, overrides.deps)).text);
     if (action !== 'start')
         throw new Error('factory_auto action must be plan, start, or status.');
     // A headless phase run has nobody to approve a plan and must not start other work.
@@ -48,7 +48,7 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
     const shipNote = config.ship
         ? 'When every child lands, the same process ships per the committed ship setting; your branch is untouched until then.'
         : 'Nothing is pushed and your branch is untouched.';
-    return `Factory auto is building ${epic} in the background (process ${pid ?? 'unknown'}). Children merge into factory/${epic}; ${shipNote} Log: ${log}. Check progress with factory_auto action status.\n\n${preview.text}`;
+    return `Factory auto is building ${epic} in the background (process ${pid ?? 'unknown'}). Children merge into factory/${epic}; ${shipNote} Log: ${log}. Check progress with factory_auto action status.\n\n${withConfigNote(directory, preview.text)}`;
 }
 export async function registerFactoryAuto(ctx, overrides = {}) {
     await addFactoryTool(ctx, {
