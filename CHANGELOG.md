@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.9.1
+
+### Fixed
+
+- Full auto: switching `autoApprove` on for an epic that is already running clears the holds that waited for a decision (guarded paths, edits outside a claim, deleted tests, pending outcomes, a child that left building) when the automation starts again, including holds recorded by 0.9.0. Each hold now records whether it waits for a decision or for a fix.
+- Full auto: a child whose issue closed before it landed, and whose merge then conflicts or fails the integrate check, is reopened and sent back to building with the merge finding, instead of waiting for a person.
+- The web board no longer lists approvals that `autoApprove` decides for children an automation owns.
+
 ## 0.9.0
 
 ### Added

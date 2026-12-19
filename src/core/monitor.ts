@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pendingApprovals } from './approvals.ts'
 import {
+  autoManagedIssues,
   autoRunning,
   previewEpic,
   readAutoState,
@@ -40,9 +41,25 @@ export function mergeQueueIssues(directory: string): Set<string> {
   return ids
 }
 
-/** Approvals a person must decide: everything except an automated child's review approval. */
-export function personApprovals(approvals: Approval[], queued: Set<string>): Approval[] {
-  return approvals.filter((approval) => !(queued.has(approval.report?.issue) && approval.report?.phase === 'review' && approval.report?.outcome === 'approve'))
+/**
+ * Approvals a person must decide: everything except an automated child's review approval, which the merge queue
+ * settles, and, under autoApprove, any approval of an issue an automation owns, which Factory decides itself.
+ */
+export function personApprovals(approvals: Approval[], queued: Set<string>, owned: Set<string> = new Set()): Approval[] {
+  return approvals.filter((approval) => {
+    const issue = approval.report?.issue
+    if (owned.has(issue)) return false
+    return !(queued.has(issue) && approval.report?.phase === 'review' && approval.report?.outcome === 'approve')
+  })
+}
+
+/** Issues whose approvals Factory decides itself: those an unfinished automation owns, when autoApprove is on. */
+export function autoDecidedIssues(directory: string, deps: MonitorDeps = {}): Set<string> {
+  try {
+    return configFor(directory, deps).autoApprove ? autoManagedIssues(directory) : new Set()
+  } catch {
+    return new Set()
+  }
 }
 
 const configFor = (directory: string, deps: MonitorDeps): FactoryConfig => {
@@ -264,7 +281,7 @@ export async function collectIssue(directory: string, id: string, deps: MonitorD
     runs: safe(() => readRuns(directory), [] as RunRecord[]).filter((run) => run.issue === id).reverse(),
     ...(() => {
       const mine = safe(() => pendingApprovals(directory), [] as Approval[]).filter((approval) => approval.report.issue === id)
-      const approvals = personApprovals(mine, mergeQueueIssues(directory))
+      const approvals = personApprovals(mine, mergeQueueIssues(directory), autoDecidedIssues(directory, deps))
       return { approvals, queued: approvals.length < mine.length }
     })(),
     run: runHealth(directory, deps).find((run) => run.issue === id),
@@ -378,5 +395,6 @@ export function cachedBeads(base: AutoBeads, ttlMs = 3000, now: () => number = D
     addLabel: write(base.addLabel.bind(base)),
     removeLabel: write(base.removeLabel.bind(base)),
     close: write(base.close.bind(base)),
+    reopen: write(base.reopen.bind(base)),
   }
 }

@@ -7,7 +7,7 @@ import { isIssueID } from './beads.ts'
 import { decideApproval } from './board.ts'
 import type { FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
-import { approveAndStart, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
+import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
 import { errorCode, errorMessage } from './types.ts'
 import { escape, renderBoard, renderEpic, renderError, renderIssue, type PageContext } from './web-views.ts'
 
@@ -159,8 +159,9 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
           const board = await (overrides.collectBoard ?? collectBoard)(directory)
           if (url.pathname === '/api/board') return send(200, JSON.stringify(board), 'application/json')
           const queued = mergeQueueIssues(directory)
-          const columns = Object.fromEntries(Object.entries(board.columns).map(([phase, cards]) => [phase, cards.map((card) => ({ ...card, approvals: personApprovals(card.approvals, queued) }))])) as Board['columns']
-          const shown = { ...board, columns, approvals: personApprovals(board.approvals, queued) }
+          const owned = autoDecidedIssues(directory, deps)
+          const columns = Object.fromEntries(Object.entries(board.columns).map(([phase, cards]) => [phase, cards.map((card) => ({ ...card, approvals: personApprovals(card.approvals, queued, owned) }))])) as Board['columns']
+          const shown = { ...board, columns, approvals: personApprovals(board.approvals, queued, owned) }
           return send(200, renderBoard(ctx(flash), shown, epicSummaries(directory), runHealth(directory, deps)))
         }
         if (url.pathname === '/epic') {

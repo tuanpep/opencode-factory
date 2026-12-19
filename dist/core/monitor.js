@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pendingApprovals } from './approvals.js';
-import { autoRunning, previewEpic, readAutoState, readAutoStates, realAutoBeads, spawnAutoDetached, startEpic, } from './auto.js';
+import { autoManagedIssues, autoRunning, previewEpic, readAutoState, readAutoStates, realAutoBeads, spawnAutoDetached, startEpic, } from './auto.js';
 import { phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { readActiveRuns, readRuns } from './runner.js';
@@ -20,9 +20,26 @@ export function mergeQueueIssues(directory) {
     }
     return ids;
 }
-/** Approvals a person must decide: everything except an automated child's review approval. */
-export function personApprovals(approvals, queued) {
-    return approvals.filter((approval) => !(queued.has(approval.report?.issue) && approval.report?.phase === 'review' && approval.report?.outcome === 'approve'));
+/**
+ * Approvals a person must decide: everything except an automated child's review approval, which the merge queue
+ * settles, and, under autoApprove, any approval of an issue an automation owns, which Factory decides itself.
+ */
+export function personApprovals(approvals, queued, owned = new Set()) {
+    return approvals.filter((approval) => {
+        const issue = approval.report?.issue;
+        if (owned.has(issue))
+            return false;
+        return !(queued.has(issue) && approval.report?.phase === 'review' && approval.report?.outcome === 'approve');
+    });
+}
+/** Issues whose approvals Factory decides itself: those an unfinished automation owns, when autoApprove is on. */
+export function autoDecidedIssues(directory, deps = {}) {
+    try {
+        return configFor(directory, deps).autoApprove ? autoManagedIssues(directory) : new Set();
+    }
+    catch {
+        return new Set();
+    }
 }
 const configFor = (directory, deps) => {
     if (deps.config)
@@ -182,7 +199,7 @@ export async function collectIssue(directory, id, deps = {}) {
         runs: safe(() => readRuns(directory), []).filter((run) => run.issue === id).reverse(),
         ...(() => {
             const mine = safe(() => pendingApprovals(directory), []).filter((approval) => approval.report.issue === id);
-            const approvals = personApprovals(mine, mergeQueueIssues(directory));
+            const approvals = personApprovals(mine, mergeQueueIssues(directory), autoDecidedIssues(directory, deps));
             return { approvals, queued: approvals.length < mine.length };
         })(),
         run: runHealth(directory, deps).find((run) => run.issue === id),
@@ -295,5 +312,6 @@ export function cachedBeads(base, ttlMs = 3000, now = Date.now) {
         addLabel: write(base.addLabel.bind(base)),
         removeLabel: write(base.removeLabel.bind(base)),
         close: write(base.close.bind(base)),
+        reopen: write(base.reopen.bind(base)),
     };
 }

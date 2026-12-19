@@ -54,6 +54,9 @@ function memoryBeads(issues) {
     close: (_dir, id) => {
       get(id).status = 'closed'
     },
+    reopen: (_dir, id) => {
+      get(id).status = 'open'
+    },
     children: (_dir, epic) => children(epic).map((issue) => structuredClone(issue)),
     ready: (_dir, epic) =>
       children(epic)
@@ -247,6 +250,79 @@ test('a merge conflict sends the child back to building with the conflict to res
   } finally {
     cleanup()
   }
+})
+
+test('with autoApprove a closed child that conflicts is reopened, rebuilt, and lands', async () => {
+  const { directory, git, cleanup } = project({ 'shared.txt': 'base\n' })
+  try {
+    const beads = memoryBeads(epicIssues([
+      { id: 'ep.1', title: 'One', description: 'Change shared.' },
+      { id: 'ep.2', title: 'Two', description: 'Change shared too.' },
+    ]))
+    const config = configFor({ autoApprove: true })
+    // Review approvals that a person already granted close the issue before the merge queue sees it.
+    const runPhase = async (dir, issue, { workdir }) => {
+      const phase = beads.db.get(issue).labels.find((label) => label.startsWith('factory:')).slice(8)
+      await new Promise((resolve) => setTimeout(resolve, 30))
+      if (phase === 'building') {
+        const path = join(workdir, 'shared.txt')
+        const text = readFileSync(path, 'utf8')
+        writeFileSync(path, text.includes('<<<<<<<') ? 'ep.1\nep.2\n' : `${issue}\n`)
+        await moveIssue(dir, parseReport({ issue, phase, outcome: 'review', reason: 'Built.' }, 'factory'), { beads, actor: { agent: 'factory' } })
+      } else {
+        const { report, extra } = parseVerdict({ issue, verdict: 'approve', reason: 'Looks right.' })
+        await moveIssue(dir, report, { beads, actor: { agent: 'review', approvedBy: 'tester' }, extra })
+      }
+      return { id: 'run', issue, phase, runner: 'fake', startedAt: '', endedAt: '', exit: 0, timedOut: false, result: 'moved', log: '' }
+    }
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    const lines = []
+    const summary = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.equal(summary.finished, true, lines.join('\n'))
+    assert.equal(git('show', 'factory/ep:shared.txt'), 'ep.1\nep.2')
+    const reopened = readFactoryEvents(directory).filter((event) => event.source === 'auto' && event.outcome === 'request-changes')
+    assert.equal(reopened.length, 1)
+    assert.match(reopened[0].blocking[0], /conflicts in: shared\.txt/)
+    for (const id of ['ep.1', 'ep.2']) assert.equal(beads.db.get(id).status, 'closed')
+  } finally {
+    cleanup()
+  }
+})
+
+test('switching autoApprove on clears holds that were waiting for a person, old ones included', async () => {
+  const { directory, git, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'Deps', description: 'Files: lib.js' }]))
+    const runPhase = fakeAgent(beads, (workdir) => {
+      writeFileSync(join(workdir, 'lib.js'), 'x\n')
+      writeFileSync(join(workdir, 'package-lock.json'), '{}\n')
+    })
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config: configFor() })
+    await runAuto(directory, 'ep', { beads, config: configFor(), runPhase, intervalSeconds: 0.05, log: () => {} })
+    const held = readAutoState(directory, 'ep')
+    assert.equal(held.children['ep.1'].holdKind, 'approval')
+    // A state written by 0.9.0 has the hold text but no holdKind.
+    delete held.children['ep.1'].holdKind
+    writeFileSync(join(directory, '.git', 'factory', 'auto', 'ep.json'), JSON.stringify(held))
+    const lines = []
+    const summary = await runAuto(directory, 'ep', { beads, config: configFor({ autoApprove: true }), runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.equal(summary.finished, true, lines.join('\n'))
+    assert.ok(lines.some((line) => /ep\.1 no longer waits \(autoApprove\)/.test(line)))
+    assert.deepEqual(git('ls-tree', '--name-only', 'factory/ep').split('\n').sort(), ['check.js', 'lib.js', 'package-lock.json'])
+  } finally {
+    cleanup()
+  }
+})
+
+test('the web board hides approvals Factory decides itself under autoApprove', async () => {
+  const { personApprovals } = await import('../dist/core/monitor.js')
+  const approvals = [
+    { id: 'a', report: { issue: 'ep.1', phase: 'building', outcome: 'done' } },
+    { id: 'b', report: { issue: 'ep.2', phase: 'review', outcome: 'approve' } },
+    { id: 'c', report: { issue: 'other', phase: 'planning', outcome: 'advance' } },
+  ]
+  assert.deepEqual(personApprovals(approvals, new Set(['ep.2'])).map((item) => item.id), ['a', 'c'])
+  assert.deepEqual(personApprovals(approvals, new Set(['ep.2']), new Set(['ep.1', 'ep.2'])).map((item) => item.id), ['c'])
 })
 
 test('a merged result that fails the integrate check goes back, then waits after maxMergeAttempts', async () => {

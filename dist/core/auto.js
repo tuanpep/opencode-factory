@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pendingApprovals } from './approvals.js';
-import { claimBeadsIssueAs, isIssueID, listBeadsChildren, listReadyChildren, realBeads, validateSwarm } from './beads.js';
+import { claimBeadsIssueAs, isIssueID, listBeadsChildren, listReadyChildren, realBeads, reopenBeadsIssue, validateSwarm } from './beads.js';
 import { decideApproval, moveIssue, parseVerdict, phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { isAbsolute } from './git.js';
@@ -13,7 +13,9 @@ import { commandEnv, runCommand } from './stations.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
 import { addWorktree, changedFiles, checkRefName, checkedOutBranches, childBranch, claimsOverlap, commitAll, epicBranch, isTestFile, matchesAny, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit, worktreeRoot, } from './worktree.js';
-export const realAutoBeads = { ...realBeads, children: listBeadsChildren, ready: listReadyChildren, claimAs: claimBeadsIssueAs, swarm: validateSwarm };
+export const realAutoBeads = {
+    ...realBeads, children: listBeadsChildren, ready: listReadyChildren, claimAs: claimBeadsIssueAs, swarm: validateSwarm, reopen: reopenBeadsIssue,
+};
 const AUTO_AGENT = 'factory-auto';
 const autoActor = { session: 'auto', agent: AUTO_AGENT };
 // ---- state ------------------------------------------------------------------------------------------------------
@@ -214,12 +216,21 @@ function note(rt, key, line) {
     rt.log(line);
 }
 const save = (rt) => saveAutoState(rt.directory, rt.state);
-function hold(rt, child, reason) {
+function hold(rt, child, reason, kind = 'failure') {
     if (child.hold === reason)
         return;
     child.hold = reason;
+    child.holdKind = kind;
     save(rt);
     rt.log(`${child.issue} waits for you: ${reason}`);
+}
+// Holds written before holdKind existed carry only their text.
+const APPROVAL_HOLD = /needs your decision|changes guarded paths|changes files outside its claim|deletes tests|^moved to (?:planning|triage|intake)/;
+/** A hold autoApprove decides by itself: an approval, a guard, or a child that left building. */
+export function isApprovalHold(child) {
+    if (!child.hold)
+        return false;
+    return child.holdKind ? child.holdKind === 'approval' : APPROVAL_HOLD.test(child.hold);
 }
 // Full auto: a child that left for planning, triage, or intake goes back to building with the reason in its log,
 // at most maxAttempts times before it waits for a person.
@@ -402,12 +413,20 @@ async function autoTick(rt) {
                 // A person closed it (for example `factory approve` on a held child): that decision stands as a release.
                 if (child.hold) {
                     child.hold = undefined;
+                    child.holdKind = undefined;
                     child.released = true;
                     save(rt);
                 }
                 rt.queue.push(child.issue);
             }
             continue;
+        }
+        if (child.hold && rt.config.autoApprove && isApprovalHold(child)) {
+            // autoApprove was switched on after the hold, or the config changed: Factory decides it now.
+            rt.log(`${child.issue} no longer waits (autoApprove): ${child.hold.split('\n')[0]?.slice(0, 200)}`);
+            child.hold = undefined;
+            child.holdKind = undefined;
+            save(rt);
         }
         if (child.hold)
             continue;
@@ -430,7 +449,7 @@ async function autoTick(rt) {
             continue;
         }
         if (mine.length) {
-            hold(rt, child, `${mine.map((approval) => `${approval.report.phase} → ${approval.report.outcome}`).join(', ')} needs your decision (factory approvals).`);
+            hold(rt, child, `${mine.map((approval) => `${approval.report.phase} → ${approval.report.outcome}`).join(', ')} needs your decision (factory approvals).`, 'approval');
             continue;
         }
         if (phase === 'building' || phase === 'review') {
@@ -448,7 +467,7 @@ async function autoTick(rt) {
                 await returnToBuilding(rt, child, issue, phase, last?.reason);
                 continue;
             }
-            hold(rt, child, `moved to ${phase}${last?.reason ? `: ${String(last.reason).slice(0, 300)}` : ''}. Edit the issue if needed, then run factory auto release.`);
+            hold(rt, child, `moved to ${phase}${last?.reason ? `: ${String(last.reason).slice(0, 300)}` : ''}. Edit the issue if needed, then run factory auto release.`, rt.config.autoApprove ? 'failure' : 'approval');
         }
     }
     const running = () => [...rt.running.keys()].map((id) => state.children[id]).filter((child) => Boolean(child));
@@ -548,7 +567,7 @@ async function mergeChild(rt, id) {
             });
         }
         else if (reasons.length)
-            return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run factory auto release ${state.epic} ${id} to merge it.`);
+            return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run factory auto release ${state.epic} ${id} to merge it.`, 'approval');
     }
     resetIntegration(rt.toplevel, state.integration, tip);
     const merge = mergeInto(state.integration, head, `Merge ${id}: ${child.title}`);
@@ -587,11 +606,23 @@ async function finish(rt, state, child, approval, closed, at) {
 async function sendBack(rt, state, child, approval, closed, finding, prepare, tip) {
     child.mergeAttempts += 1;
     save(rt);
-    if (closed || !approval)
+    if (closed && rt.config.autoApprove) {
+        // Full auto: the issue closed before it landed. Reopen it so a building run resolves what the merge found.
+        try {
+            await reopenToBuilding(rt, child, finding, tip);
+        }
+        catch (error) {
+            return hold(rt, child, `the closed issue did not merge, and reopening it failed: ${errorMessage(error)}. Merge finding: ${finding.slice(0, 400)}`);
+        }
+    }
+    else if (closed || !approval) {
         return hold(rt, child, `the closed issue did not merge: ${finding.slice(0, 600)}`);
-    await decideApproval(rt.directory, approval.id, 'reject', { by: AUTO_AGENT, note: finding.slice(0, 1000), beads: rt.beads });
-    const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'request-changes', reason: 'The reviewed change did not land on the epic branch.', blocking: [finding.slice(0, 1000)], summary: finding });
-    await moveIssue(rt.directory, report, { beads: rt.beads, actor: autoActor, extra });
+    }
+    else {
+        await decideApproval(rt.directory, approval.id, 'reject', { by: AUTO_AGENT, note: finding.slice(0, 1000), beads: rt.beads });
+        const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'request-changes', reason: 'The reviewed change did not land on the epic branch.', blocking: [finding.slice(0, 1000)], summary: finding });
+        await moveIssue(rt.directory, report, { beads: rt.beads, actor: autoActor, extra });
+    }
     if (prepare === 'conflict')
         runGit(child.worktree, ['merge', '--no-ff', '--no-commit', tip]);
     if (prepare === 'merge')
@@ -600,6 +631,20 @@ async function sendBack(rt, state, child, approval, closed, finding, prepare, ti
     if (child.mergeAttempts >= rt.config.maxMergeAttempts) {
         hold(rt, child, `failed to merge ${child.mergeAttempts} time(s). Fix it in ${child.worktree}, then run factory auto release ${state.epic} ${child.issue}.`);
     }
+}
+async function reopenToBuilding(rt, child, finding, tip) {
+    const reason = 'Factory auto reopened it: the approved change did not land on the epic branch.';
+    await rt.beads.reopen(rt.directory, child.issue, reason);
+    const issue = await rt.beads.show(rt.directory, child.issue);
+    await rt.beads.addLabel(rt.directory, child.issue, 'factory:building');
+    for (const label of (issue.labels ?? []).filter((item) => item.startsWith('factory:') && item !== 'factory:building'))
+        await rt.beads.removeLabel(rt.directory, child.issue, label);
+    if (!existsSync(child.worktree))
+        addWorktree(rt.toplevel, child.worktree, child.branch, tip);
+    appendFactoryEvent(rt.directory, {
+        at: rt.now().toISOString(), issue: child.issue, ...autoActor, source: 'auto', phase: 'done', outcome: 'request-changes', to: 'building',
+        approvedBy: `${AUTO_AGENT} (autoApprove)`, reason, blocking: [finding.slice(0, 1000)],
+    });
 }
 // Runs an approved epic until every child has landed, or until nothing can move without a person.
 export async function runAuto(directory, epic, { intervalSeconds = 15, signal, ...deps } = {}) {
@@ -706,6 +751,7 @@ function applyReleases(rt) {
         if (!child)
             continue;
         child.hold = undefined;
+        child.holdKind = undefined;
         child.released = true;
         child.mergeAttempts = 0;
         rt.noted.clear();

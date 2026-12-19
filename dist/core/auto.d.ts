@@ -20,11 +20,14 @@ export interface ChildState {
     dropped?: string;
     /** Why the child waits for a person; `factory auto release` clears it. */
     hold?: string;
+    /** approval: a decision autoApprove makes on its own; failure: something only a fix can move. */
+    holdKind?: HoldKind;
     /** A person allowed its guarded or out-of-claim changes to merge. */
     released?: boolean;
     /** Times full auto put it back to building after it left for planning, triage, or intake. */
     autoReturns?: number;
 }
+export type HoldKind = 'approval' | 'failure';
 export interface AutoState {
     epic: string;
     title: string;
@@ -45,6 +48,7 @@ export interface AutoBeads extends BeadsClient {
     ready(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
     claimAs(directory: string, key: string, actor: string): MaybePromise<void>;
     swarm(directory: string, epic: string): MaybePromise<SwarmPlan>;
+    reopen(directory: string, key: string, reason: string): MaybePromise<void>;
 }
 export declare const realAutoBeads: AutoBeads;
 export type Log = (line: string) => void;
@@ -79,6 +83,8 @@ export interface StartOptions extends AutoDeps {
     approvedBy: string;
 }
 export declare function startEpic(directory: string, epic: string, { approvedBy, ...deps }: StartOptions): Promise<AutoState>;
+/** A hold autoApprove decides by itself: an approval, a guard, or a child that left building. */
+export declare function isApprovalHold(child: ChildState): boolean;
 export interface TickResult {
     finished: boolean;
     waiting: boolean;

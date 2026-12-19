@@ -9,8 +9,13 @@ export interface MonitorDeps {
 }
 /** Epic children whose review approval the merge queue settles itself; they are not waiting for a person. */
 export declare function mergeQueueIssues(directory: string): Set<string>;
-/** Approvals a person must decide: everything except an automated child's review approval. */
-export declare function personApprovals(approvals: Approval[], queued: Set<string>): Approval[];
+/**
+ * Approvals a person must decide: everything except an automated child's review approval, which the merge queue
+ * settles, and, under autoApprove, any approval of an issue an automation owns, which Factory decides itself.
+ */
+export declare function personApprovals(approvals: Approval[], queued: Set<string>, owned?: Set<string>): Approval[];
+/** Issues whose approvals Factory decides itself: those an unfinished automation owns, when autoApprove is on. */
+export declare function autoDecidedIssues(directory: string, deps?: MonitorDeps): Set<string>;
 export interface RunHealth extends ActiveRun {
     idleSeconds: number;
     elapsedSeconds: number;

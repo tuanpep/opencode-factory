@@ -35,4 +35,5 @@ export declare function validateSwarm(directory: string, epic: string): SwarmPla
 export declare function addBeadsLabel(directory: string, key: string, label: string): void;
 export declare function removeBeadsLabel(directory: string, key: string, label: string): void;
 export declare function closeBeadsIssue(directory: string, key: string, reason: string): void;
+export declare function reopenBeadsIssue(directory: string, key: string, reason: string): void;
 export declare const realBeads: BeadsClient;

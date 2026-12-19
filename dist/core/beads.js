@@ -132,6 +132,12 @@ export function closeBeadsIssue(directory, key, reason) {
     const actor = typeof assignee === 'string' && /^factory-[a-zA-Z0-9_.-]+$/.test(assignee) ? ['--actor', assignee] : [];
     runBeads(directory, ['close', key, '--reason', reason, ...actor, '--json', '--sandbox']);
 }
+// Reopens a closed issue as the actor that claimed it, as closing does.
+export function reopenBeadsIssue(directory, key, reason) {
+    const assignee = readBeadsIssue(directory, key).assignee;
+    const actor = typeof assignee === 'string' && /^factory-[a-zA-Z0-9_.-]+$/.test(assignee) ? ['--actor', assignee] : [];
+    runBeads(directory, ['reopen', key, '--reason', reason, ...actor, '--json', '--sandbox']);
+}
 export const realBeads = {
     show: readBeadsIssue,
     isReady: isBeadsIssueReady,

@@ -6,7 +6,7 @@ import { realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote } from '
 import { isIssueID } from './beads.js';
 import { decideApproval } from './board.js';
 import { collectBoard } from './daemon.js';
-import { approveAndStart, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
+import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { errorCode, errorMessage } from './types.js';
 import { escape, renderBoard, renderEpic, renderError, renderIssue } from './web-views.js';
 export { renderBoard } from './web-views.js';
@@ -126,8 +126,9 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                     if (url.pathname === '/api/board')
                         return send(200, JSON.stringify(board), 'application/json');
                     const queued = mergeQueueIssues(directory);
-                    const columns = Object.fromEntries(Object.entries(board.columns).map(([phase, cards]) => [phase, cards.map((card) => ({ ...card, approvals: personApprovals(card.approvals, queued) }))]));
-                    const shown = { ...board, columns, approvals: personApprovals(board.approvals, queued) };
+                    const owned = autoDecidedIssues(directory, deps);
+                    const columns = Object.fromEntries(Object.entries(board.columns).map(([phase, cards]) => [phase, cards.map((card) => ({ ...card, approvals: personApprovals(card.approvals, queued, owned) }))]));
+                    const shown = { ...board, columns, approvals: personApprovals(board.approvals, queued, owned) };
                     return send(200, renderBoard(ctx(flash), shown, epicSummaries(directory), runHealth(directory, deps)));
                 }
                 if (url.pathname === '/epic') {
