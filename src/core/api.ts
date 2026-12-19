@@ -40,6 +40,7 @@ export type IssueResponse = IssueView
 export type RunTraceResponse = RunTrace
 /** GET /api/v1/capacity: run slots used and the limit (with the run holding each), epics running or stopped, and the daemon. */
 export type CapacityResponse = Capacity
+/** GET /api/v1/epics/{id}/log is text (the last 200 KB of `factory auto`'s log), or the tail as SSE with `Accept: text/event-stream`, like a run's log. */
 /** Oldest first, filtered by `since`, `issue`, and `limit` (the newest `limit` that match). */
 export type EventsResponse = FactoryEvent[]
 

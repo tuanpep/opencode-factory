@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- API: `GET /api/v1/epics/{id}/log` returns the tail of `factory auto`'s log for an epic, as text or, with `Accept: text/event-stream`, as an SSE tail that ends when no process runs the epic. It shares its tail code with the run log. An epic with no log answers 404.
 - API: `GET /api/v1/capacity` reports the run slots (limit, used, each live holder with its run, issue, and epic when known, and stale lock files), how many epics are running or stopped, and whether a `factory daemon` process is alive. The daemon now keeps `.git/factory/daemon.pid` while it runs. The type is `CapacityResponse` in `opencode-factory/api`.
 - API: `GET /api/v1/runs/{id}/trace` returns a run's model steps and tool calls as spans (kind, name, start, end, status, tokens, cost, short input and output previews), capped at 500 spans and 400 characters a preview. A run's current permission wait and provider retry appear as spans too. The type is `RunTraceResponse` in `opencode-factory/api`.
 - Factory Console: theming matches agent-factory Studio (Ant values on Mantine, brand blue, compact 14px text and 32px controls). Status badges use the same palette names.

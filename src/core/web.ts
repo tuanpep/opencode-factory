@@ -1,11 +1,11 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
-import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
+import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs'
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http'
 import { hostname, networkInterfaces } from 'node:os'
 import { dirname } from 'node:path'
 import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId, type ApiEvent, type ApiInput, type ApiSnapshot, type ErrorResponse, type HealthResponse } from './api.ts'
 import { readApprovals } from './approvals.ts'
-import { readAutoStates, realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote, type AutoBeads } from './auto.ts'
+import { autoLogPath, autoRunning, readAutoStates, realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote, type AutoBeads } from './auto.ts'
 import { isIssueID } from './beads.ts'
 import { decideApproval } from './board.ts'
 import { DEFAULT_GUARDED_PATHS, type FactoryConfig } from './config.ts'
@@ -261,7 +261,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
           const path = runLogPath(directory, run)
           if (!path) return send(404, 'No such run log.', 'text/plain')
           if (openStreams() >= MAX_STREAMS) return send(503, 'Too many open streams.', 'text/plain')
-          return tailLog(response, run, path)
+          return tailLog(response, path, () => runIsActive(stateDir() ?? '', run))
         }
         return send(404, 'Not found', 'text/plain')
       }
@@ -369,8 +369,18 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         case 'epics': {
           if (parts.length === 1) return json(200, epicSummaries(directory))
           const id = idOf(parts[1])
-          if (parts.length !== 2) break
+          if (parts.length !== 2 && !(parts.length === 3 && parts[2] === 'log')) break
           if (!isIssueID(id)) return fail(400, 'Not a Beads issue ID.')
+          if (parts.length === 3) {
+            const file = autoLogPath(directory, id)
+            if (!existsSync(file)) return fail(404, `No log for epic ${id}.`)
+            if (String(request.headers.accept ?? '').includes('text/event-stream')) {
+              if (openStreams() >= MAX_STREAMS) return fail(503, 'Too many open streams.')
+              return tailLog(response, file, () => autoRunning(directory, id))
+            }
+            return send(200, readRange(file, Math.max(0, statSync(file).size - 200_000), 200_000), 'text/plain; charset=utf-8')
+          }
+          if (parts.length !== 2) break
           const view = await collectEpic(directory, id, deps)
           if (!view.state && !view.title) return fail(404, `No epic ${id}.`)
           return json(200, view)
@@ -419,7 +429,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
             if (!file) return fail(404, `No log for run ${run}.`)
             if (String(request.headers.accept ?? '').includes('text/event-stream')) {
               if (openStreams() >= MAX_STREAMS) return fail(503, 'Too many open streams.')
-              return tailLog(response, run, file)
+              return tailLog(response, file, () => runIsActive(stateDir() ?? '', run))
             }
             return send(200, readRange(file, Math.max(0, statSync(file).size - 200_000), 200_000), 'text/plain; charset=utf-8')
           }
@@ -521,8 +531,8 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
     response.on('close', () => clearInterval(timer))
   }
 
-  // Streams a run's log: the last 64 KB, then whatever it appends, until the run ends.
-  function tailLog(response: ServerResponse, run: string, path: string): void {
+  // Streams a log: the last 64 KB, then whatever it appends, until `active` says its writer has ended.
+  function tailLog(response: ServerResponse, path: string, active: () => boolean): void {
     sse(response)
     let offset = Math.max(0, statSync(path).size - 65536)
     let idle = 0
@@ -539,7 +549,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         offset += Buffer.byteLength(chunk)
         response.write(`data: ${JSON.stringify(chunk)}\n\n`)
         idle = 0
-      } else if (!runIsActive(stateDir() ?? '', run) && ++idle > 1) finish()
+      } else if (!active() && ++idle > 1) finish()
     }
     const timer = setInterval(pump, 1000)
     const finish = () => {

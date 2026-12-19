@@ -47,6 +47,7 @@ function fixture() {
   writeFileSync(join(state, 'runs.jsonl'), runs.map((run) => JSON.stringify(run)).join('\n') + '\n')
   writeFileSync(join(state, 'runs', `${RUN}.log`), 'hello log\n')
   writeFileSync(join(state, 'runs', `${RUN}.events.jsonl`), [{ type: 'step_start', timestamp: 1797705547000 }, { type: 'tool_use', timestamp: 1797705547500, part: { id: 'c1', tool: 'read', state: { status: 'completed', input: { path: 'a' }, output: 'ok' } } }].map((line) => JSON.stringify(line)).join('\n') + '\n')
+  writeFileSync(join(state, 'auto', 'epic-1.log'), 'epic line one\nepic line two\n')
   writeFileSync(join(state, 'approvals.json'), '[]')
   const child = { issue: 'app-1', title: 'T', worktree: join(dir, 'wt'), branch: 'b', base: 'abc', slot: 1, claims: [], exclusive: false, mergeAttempts: 0, startedAt: '2026-12-19T09:00:00.000Z' }
   writeFileSync(join(state, 'auto', 'epic-1.json'), JSON.stringify({ epic: 'epic-1', title: 'Epic', branch: 'factory/epic-1', base: 'abc', baseRef: 'main', approvedBy: 'p', approvedAt: '2026-12-19T09:00:00.000Z', status: 'running', integration: 'i', planned: ['app-1'], children: { 'app-1': child } }))
@@ -410,5 +411,41 @@ test('--token-file reuses a stored token and creates one with mode 0600', async 
     }
   } finally {
     rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('/api/v1/epics/{id}/log answers the tail as text and as an SSE first chunk, and 404s an unknown epic', async () => {
+  const { dir, cleanup } = fixture()
+  const { web, port } = await serve(dir)
+  try {
+    const text = await get(port, { path: '/api/v1/epics/epic-1/log', headers: bearer })
+    assert.equal(text.status, 200)
+    assert.match(text.headers['content-type'], /text\/plain/)
+    assert.equal(text.body, 'epic line one\nepic line two\n')
+
+    const missing = await get(port, { path: '/api/v1/epics/nope-1/log', headers: bearer })
+    assert.equal(missing.status, 404)
+    assert.match(missing.headers['content-type'], /application\/json/)
+    assert.equal((await get(port, { path: '/api/v1/epics/bad%20id/log', headers: bearer })).status, 400)
+    assert.equal((await get(port, { path: '/api/v1/epics/epic-1/other', headers: bearer })).status, 404)
+    assert.equal((await get(port, { path: '/api/v1/epics/epic-1/log' })).status, 403)
+
+    // The stream sends the tail, and ends because no process runs the epic.
+    const raw = await new Promise((resolve, reject) => {
+      const req = request({ host: '127.0.0.1', port, path: `/api/v1/epics/epic-1/log?token=${TOKEN}`, headers: { host: `127.0.0.1:${port}`, accept: 'text/event-stream' } }, (res) => {
+        assert.match(res.headers['content-type'], /text\/event-stream/)
+        let body = ''
+        res.setEncoding('utf8')
+        res.on('data', (chunk) => { body += chunk })
+        res.on('end', () => resolve(body))
+      })
+      req.on('error', reject)
+      req.end()
+    })
+    assert.match(raw, /data: "epic line one\\nepic line two\\n"/)
+    assert.match(raw, /event: end/)
+  } finally {
+    web.server.close()
+    cleanup()
   }
 })
