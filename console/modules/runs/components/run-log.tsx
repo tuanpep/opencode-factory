@@ -1,6 +1,6 @@
 "use client";
 
-import { Paper, ScrollArea, Text } from "@mantine/core";
+import { Paper, ScrollArea, Stack, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
@@ -17,7 +17,7 @@ export function appendLog(current: string, chunk: string, cap = CAP): string {
 
 type LogState = "connecting" | "streaming" | "ended" | "error";
 
-export function RunLog({ run }: { run: string }) {
+export function RunLog({ run, fill }: { run: string; fill?: boolean }) {
   const t = useTranslations("Runs");
   const [text, setText] = useState("");
   const [state, setState] = useState<LogState>("connecting");
@@ -48,12 +48,24 @@ export function RunLog({ run }: { run: string }) {
   }, [run]);
 
   return (
-    <>
-      <Text size="sm" c="dimmed" mb="xs" role="status">
+    <Stack
+      gap="xs"
+      flex={fill ? 1 : undefined}
+      mih={fill ? 0 : undefined}
+      style={fill ? { minHeight: 0 } : undefined}
+    >
+      <Text size="sm" c="dimmed" role="status">
         {t(`log_${state}`)}
       </Text>
       {/* Logs are untrusted: they render as text inside a <pre>, never as HTML. */}
-      <ScrollArea mah={520} type="auto" offsetScrollbars>
+      <ScrollArea
+        type="auto"
+        offsetScrollbars
+        flex={fill ? 1 : undefined}
+        mih={fill ? 160 : undefined}
+        mah={fill ? undefined : 520}
+        style={fill ? { minHeight: 0 } : undefined}
+      >
         <Paper
           component="pre"
           p="md"
@@ -67,6 +79,7 @@ export function RunLog({ run }: { run: string }) {
           style={{
             whiteSpace: "pre-wrap",
             overflowWrap: "anywhere",
+            minHeight: fill ? "100%" : undefined,
             background: logPanelColors.bg,
             color: text ? logPanelColors.fg : logPanelColors.muted,
             borderColor: logPanelColors.border,
@@ -75,6 +88,6 @@ export function RunLog({ run }: { run: string }) {
           {text || t("logEmpty")}
         </Paper>
       </ScrollArea>
-    </>
+    </Stack>
   );
 }

@@ -7,6 +7,7 @@ import { describeRunSlots, machineRunSlots } from './slots.js';
 import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
 import { readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
+const emptyColumns = () => Object.fromEntries(PHASES.map((phase) => [phase, []]));
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
 export async function collectBoard(directory, { show, showMany, events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
     const ids = [...new Set(events.map((event) => event.issue).filter((id) => typeof id === 'string'))];
@@ -24,14 +25,12 @@ export async function collectBoard(directory, { show, showMany, events = readFac
             };
         }
         catch (error) {
-            const message = errorMessage(error);
-            lookup = () => {
-                throw new Error(message);
-            };
+            // The whole read failed (most often a busy store): one problem for the board, not the same one per card.
+            return { columns: emptyColumns(), approvals: pendingApprovals(directory), problems: [{ id: 'beads', error: errorMessage(error) }], runs: runs.slice(-20).reverse() };
         }
     }
     const approvals = pendingApprovals(directory);
-    const columns = Object.fromEntries(PHASES.map((phase) => [phase, []]));
+    const columns = emptyColumns();
     const problems = [];
     const cards = await Promise.all(ids.map(async (id) => {
         try {

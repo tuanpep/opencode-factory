@@ -1,22 +1,42 @@
 // One place that maps a status word to a badge variant. The badge component reads this and nothing else.
+// Tones follow Factory status: stuck, blocked, and stopped are warnings; failures are errors; live work is the brand blue.
 
 export type BadgeVariant =
   "danger" | "warning" | "info" | "brand" | "success" | "neutral";
 
 const VARIANTS: Record<BadgeVariant, string[]> = {
-  danger: ["blocked", "stuck", "failed", "no-outcome", "rejected", "error"],
+  danger: ["failed", "no-outcome", "rejected", "error"],
   warning: [
     "pending",
     "pending-approval",
     "held",
     "retrying",
-    "queued",
     "not approved",
+    "stuck",
+    "blocked",
+    "stopped",
   ],
-  info: ["working", "building", "review", "compacting", "running", "ready"],
+  info: [
+    "working",
+    "building",
+    "review",
+    "compacting",
+    "running",
+    "queued",
+    "fixing",
+    "auto-merge",
+  ],
   brand: ["triage", "planning"],
-  success: ["done", "merged", "moved", "approved", "finished"],
-  neutral: ["intake", "canceled", "closed", "waiting"],
+  success: ["done", "merged", "moved", "approved", "finished", "closed"],
+  neutral: [
+    "intake",
+    "canceled",
+    "waiting",
+    "idle",
+    "dropped",
+    "open",
+    "ready",
+  ],
 };
 
 const LOOKUP = new Map<string, BadgeVariant>(
@@ -30,15 +50,17 @@ export function statusVariant(status: string | undefined): BadgeVariant {
   return LOOKUP.get((status ?? "").trim().toLowerCase()) ?? "neutral";
 }
 
-/** The Mantine colour for each variant. The theme paints it in the monitor's tones: in-progress work wears the teal accent. */
-export const VARIANT_COLOR: Record<BadgeVariant, string> = {
-  danger: "red",
-  warning: "orange",
-  info: "teal",
-  brand: "teal",
-  success: "green",
-  neutral: "gray",
-};
+/** Badge tone for retry counts on board cells — not a workflow status word. */
+export function attemptsVariant(attempts: number): BadgeVariant {
+  return attempts > 0 ? "danger" : "neutral";
+}
+
+/** Last-run results worth a badge on a board card. Column and approvals already show the rest. */
+export function notableRunResult(result: string | undefined): boolean {
+  return result === "no-outcome";
+}
+
+export { VARIANT_COLOR } from "@/theme/status";
 
 /** The i18n key suffix for a status word: lower case, with spaces and hyphens as underscores. */
 export function statusKey(status: string): string {

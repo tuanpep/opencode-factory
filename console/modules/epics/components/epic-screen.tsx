@@ -5,11 +5,13 @@ import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import type { EpicView } from "opencode-factory/api";
 
-import { groupByWave } from "@/lib/factory/epic";
+import { epicViewStatus, groupByWave } from "@/lib/factory/epic";
 import { useEpic } from "@/lib/factory/queries";
+import { DetailPanel } from "@/modules/ui/components/detail-panel";
 import { IdLink } from "@/modules/ui/components/id-link";
 import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
-import { PageTitle, Section } from "@/modules/ui/components/page-title";
+import { PageLayout } from "@/modules/ui/components/page-layout";
+import { Section } from "@/modules/ui/components/page-title";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
 import { TableFrame } from "@/modules/ui/components/table-frame";
@@ -21,43 +23,33 @@ export function EpicDetails({ view }: { view: EpicView }) {
   ).length;
   const total = view.rows.length;
   return (
-    <>
-      <DetailBreadcrumbs section="epics" id={view.epic} />
-      <PageTitle
-        title={
-          <>
-            <Text span ff="monospace" fz="0.85em" fw={600}>
-              {view.epic}
-            </Text>{" "}
-            {view.title}{" "}
-            <StatusBadge
-              status={
-                view.stopped
-                  ? "stuck"
-                  : view.running
-                    ? "running"
-                    : view.state?.status === "finished"
-                      ? "done"
-                      : "waiting"
-              }
-            />
-          </>
-        }
-        sub={
-          total > 0 && (
+    <PageLayout
+      breadcrumbs={<DetailBreadcrumbs section="epics" id={view.epic} />}
+      title={
+        <>
+          <Text span ff="monospace" fz="0.85em" fw={600}>
+            {view.epic}
+          </Text>{" "}
+          {view.title} <StatusBadge status={epicViewStatus(view)} />
+        </>
+      }
+      sub={
+        total > 0 ? (
+          <DetailPanel padding="sm">
             <Stack gap={4} miw={240}>
               <Progress
                 value={(merged / total) * 100}
-                color="green"
                 size={6}
                 radius="xl"
                 aria-label={t("landed", { merged, total })}
+                color="green"
               />
-              <span>{t("landed", { merged, total })}</span>
+              <Text size="sm">{t("landed", { merged, total })}</Text>
             </Stack>
-          )
-        }
-      />
+          </DetailPanel>
+        ) : undefined
+      }
+    >
       <Stack gap="sm">
         {view.problems.length > 0 && (
           <Alert color="red" title={t("problems")}>
@@ -103,7 +95,7 @@ export function EpicDetails({ view }: { view: EpicView }) {
                   <Table.Td>{row.attempts}</Table.Td>
                   <Table.Td>
                     {row.child?.hold ? (
-                      <Text size="sm" c="var(--f-warn)">
+                      <Text size="sm" c="orange">
                         {row.child.holdKind ? `${row.child.holdKind}: ` : ""}
                         {row.child.hold}
                       </Text>
@@ -122,7 +114,7 @@ export function EpicDetails({ view }: { view: EpicView }) {
           </TableFrame>
         </Section>
       ))}
-    </>
+    </PageLayout>
   );
 }
 

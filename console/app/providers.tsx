@@ -9,7 +9,7 @@ import { NuqsAdapter } from "nuqs/adapters/next/app";
 
 import { LiveProvider } from "@/lib/factory/live";
 import { getQueryClient } from "@/lib/query/get-query-client";
-import { cssVariablesResolver, theme } from "@/theme";
+import { ANTD_COLOR_PRIMARY, cssVariablesResolver, theme } from "@/theme";
 
 export function AppProviders({ children }: { children: ReactNode }) {
   const queryClient = getQueryClient();
@@ -21,7 +21,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
       defaultColorScheme="auto"
     >
       <NextTopLoader
-        color="var(--f-accent)"
+        color={ANTD_COLOR_PRIMARY}
         height={2}
         shadow={false}
         showSpinner={false}

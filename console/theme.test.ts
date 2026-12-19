@@ -1,36 +1,33 @@
-import type { MantineTheme } from "@mantine/core";
+import { DEFAULT_THEME, mergeMantineTheme } from "@mantine/core";
 import { expect, test } from "vitest";
 
-import { cssVariablesResolver, theme, toneOf, tokens } from "./theme";
+import { ANTD_COLOR_PRIMARY } from "./theme/antd-tokens";
+import { VARIANT_COLOR } from "./theme/status";
+import { cssVariablesResolver, theme } from "./theme";
 
-test("uses the monitor's teal accent and 8px corners", () => {
-  expect(theme.primaryColor).toBe("teal");
-  expect(theme.colors?.teal?.[7]).toBe(tokens.light.accent);
-  expect(theme.colors?.teal?.[4]).toBe(tokens.dark.accent);
-  expect(theme.primaryShade).toEqual({ light: 7, dark: 4 });
+test("uses the Studio brand seed and compact radius", () => {
+  expect(theme.primaryColor).toBe("blue");
   expect(theme.defaultRadius).toBe("md");
-  expect(theme.radius?.md).toBe("calc(0.5rem * var(--mantine-scale))");
-  expect(theme.fontFamily).toContain("system-ui");
+  expect(theme.fontFamily).toContain("-apple-system");
+  const resolved = mergeMantineTheme(DEFAULT_THEME, theme);
+  expect(resolved.colors.blue[5]).toBe(ANTD_COLOR_PRIMARY);
 });
 
-test("resolves the monitor's tokens for both schemes", () => {
-  const variables = cssVariablesResolver({} as MantineTheme);
+test("resolves Studio surface tokens for both schemes", () => {
+  const resolved = mergeMantineTheme(DEFAULT_THEME, theme);
+  const variables = cssVariablesResolver(resolved);
 
-  expect(variables.light["--f-bg"]).toBe("#f5f5f3");
-  expect(variables.light["--f-accent"]).toBe("#0f766e");
-  expect(variables.light["--f-line"]).toBe("#e3e3de");
-  expect(variables.light["--mantine-color-body"]).toBe("#f5f5f3");
-  expect(variables.light["--mantine-color-anchor"]).toBe("#0f766e");
-  expect(variables.dark["--f-bg"]).toBe("#141413");
-  expect(variables.dark["--f-accent"]).toBe("#2dd4bf");
-  expect(variables.dark["--mantine-color-dimmed"]).toBe("#a2a29b");
+  expect(variables.light["--antd-color-primary"]).toBe(ANTD_COLOR_PRIMARY);
+  expect(variables.light["--mantine-color-body"]).toBe("#ffffff");
+  expect(variables.dark["--antd-color-primary"]).toBe(ANTD_COLOR_PRIMARY);
+  expect(variables.dark["--mantine-color-body"]).toBe(resolved.colors.dark[8]);
 });
 
-test("maps badge colours to the monitor's tones", () => {
-  expect(toneOf("green")).toBe("ok");
-  expect(toneOf("orange")).toBe("warn");
-  expect(toneOf("red")).toBe("bad");
-  expect(toneOf("gray")).toBe("neutral");
-  expect(toneOf("teal")).toBe("accent");
-  expect(toneOf(undefined)).toBe("accent");
+test("wires status variants to Studio palette names", () => {
+  expect(VARIANT_COLOR.success).toBe("green");
+  expect(VARIANT_COLOR.info).toBe("blue");
+  expect(VARIANT_COLOR.brand).toBe("blue");
+  expect(VARIANT_COLOR.neutral).toBe("gray");
+  expect(VARIANT_COLOR.danger).toBe("red");
+  expect(VARIANT_COLOR.warning).toBe("orange");
 });

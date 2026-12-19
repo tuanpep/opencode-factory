@@ -119,7 +119,11 @@ export const board: BoardResponse = {
       card("bd-3", "building"),
     ],
     review: [],
-    done: [card("bd-0", "done")],
+    done: [
+      card("bd-0", "done", {
+        lastRun: { ...runRecord, issue: "bd-0", result: "pending-approval" },
+      }),
+    ],
     canceled: [card("bd-8", "canceled")],
   },
   approvals: [approval],

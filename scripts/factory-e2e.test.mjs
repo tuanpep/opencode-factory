@@ -287,7 +287,8 @@ test('a failed bd call names its cause, and a session error reaches the run reco
   try {
     assert.throws(() => readBeadsIssue(p.directory, 'app-missing'), (error) => /Beads command failed/.test(error.message) && /\(bd show exited 1: no issue\)/.test(error.message))
     await assert.rejects(readBeadsIssueAsync(p.directory, 'app-missing'), /\(bd show exited 1: no issue\)$/)
-    assert.match(beadsFailureCause(['ready'], { error: Object.assign(new Error('spawnSync bd ETIMEDOUT'), { code: 'ETIMEDOUT' }) }), /^bd ready timed out after 30s$/)
+    assert.match(beadsFailureCause(['ready'], { error: Object.assign(new Error('spawnSync bd ETIMEDOUT'), { code: 'ETIMEDOUT' }) }), /^bd ready timed out after 30s; the Beads store is busy/)
+    assert.match(beadsFailureCause(['list'], { error: Object.assign(new Error('killed'), { killed: true }) }, 120000), /^bd list timed out after 120s;/)
     assert.match(beadsFailureCause(['show'], { error: Object.assign(new Error('spawn bd ENOENT'), { code: 'ENOENT' }) }), /not installed or not on PATH/)
 
     await intakeIssue(p.directory, { key: 'app-1', session: 'ses_cli_test' })

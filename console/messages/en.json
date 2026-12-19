@@ -13,7 +13,9 @@
     "overview": "Overview",
     "board": "Board",
     "runs": "Runs",
-    "epics": "Epics"
+    "epics": "Epics",
+    "openMonitor": "Built-in board",
+    "openMonitorHint": "Approve, reject, settings"
   },
   "Breadcrumbs": {
     "detail": "{id}"
@@ -28,7 +30,7 @@
     "loading": "Loading",
     "copy": "Copy",
     "copied": "Copied",
-    "readOnly": "Read-only. Decide with factory approve or the built-in board."
+    "readOnly": "Read-only here. Use Built-in board for approve, reject, and settings."
   },
   "Error": {
     "title": "Could not load data",
@@ -69,7 +71,13 @@
     "merged": "Merged",
     "moved": "Moved",
     "approved": "Approved",
-    "finished": "Finished"
+    "finished": "Finished",
+    "stopped": "Stopped",
+    "idle": "Idle",
+    "dropped": "Dropped",
+    "open": "Open",
+    "fixing": "Fixing",
+    "auto_merge": "Auto-merge"
   },
   "Overview": {
     "title": "Overview",
@@ -83,13 +91,26 @@
     "nothingWaiting": "Nothing needs a decision.",
     "more": "+{count} more",
     "running": "Running now",
-    "board": "Board"
+    "pipeline": "Pipeline",
+    "openBoard": "Open board",
+    "viewRuns": "All runs",
+    "epics": "Epics",
+    "viewEpics": "All epics",
+    "heldCount": "{count, plural, one {# held} other {# held}}",
+    "needsAttention": "Needs attention",
+    "runIdle": "Idle",
+    "kpiLinkBoard": "View board",
+    "kpiLinkRuns": "View runs"
   },
   "Board": {
     "title": "Board",
+    "openCount": "{count, plural, one {# open issue} other {# open issues}}",
     "filter": "Filter by label, title, or ID",
+    "filterSummary": "Filtered by “{query}”",
+    "clearFilter": "Clear filter",
     "showCanceled": "Show canceled",
     "emptyColumn": "No issues",
+    "emptyNoMatch": "No matches in this column",
     "attempts": "{count, plural, one {# attempt} other {# attempts}}",
     "problems": "Some issues could not be read"
   },
@@ -98,6 +119,8 @@
     "active": "Active",
     "recent": "Recent",
     "filterIssue": "Filter by issue",
+    "filterIssueSummary": "Filtered by “{query}”",
+    "clearFilter": "Clear filter",
     "noneActive": "No agent is running.",
     "noneRecent": "No runs yet.",
     "run": "Run",
@@ -125,10 +148,18 @@
     "log_streaming": "Following the log",
     "log_ended": "The run has ended",
     "log_error": "The log is not available",
-    "notFound": "No run with this ID."
+    "notFound": "No run with this ID.",
+    "tool_completed": "completed",
+    "tool_running": "running",
+    "tool_error": "error",
+    "tool_pending": "pending"
   },
   "Epics": {
     "title": "Epics",
+    "filter": "Filter by epic ID or title",
+    "filterSummary": "Filtered by “{query}”",
+    "clearFilter": "Clear filter",
+    "filterNoMatch": "No epics match this filter.",
     "none": "No epics have started.",
     "epic": "Epic",
     "name": "Title",
@@ -148,6 +179,10 @@
     "landed": "{merged} of {total} landed"
   },
   "Issue": {
+    "sections": "Issue sections",
+    "tabSummary": "Summary",
+    "tabPlan": "Plan",
+    "tabDiff": "Diff",
     "timeline": "Timeline",
     "noTimeline": "No events yet.",
     "eventMove": "{from} to {to}",

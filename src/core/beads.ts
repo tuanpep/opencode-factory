@@ -113,6 +113,12 @@ export function readBeadsVersion(directory: string): string | undefined {
   return result.error || result.status !== 0 ? undefined : result.stdout
 }
 
+// A blocking call holds the event loop, so it gives up sooner. A read that does not block may wait longer: Beads'
+// embedded store answers one process at a time, and with several `factory auto` runs and the board polling one
+// store, a read spends most of its time queued behind the others (two seconds alone, twenty or more under load).
+const SYNC_TIMEOUT_MS = 30000
+const READ_TIMEOUT_MS = 120000
+
 const BEADS_FAILED = 'Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.'
 
 interface BeadsFailure {
@@ -123,26 +129,28 @@ interface BeadsFailure {
 }
 
 /** Why a `bd` call failed, in one line: a timeout, a missing program, or the first lines of its stderr. */
-export function beadsFailureCause(args: string[], { error, status, signal, stderr }: BeadsFailure): string {
+export function beadsFailureCause(args: string[], { error, status, signal, stderr }: BeadsFailure, timeoutMs = SYNC_TIMEOUT_MS): string {
   const command = `bd ${args[0] ?? ''}`.trim()
   const text = String(stderr ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' | ')
   const detail = text.length > 300 ? `${text.slice(0, 300)}…` : text
   if (error && errorCode(error) === 'ENOENT') return `${command}: bd is not installed or not on PATH`
-  if ((error && (errorCode(error) === 'ETIMEDOUT' || error.killed)) || signal === 'SIGTERM') return `${command} timed out after 30s${detail ? `: ${detail}` : ''}`
+  if ((error && (errorCode(error) === 'ETIMEDOUT' || error.killed)) || signal === 'SIGTERM') {
+    return `${command} timed out after ${Math.round(timeoutMs / 1000)}s; the Beads store is busy (it answers one process at a time)${detail ? `: ${detail}` : ''}`
+  }
   const code = typeof status === 'number' ? status : typeof error?.code === 'number' ? error.code : undefined
   const head = code === undefined ? command : `${command} exited ${code}`
   if (detail) return `${head}: ${detail}`
   return error ? `${head}: ${error.message.split('\n')[0]}` : head
 }
 
-function beadsFailed(args: string[], failure: BeadsFailure): Error {
-  return new Error(`${BEADS_FAILED} (${beadsFailureCause(args, failure)})`)
+function beadsFailed(args: string[], failure: BeadsFailure, timeoutMs = SYNC_TIMEOUT_MS): Error {
+  return new Error(`${BEADS_FAILED} (${beadsFailureCause(args, failure, timeoutMs)})`)
 }
 
 const READ_ONLY = new Set(['show', 'ready', 'children', 'list', 'swarm'])
 
 export function runBeads(directory: string, args: string[]): unknown {
-  const call = () => spawnSync('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, windowsHide: true })
+  const call = () => spawnSync('bd', args, { cwd: directory, encoding: 'utf8', timeout: SYNC_TIMEOUT_MS, windowsHide: true })
   const result = READ_ONLY.has(args[0] ?? '') ? call() : withBeadsLock(directory, call)
   if (result.error || result.status !== 0) {
     throw beadsFailed(args, result)
@@ -159,8 +167,8 @@ export function runBeads(directory: string, args: string[]): unknown {
 export function runBeadsRead(directory: string, args: string[]): Promise<unknown> {
   if (!READ_ONLY.has(args[0] ?? '')) return Promise.reject(new Error(`bd ${args[0] ?? ''} is not a read.`))
   return new Promise((resolve, reject) => {
-    execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) return reject(beadsFailed(args, { error, stderr }))
+    execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: READ_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) return reject(beadsFailed(args, { error, stderr }, READ_TIMEOUT_MS))
       try {
         resolve(JSON.parse(stdout))
       } catch {

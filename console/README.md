@@ -34,14 +34,14 @@ All variables are server-only. Put them in `console/.env.local`. See `.env.examp
 
 ## Screens
 
-| Path                    | Shows                                                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| `/`                     | Waiting for you, agents running, open issues, cost today. Alerts for stuck runs and stopped epics. A compact board |
-| `/board`                | Columns from intake to done. Filter by label, title, or ID (`?q=`). Canceled behind a toggle (`?canceled=true`)    |
-| `/runs`                 | Active runs and recent runs with result, duration, steps, tokens, and cost                                         |
-| `/runs/[id]`            | Activity, usage, the OpenCode session command, and the live log tail                                               |
-| `/epics`, `/epics/[id]` | Epic summaries. Children by wave with status, holds, and problems                                                  |
-| `/issues/[id]`          | Timeline of events, runs, and approvals. Plan and diff as text. Problems                                           |
+| Path                    | Shows                                                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `/`                     | Waiting for you, live agents, epic progress, and pipeline counts. Alerts for stuck runs and stopped epics.     |
+| `/board`                | Kanban from intake to done. Filter by label, title, or ID (`?q=`). Canceled behind a toggle (`?canceled=true`) |
+| `/runs`                 | Active runs and recent runs with result, duration, steps, tokens, and cost                                     |
+| `/runs/[id]`            | Activity, usage, the OpenCode session command, and the live log tail                                           |
+| `/epics`, `/epics/[id]` | Epic summaries. Children by wave with status, holds, and problems                                              |
+| `/issues/[id]`          | Timeline of events, runs, and approvals. Plan and diff as text. Problems                                       |
 
 A live indicator in the header shows the state of the event stream: live, reconnecting, or factory serve not reachable.
 
@@ -68,3 +68,7 @@ npm run console:build
 From `console/`: `npm run test:run`, `npm run test:e2e` (Playwright smoke test, production build and `next start`).
 
 The root uses TypeScript 7. The console pins TypeScript 5, and `eslint.config.mjs` points typescript-eslint at it.
+
+## Agent UI kit (fe-devkit)
+
+Console layout and UX follow the [fe-devkit](https://github.com/tuanpep/fe-devkit) Cursor plugin: **@fe-kit** → **@fe-next** / **@fe-ui**. The visual theme is the same Ant-on-Mantine system as agent-factory Studio. Repo binding lives in `.cursor/skills/project-binding.md`. Enable the plugin in Cursor (import the GitHub repo as a team marketplace, or run `link-local-plugin.sh` in fe-devkit). Mantine docs MCP is listed in the repository root `.cursor/mcp.json`.

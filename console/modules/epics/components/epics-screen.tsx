@@ -2,20 +2,18 @@
 
 import { Table } from "@mantine/core";
 import { useTranslations } from "next-intl";
+import { useQueryState } from "nuqs";
 import type { EpicSummary } from "opencode-factory/api";
 
+import { epicStatus } from "@/lib/factory/epic";
 import { useEpics } from "@/lib/factory/queries";
+import { epicsSearchParams } from "@/modules/epics/lib/search-params";
+import { FilterBar } from "@/modules/ui/components/filter-bar";
 import { IdLink } from "@/modules/ui/components/id-link";
-import { PageTitle } from "@/modules/ui/components/page-title";
+import { PageLayout } from "@/modules/ui/components/page-layout";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
 import { TableFrame } from "@/modules/ui/components/table-frame";
-
-export function epicStatus(summary: EpicSummary): string {
-  if (summary.stopped) return "stuck";
-  if (summary.running) return "running";
-  return summary.state.status === "finished" ? "done" : "waiting";
-}
 
 export function EpicsTable({ epics }: { epics: EpicSummary[] }) {
   const t = useTranslations("Epics");
@@ -52,15 +50,58 @@ export function EpicsTable({ epics }: { epics: EpicSummary[] }) {
   );
 }
 
+function filterEpics(epics: EpicSummary[], text: string): EpicSummary[] {
+  const needle = text.trim().toLowerCase();
+  if (!needle) return epics;
+  return epics.filter(
+    (summary) =>
+      summary.state.epic.toLowerCase().includes(needle) ||
+      summary.state.title.toLowerCase().includes(needle),
+  );
+}
+
+export function EpicsList({
+  epics,
+  text,
+}: {
+  epics: EpicSummary[];
+  text: string;
+}) {
+  const t = useTranslations("Epics");
+  const filtered = filterEpics(epics, text);
+  if (filtered.length === 0) {
+    const isFiltering = text.trim().length > 0;
+    return (
+      <Empty>
+        {isFiltering && epics.length > 0 ? t("filterNoMatch") : t("none")}
+      </Empty>
+    );
+  }
+  return <EpicsTable epics={filtered} />;
+}
+
 export function EpicsScreen() {
   const t = useTranslations("Epics");
+  const [text, setText] = useQueryState("q", epicsSearchParams.q);
   const epics = useEpics();
   return (
-    <>
-      <PageTitle title={t("title")} />
+    <PageLayout
+      title={t("title")}
+      actionRow={
+        <FilterBar
+          label={t("filter")}
+          placeholder={t("filter")}
+          value={text}
+          onChange={(value) => void setText(value || null)}
+          summary={t("filterSummary", { query: text.trim() })}
+          clearLabel={t("clearFilter")}
+          onClear={() => void setText(null)}
+        />
+      }
+    >
       <QueryBoundary query={epics}>
-        {(list) => <EpicsTable epics={list} />}
+        {(list) => <EpicsList epics={list} text={text} />}
       </QueryBoundary>
-    </>
+    </PageLayout>
   );
 }

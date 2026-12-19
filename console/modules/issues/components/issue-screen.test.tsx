@@ -13,11 +13,10 @@ test("shows the timeline, a read-only approval, and the plan and diff as text", 
   expect(
     screen.getByRole("heading", { name: /bd-2 Add a login page/ }),
   ).toBeInTheDocument();
-  expect(screen.getByText("triage to planning")).toBeInTheDocument();
+  expect(screen.getByText("Triage to Planning")).toBeInTheDocument();
   expect(
     screen.getByRole("link", { name: "run-20261219090000-abc123" }),
   ).toBeInTheDocument();
-  expect(screen.getAllByText(/factory approve/).length).toBeGreaterThan(0);
   expect(screen.queryByRole("button", { name: /approve|reject/i })).toBeNull();
 
   expect(
@@ -43,5 +42,6 @@ test("shows empty states and problems", () => {
   );
   expect(screen.getByText("No events yet.")).toBeInTheDocument();
   expect(screen.getByText("Beads is down")).toBeInTheDocument();
-  expect(screen.getAllByText("Nothing recorded.")).toHaveLength(2);
+  expect(screen.queryByRole("tab", { name: "Plan" })).toBeNull();
+  expect(screen.queryByRole("tab", { name: "Diff" })).toBeNull();
 });

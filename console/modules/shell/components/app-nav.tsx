@@ -2,6 +2,7 @@
 
 import { NavLink, Stack } from "@mantine/core";
 import {
+  IconExternalLink,
   IconHome,
   IconLayoutKanban,
   IconPlayerPlay,
@@ -39,13 +40,23 @@ export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
               component={Link}
               href={href}
               label={t(key)}
-              leftSection={<Icon size={16} stroke={1.75} />}
+              leftSection={<Icon size={18} stroke={1.6} />}
               active={active}
               aria-current={active ? "page" : undefined}
               onClick={onNavigate}
             />
           );
         })}
+        <NavLink
+          component="a"
+          href="/open-monitor"
+          target="_blank"
+          rel="noopener noreferrer"
+          label={t("openMonitor")}
+          description={t("openMonitorHint")}
+          leftSection={<IconExternalLink size={18} stroke={1.6} />}
+          onClick={onNavigate}
+        />
       </Stack>
     </nav>
   );

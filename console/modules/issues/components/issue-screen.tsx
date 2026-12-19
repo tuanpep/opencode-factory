@@ -4,50 +4,51 @@ import {
   Alert,
   Box,
   Code,
-  Divider,
   Group,
   List,
   Paper,
   ScrollArea,
   Stack,
+  Tabs,
   Text,
 } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
+import { useState } from "react";
 import type { IssueView } from "opencode-factory/api";
 
-import { formatCost, formatTime } from "@/lib/factory/format";
+import { formatCost } from "@/lib/factory/format";
 import { useIssue } from "@/lib/factory/queries";
 import { buildTimeline, type TimelineItem } from "@/lib/factory/timeline";
-import { ApprovalLine } from "@/modules/overview/components/approval-list";
+import { ApprovalLine } from "@/modules/ui/components/approval-line";
+import { ListPanel, ListRow } from "@/modules/ui/components/list-panel";
+import { TimelineList } from "@/modules/ui/components/timeline-list";
 import { IdLink } from "@/modules/ui/components/id-link";
 import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
-import { PageTitle, Section } from "@/modules/ui/components/page-title";
+import { PageLayout } from "@/modules/ui/components/page-layout";
+import { Section } from "@/modules/ui/components/page-title";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
-import { ReadOnlyNote } from "@/modules/ui/components/read-only-note";
-import { StatusBadge } from "@/modules/ui/components/status-badge";
+import { RelativeTime } from "@/modules/ui/components/relative-time";
+import {
+  StatusBadge,
+  useStatusLabel,
+} from "@/modules/ui/components/status-badge";
 
 function TimelineEntry({ item }: { item: TimelineItem }) {
   const t = useTranslations("Issue");
+  const label = useStatusLabel();
   return (
     <Group align="baseline" wrap="wrap" gap="md">
-      <Text
-        component="time"
-        dateTime={item.at}
-        size="sm"
-        c="dimmed"
-        ff="tabular-nums"
-        miw={150}
-      >
-        {formatTime(item.at)}
-      </Text>
+      <RelativeTime iso={item.at} size="sm" c="dimmed" miw={150} />
       <Group gap="xs" wrap="wrap" style={{ flex: 1, minWidth: 0 }}>
         {item.kind === "event" && (
           <>
             <Text span size="sm">
               {t("eventMove", {
-                from: item.event.phase ?? "-",
-                to: item.event.to ?? item.event.outcome ?? "-",
+                from: item.event.phase ? label(item.event.phase) : "-",
+                to: item.event.to
+                  ? label(item.event.to)
+                  : (item.event.outcome ?? "-"),
               })}
             </Text>
             {item.event.reason && (
@@ -62,7 +63,7 @@ function TimelineEntry({ item }: { item: TimelineItem }) {
             <StatusBadge status={item.run.result} />
             <IdLink href={`/runs/${item.run.id}`}>{item.run.id}</IdLink>
             <Text span size="sm" c="dimmed">
-              {`${item.run.phase} · ${formatCost(item.run.usage?.cost)}`}
+              {`${label(item.run.phase)} · ${formatCost(item.run.usage?.cost)}`}
             </Text>
           </>
         )}
@@ -71,7 +72,11 @@ function TimelineEntry({ item }: { item: TimelineItem }) {
             <StatusBadge status={item.approval.status} />
             <Text span size="sm">
               {t("approvalFor", {
-                to: item.approval.report.to ?? item.approval.report.outcome,
+                to: label(
+                  item.approval.report.to ??
+                    item.approval.report.outcome ??
+                    "-",
+                ),
               })}
             </Text>
           </>
@@ -104,10 +109,23 @@ export function diffLines(diff: string): { kind: string; text: string }[] {
 
 const diffLineStyle: Record<string, { bg?: string; c?: string; fw?: number }> =
   {
-    add: { bg: "var(--f-ok-soft)", c: "var(--f-ok)" },
-    del: { bg: "var(--f-bad-soft)", c: "var(--f-bad)" },
-    hunk: { bg: "var(--f-accent-soft)", c: "var(--f-accent)" },
-    file: { bg: "var(--f-sunk)", c: "var(--f-fg)", fw: 700 },
+    add: {
+      bg: "var(--mantine-color-green-light)",
+      c: "var(--mantine-color-green-text)",
+    },
+    del: {
+      bg: "var(--mantine-color-red-light)",
+      c: "var(--mantine-color-red-text)",
+    },
+    hunk: {
+      bg: "var(--mantine-color-blue-light)",
+      c: "var(--mantine-color-blue-text)",
+    },
+    file: {
+      bg: "var(--antd-color-bg-inset)",
+      c: "var(--mantine-color-text)",
+      fw: 600,
+    },
   };
 
 function DiffBlock({ text }: { text: string }) {
@@ -144,31 +162,22 @@ function DiffBlock({ text }: { text: string }) {
 }
 
 /** Text from an issue, a plan, or a diff is untrusted: it renders as plain text. */
-function Preformatted({
-  label,
-  text,
-  diff = false,
-}: {
-  label: string;
-  text: string | undefined;
-  diff?: boolean;
-}) {
+function PlanContent({ text }: { text: string | undefined }) {
   const t = useTranslations("Issue");
+  if (!text) return <Empty>{t("none")}</Empty>;
   return (
-    <Section title={label}>
-      {!text ? (
-        <Empty>{t("none")}</Empty>
-      ) : diff ? (
-        <DiffBlock text={text} />
-      ) : (
-        <ScrollArea mah={520}>
-          <Code block tabIndex={0}>
-            {text}
-          </Code>
-        </ScrollArea>
-      )}
-    </Section>
+    <ScrollArea mah={520}>
+      <Code block tabIndex={0}>
+        {text}
+      </Code>
+    </ScrollArea>
   );
+}
+
+function DiffContent({ text }: { text: string | undefined }) {
+  const t = useTranslations("Issue");
+  if (!text) return <Empty>{t("none")}</Empty>;
+  return <DiffBlock text={text} />;
 }
 
 export function IssueDetails({ view }: { view: IssueView }) {
@@ -177,30 +186,32 @@ export function IssueDetails({ view }: { view: IssueView }) {
   const pending = view.approvals.filter(
     (approval) => approval.status === "pending",
   );
+  const hasPlan = Boolean(view.plan);
+  const hasDiff = Boolean(view.diff);
+  const [tab, setTab] = useState<string | null>("summary");
   return (
-    <>
-      <DetailBreadcrumbs section="issues" id={view.id} />
-      <PageTitle
-        title={
-          <>
-            <Text span ff="monospace" fz="0.85em" fw={600}>
-              {view.id}
-            </Text>{" "}
-            {view.issue?.title}
-          </>
-        }
-        sub={
-          <>
-            {view.phase && <StatusBadge status={view.phase} />}
-            {view.run && (
-              <IdLink href={`/runs/${view.run.id}`}>{view.run.id}</IdLink>
-            )}
-            {view.epic && (
-              <IdLink href={`/epics/${view.epic}`}>{view.epic}</IdLink>
-            )}
-          </>
-        }
-      />
+    <PageLayout
+      breadcrumbs={<DetailBreadcrumbs section="issues" id={view.id} />}
+      title={
+        <>
+          <Text span ff="monospace" fz="0.85em" fw={600}>
+            {view.id}
+          </Text>{" "}
+          {view.issue?.title}
+        </>
+      }
+      sub={
+        <>
+          {view.phase && <StatusBadge status={view.phase} />}
+          {view.run && (
+            <IdLink href={`/runs/${view.run.id}`}>{view.run.id}</IdLink>
+          )}
+          {view.epic && (
+            <IdLink href={`/epics/${view.epic}`}>{view.epic}</IdLink>
+          )}
+        </>
+      }
+    >
       {view.problems.length > 0 && (
         <Alert color="red" title={t("problems")} mb="md">
           <List size="sm">
@@ -210,54 +221,63 @@ export function IssueDetails({ view }: { view: IssueView }) {
           </List>
         </Alert>
       )}
-      {pending.length > 0 && (
-        <Section title={t("approvals")} count={pending.length}>
-          <Stack
-            gap="sm"
-            component="ul"
-            p={0}
-            m={0}
-            style={{ listStyle: "none" }}
-          >
-            {pending.map((approval) => (
-              <ApprovalLine key={approval.id} approval={approval} />
-            ))}
+      <Tabs value={tab} onChange={setTab} aria-label={t("sections")}>
+        <Tabs.List>
+          <Tabs.Tab value="summary">{t("tabSummary")}</Tabs.Tab>
+          {hasPlan && <Tabs.Tab value="plan">{t("tabPlan")}</Tabs.Tab>}
+          {hasDiff && <Tabs.Tab value="diff">{t("tabDiff")}</Tabs.Tab>}
+        </Tabs.List>
+
+        <Tabs.Panel value="summary" pt="md">
+          <Stack gap="md">
+            {pending.length > 0 && (
+              <Section title={t("approvals")} count={pending.length}>
+                <ListPanel>
+                  {pending.map((approval, index) => (
+                    <ListRow key={approval.id} divider={index > 0}>
+                      <ApprovalLine approval={approval} />
+                    </ListRow>
+                  ))}
+                </ListPanel>
+              </Section>
+            )}
+            <Section title={t("timeline")} count={timeline.length}>
+              {timeline.length === 0 ? (
+                <Empty>{t("noTimeline")}</Empty>
+              ) : (
+                <TimelineList
+                  items={timeline}
+                  renderItem={(item) => (
+                    <TimelineEntry item={item as TimelineItem} />
+                  )}
+                />
+              )}
+            </Section>
+            {view.untracked.length > 0 && (
+              <Section title={t("untracked")} count={view.untracked.length}>
+                <Stack gap={4} align="flex-start">
+                  {view.untracked.map((name) => (
+                    <Code key={name}>{name}</Code>
+                  ))}
+                </Stack>
+              </Section>
+            )}
           </Stack>
-          <ReadOnlyNote />
-        </Section>
-      )}
-      <Section title={t("timeline")} count={timeline.length}>
-        {timeline.length === 0 ? (
-          <Empty>{t("noTimeline")}</Empty>
-        ) : (
-          <Paper
-            withBorder
-            shadow="xs"
-            p={0}
-            component="ol"
-            style={{ listStyle: "none", margin: 0 }}
-          >
-            {timeline.map((item, index) => (
-              <Box key={`${item.kind}-${index}`} component="li" p="sm">
-                {index > 0 && <Divider mb="sm" />}
-                <TimelineEntry item={item} />
-              </Box>
-            ))}
-          </Paper>
+        </Tabs.Panel>
+
+        {hasPlan && (
+          <Tabs.Panel value="plan" pt="md">
+            <PlanContent text={view.plan} />
+          </Tabs.Panel>
         )}
-      </Section>
-      <Preformatted label={t("plan")} text={view.plan} />
-      <Preformatted label={t("diff")} text={view.diff} diff />
-      {view.untracked.length > 0 && (
-        <Section title={t("untracked")} count={view.untracked.length}>
-          <Stack gap={4} align="flex-start">
-            {view.untracked.map((name) => (
-              <Code key={name}>{name}</Code>
-            ))}
-          </Stack>
-        </Section>
-      )}
-    </>
+
+        {hasDiff && (
+          <Tabs.Panel value="diff" pt="md">
+            <DiffContent text={view.diff} />
+          </Tabs.Panel>
+        )}
+      </Tabs>
+    </PageLayout>
   );
 }
 

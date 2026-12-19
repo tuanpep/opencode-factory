@@ -10,7 +10,7 @@ export function TableFrame({
   children: ReactNode;
 }) {
   return (
-    <Paper withBorder shadow="xs" style={{ overflow: "hidden" }}>
+    <Paper withBorder style={{ overflow: "hidden" }}>
       <Table.ScrollContainer minWidth={minWidth} type="native">
         <Table highlightOnHover>{children}</Table>
       </Table.ScrollContainer>

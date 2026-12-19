@@ -28,7 +28,7 @@ interface BeadsFailure {
     stderr?: string | Buffer;
 }
 /** Why a `bd` call failed, in one line: a timeout, a missing program, or the first lines of its stderr. */
-export declare function beadsFailureCause(args: string[], { error, status, signal, stderr }: BeadsFailure): string;
+export declare function beadsFailureCause(args: string[], { error, status, signal, stderr }: BeadsFailure, timeoutMs?: number): string;
 export declare function runBeads(directory: string, args: string[]): unknown;
 export declare function runBeadsRead(directory: string, args: string[]): Promise<unknown>;
 /** `show` without blocking the event loop. */

@@ -1,4 +1,19 @@
-import type { EpicView } from "opencode-factory/api";
+import type { EpicSummary, EpicView } from "opencode-factory/api";
+
+/** Status word for an epic list row. Matches the built-in monitor. */
+export function epicStatus(summary: EpicSummary): string {
+  if (summary.stopped) return "stopped";
+  if (summary.running) return "running";
+  return summary.state.status === "finished" ? "finished" : "idle";
+}
+
+/** Status word for an epic detail heading. */
+export function epicViewStatus(view: EpicView): string {
+  if (view.stopped) return "stopped";
+  if (view.running) return "running";
+  if (view.state?.status === "finished") return "finished";
+  return view.state ? "idle" : "not approved";
+}
 
 export type EpicRow = EpicView["rows"][number];
 

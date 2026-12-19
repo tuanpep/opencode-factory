@@ -16,6 +16,10 @@ npm install
 npm run check
 ```
 
+## Factory Console UI
+
+The `console/` workspace uses the [fe-devkit](https://github.com/tuanpep/fe-devkit) plugin for UI and UX (**@fe-kit**, **@fe-next**, **@fe-ui**). Agents working on the console read [console/AGENTS.md](console/AGENTS.md) and [console/.cursor/skills/project-binding.md](console/.cursor/skills/project-binding.md). Checks: `npm run console:check`.
+
 ## Learned User Preferences
 
 ## Learned Workspace Facts

@@ -48,3 +48,19 @@ export function formatTime(iso: string | undefined, locale?: string): string {
   const date = new Date(iso ?? "");
   return Number.isFinite(date.getTime()) ? date.toLocaleString(locale) : "-";
 }
+
+/** Like the built-in monitor timestamps: short relative text, full time when older than a day. */
+export function formatRelativeTime(
+  iso: string | undefined,
+  nowMs: number = Date.now(),
+  locale?: string,
+): string {
+  const at = Date.parse(iso ?? "");
+  if (!Number.isFinite(at)) return "-";
+  const seconds = (nowMs - at) / 1000;
+  const rtf = new Intl.RelativeTimeFormat(locale, { numeric: "auto" });
+  if (seconds < 45) return rtf.format(0, "second");
+  if (seconds < 3600) return rtf.format(-Math.round(seconds / 60), "minute");
+  if (seconds < 86_400) return rtf.format(-Math.round(seconds / 3600), "hour");
+  return formatTime(iso, locale);
+}

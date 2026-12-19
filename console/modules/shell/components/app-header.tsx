@@ -27,11 +27,11 @@ export function BrandLink() {
       component={Link}
       href="/"
       underline="never"
-      fw={650}
-      c="var(--f-fg)"
+      fw={600}
+      c="var(--mantine-color-text)"
     >
       <Group gap="xs" wrap="nowrap">
-        <ThemeIcon size={28} radius="sm" color="teal" variant="filled">
+        <ThemeIcon size={28} radius="sm" variant="light">
           F
         </ThemeIcon>
         {t("name")}

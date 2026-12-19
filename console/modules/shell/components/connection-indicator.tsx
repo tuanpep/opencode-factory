@@ -5,25 +5,19 @@ import { useTranslations } from "next-intl";
 
 import type { Connection } from "@/lib/factory/events";
 import { useConnection } from "@/lib/factory/live";
-
-const COLORS: Record<Connection, string> = {
-  connecting: "gray",
-  live: "green",
-  reconnecting: "orange",
-  unreachable: "red",
-};
+import { CONNECTION_INDICATOR_COLOR, COUNT_BADGE_COLOR } from "@/theme/status";
 
 export function ConnectionBadge({ status }: { status: Connection }) {
   const t = useTranslations("Live");
   return (
     <Badge
       variant="outline"
-      color="gray"
+      color={COUNT_BADGE_COLOR}
       role="status"
       aria-live="polite"
       leftSection={
         <Indicator
-          color={COLORS[status]}
+          color={CONNECTION_INDICATOR_COLOR[status]}
           size={8}
           processing={status === "reconnecting"}
           withBorder

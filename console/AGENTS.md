@@ -8,6 +8,18 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## FE DevKit (UI / UX)
+
+Install the **fe-devkit** Cursor plugin from [github.com/tuanpep/fe-devkit](https://github.com/tuanpep/fe-devkit) (Team marketplace import or `./scripts/link-local-plugin.sh` in that repo, then Reload Window).
+
+Before changing layout, navigation, screens, or visual design:
+
+1. Read [.cursor/skills/project-binding.md](.cursor/skills/project-binding.md).
+2. Route through **@fe-kit**: **@fe-next** (routes and modules), **@fe-ui** (admin/console UX), **@fe-components** / **@fe-mantine** (Mantine), **@fe-url-state** (filters), **@fe-i18n** (copy), **@fe-ui-review** (audits or redesign).
+3. Keep repo rules below when they are stricter (read-only phase, token proxy, untrusted text, status colors).
+
+Mantine MCP is wired at the repo root [`.cursor/mcp.json`](../.cursor/mcp.json). Local skills `app-modules` and `gitlab-pajamas` are legacy; prefer fe-devkit for new work. Theme tokens live in `theme/` and match agent-factory Studio (Ant values on Mantine).
+
 ## This console
 
 - A read-only monitoring console for `factory serve`, in the `console/` workspace of opencode-factory. Read [README.md](README.md) first.

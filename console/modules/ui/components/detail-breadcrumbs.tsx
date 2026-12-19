@@ -33,7 +33,7 @@ export function DetailBreadcrumbs({
         : `/epics/${id}`;
 
   return (
-    <Breadcrumbs mb="sm" separatorMargin={4}>
+    <Breadcrumbs separatorMargin={4}>
       <Anchor component={Link} href="/" size="sm">
         {nav("overview")}
       </Anchor>

@@ -1,6 +1,8 @@
 import { Badge, Group, Stack, Title } from "@mantine/core";
 import type { ReactNode } from "react";
 
+import { COUNT_BADGE_COLOR } from "@/theme/status";
+
 /** The page heading: title with inline badges, an optional subline, and an aside on the right. */
 export function PageTitle({
   title,
@@ -35,7 +37,7 @@ export function PageTitle({
 /** A count pill, as next to section titles. */
 export function Count({ value }: { value: number }) {
   return (
-    <Badge variant="outline" color="gray" size="sm" radius="xl">
+    <Badge variant="outline" color={COUNT_BADGE_COLOR} size="sm" radius="xl">
       {value}
     </Badge>
   );
@@ -58,7 +60,7 @@ export function SectionTitle({
         tt="uppercase"
         c="dimmed"
         lts="0.06em"
-        fw={650}
+        fw={600}
       >
         <Group gap="xs" component="span">
           {children}
@@ -75,15 +77,18 @@ export function Section({
   title,
   count,
   aside,
+  leadingGap = true,
   children,
 }: {
   title: ReactNode;
   count?: number;
   aside?: ReactNode;
+  /** When false, omits top margin so the section stacks flush in a column. */
+  leadingGap?: boolean;
   children: ReactNode;
 }) {
   return (
-    <Stack gap="sm" mt="xl">
+    <Stack gap="sm" mt={leadingGap ? "xl" : 0}>
       <SectionTitle count={count} aside={aside}>
         {title}
       </SectionTitle>

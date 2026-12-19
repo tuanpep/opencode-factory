@@ -67,7 +67,10 @@ export function Empty({ children }: { children: ReactNode }) {
       ta="center"
       c="dimmed"
       fz="sm"
-      style={{ borderStyle: "dashed", borderColor: "var(--f-line-strong)" }}
+      style={{
+        borderStyle: "dashed",
+        borderColor: "var(--antd-color-border)",
+      }}
     >
       {children}
     </Paper>

@@ -13,7 +13,9 @@
     "overview": "Tổng quan",
     "board": "Bảng",
     "runs": "Lượt chạy",
-    "epics": "Epic"
+    "epics": "Epic",
+    "openMonitor": "Bảng có sẵn",
+    "openMonitorHint": "Duyệt, từ chối, cài đặt"
   },
   "Breadcrumbs": {
     "detail": "{id}"
@@ -28,7 +30,7 @@
     "loading": "Đang tải",
     "copy": "Sao chép",
     "copied": "Đã sao chép",
-    "readOnly": "Chỉ xem. Quyết định bằng factory approve hoặc bảng có sẵn."
+    "readOnly": "Chỉ xem tại đây. Dùng Bảng có sẵn để duyệt, từ chối và cài đặt."
   },
   "Error": {
     "title": "Không tải được dữ liệu",
@@ -69,7 +71,13 @@
     "merged": "Đã gộp",
     "moved": "Đã chuyển",
     "approved": "Đã duyệt",
-    "finished": "Đã xong"
+    "finished": "Đã xong",
+    "stopped": "Đã dừng",
+    "idle": "Nghỉ",
+    "dropped": "Đã bỏ",
+    "open": "Đang mở",
+    "fixing": "Đang sửa",
+    "auto_merge": "Tự gộp"
   },
   "Overview": {
     "title": "Tổng quan",
@@ -83,13 +91,26 @@
     "nothingWaiting": "Không có gì cần quyết định.",
     "more": "+{count} nữa",
     "running": "Đang chạy",
-    "board": "Bảng"
+    "pipeline": "Pipeline",
+    "openBoard": "Mở bảng",
+    "viewRuns": "Tất cả lượt chạy",
+    "epics": "Epic",
+    "viewEpics": "Tất cả epic",
+    "heldCount": "{count} đang giữ",
+    "needsAttention": "Cần chú ý",
+    "runIdle": "Nghỉ",
+    "kpiLinkBoard": "Xem bảng",
+    "kpiLinkRuns": "Xem lượt chạy"
   },
   "Board": {
     "title": "Bảng",
+    "openCount": "{count} issue đang mở",
     "filter": "Lọc theo nhãn, tiêu đề hoặc ID",
+    "filterSummary": "Đang lọc theo “{query}”",
+    "clearFilter": "Xóa bộ lọc",
     "showCanceled": "Hiện mục đã hủy",
     "emptyColumn": "Không có issue",
+    "emptyNoMatch": "Không có kết quả trong cột này",
     "attempts": "{count} lần thử",
     "problems": "Một số issue không đọc được"
   },
@@ -98,6 +119,8 @@
     "active": "Đang chạy",
     "recent": "Gần đây",
     "filterIssue": "Lọc theo issue",
+    "filterIssueSummary": "Đang lọc theo “{query}”",
+    "clearFilter": "Xóa bộ lọc",
     "noneActive": "Không có agent nào đang chạy.",
     "noneRecent": "Chưa có lượt chạy nào.",
     "run": "Lượt chạy",
@@ -125,10 +148,18 @@
     "log_streaming": "Đang theo dõi nhật ký",
     "log_ended": "Lượt chạy đã kết thúc",
     "log_error": "Không có nhật ký",
-    "notFound": "Không có lượt chạy với ID này."
+    "notFound": "Không có lượt chạy với ID này.",
+    "tool_completed": "xong",
+    "tool_running": "đang chạy",
+    "tool_error": "lỗi",
+    "tool_pending": "đang chờ"
   },
   "Epics": {
     "title": "Epic",
+    "filter": "Lọc theo ID hoặc tiêu đề epic",
+    "filterSummary": "Đang lọc theo “{query}”",
+    "clearFilter": "Xóa bộ lọc",
+    "filterNoMatch": "Không có epic nào khớp bộ lọc.",
     "none": "Chưa có epic nào bắt đầu.",
     "epic": "Epic",
     "name": "Tiêu đề",
@@ -148,6 +179,10 @@
     "landed": "{merged}/{total} đã vào nhánh"
   },
   "Issue": {
+    "sections": "Các phần issue",
+    "tabSummary": "Tóm tắt",
+    "tabPlan": "Kế hoạch",
+    "tabDiff": "Diff",
     "timeline": "Dòng thời gian",
     "noTimeline": "Chưa có sự kiện.",
     "eventMove": "{from} sang {to}",

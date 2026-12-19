@@ -21,6 +21,7 @@ test("lists epics with merged counts and holds", async () => {
     "/epics/bd-100",
   );
   expect(screen.getByText("0 / 1 (2 planned)")).toBeInTheDocument();
+  expect(screen.getByText("Stopped")).toBeInTheDocument();
 });
 
 test("shows an empty state", async () => {
@@ -40,4 +41,5 @@ test("epic detail groups children by wave and shows holds and problems", () => {
   expect(screen.getByText(/Touches a guarded path/)).toBeInTheDocument();
   expect(screen.getByText("Child bd-102 has no plan")).toBeInTheDocument();
   expect(screen.getByText("After bd-101")).toBeInTheDocument();
+  expect(screen.getByText("Stopped")).toBeInTheDocument();
 });
