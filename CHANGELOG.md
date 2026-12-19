@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.13.1
+
 ### Fixed
 
 - `factory auto <epic>` resumes an epic whose children are all closed but not all merged, for example after a person runs `factory approve` on a held child. Before, every resume path refused with "has no open child issues".
