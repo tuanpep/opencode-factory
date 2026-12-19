@@ -4,6 +4,8 @@ Project instructions for coding agents. OpenCode injects the plugin workflow sep
 
 ## Start
 
+- Read [docs/PROJECT-SURVEY.md](docs/PROJECT-SURVEY.md) first for the module map, interfaces, tests, and known gaps. Update it in the same commit when any of those change.
+- Read [docs/PROJECT-PROFILE.md](docs/PROJECT-PROFILE.md) before choosing a design or picking what to build next. It holds the vision, decision rules, definition of done, roadmap, and backlog. Update it when a roadmap item lands or the direction changes.
 - Talk to `factory` about the change, investigation, review, or local Beads issue. It routes the work and reports verification.
 - Commit, push, or open a pull request only when the user asks.
 

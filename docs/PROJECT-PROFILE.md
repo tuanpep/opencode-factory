@@ -1,0 +1,127 @@
+# Project profile
+
+Who opencode-factory is for, where it is going, and how to decide what to build next. [PROJECT-SURVEY.md](PROJECT-SURVEY.md) describes the code as it is. This page describes the direction. It changes less often than the survey, and each change here should carry a reason.
+
+- Profile updated: 2026-12-19, at v0.9.1 plus the unreleased session runner
+- Owner: tuanpep (sole maintainer)
+- Stage: pre-1.0. Interfaces can change between minor versions, and CHANGELOG.md says when they do
+- Keep it current: see [Updating this profile](#updating-this-profile)
+
+## Identity
+
+| Field | Value |
+|---|---|
+| Name and plugin id | `opencode-factory` |
+| Install source | `github:tuanpep/opencode-factory` (formerly `tuanpep/opencode-pstack`) |
+| Shape | One npm package: an OpenCode V2 server plugin and the standalone `factory` command, over one core |
+| License | MIT. Board, skills, and review rules adapted from Mastra Factory (Apache-2.0) |
+| Runtime | Node 20 or later, OpenCode V2 (real-host tests on 2.4.6 and 2.6.4), Beads 1.3.0 or later |
+| Distribution | GitHub install, committed `dist/`, no build step at install time |
+
+## Vision
+
+opencode-factory becomes a complete software factory with OpenCode as its core harness. An issue enters through Beads, moves through triage, planning, building, and review as OpenCode sessions, and leaves as a reviewed change with evidence. A person approves the moves that matter.
+
+OpenCode is the runtime, not one runner among several. Sessions, permissions, subagents, events, and worktrees come from OpenCode. The generic `{ command }` runner stays for compatibility, but new features do not need parity with it.
+
+## Users and jobs
+
+1. **A developer at the terminal** who wants daily work done well: a known-home edit, a blind review, an investigation. They talk to the `factory` agent.
+2. **A developer with a backlog** who wants issues carried from intake to done with approvals: the phase board, the daemon, and the web board.
+3. **A developer with an epic** who wants it built in parallel and merged safely: epic automation, and full auto when they trust it.
+
+Out of scope: hosted or multi-user service, non-OpenCode coding agents as first-class hosts, and running commands taken from issue text.
+
+## Decision rules
+
+Use these to settle a design question before asking the user.
+
+1. **OpenCode-native first.** Prefer `ctx.session`, `ctx.event`, `ctx.permission`, `ctx.worktree`, and automations over subprocesses, log tailing, or git plumbing. Weigh how stable each API is, and guard every host-facing change with the real-host smoke test.
+2. **A person approves what matters.** Intake to planning, plan, review, done, and cancel need a person, unless `autoApprove` delegates them for an epic's children. No tool lets an agent approve its own work.
+3. **Evidence over claims.** A fix needs a repro receipt and a passing test. A harness edit needs an edit row with a verdict, and a kept edit must have helped (the Harness² rules).
+4. **Least privilege per phase.** Each phase agent gets only the tools its phase needs, and OpenCode enforces it. Prompt text alone is not a boundary.
+5. **Trust only HEAD.** Configuration comes from the committed `factory.json`. Issue text is quoted as untrusted and never executed.
+6. **Few round trips.** Small known-home changes are made by Factory itself. Review runs once, and only when the change is risky.
+7. **Core stays host-free.** `src/core/` imports nothing from OpenCode. Adapters in `src/opencode/` stay thin.
+8. **Few dependencies.** Runtime dependencies are `zod` and `jsonc-parser`. Adding one needs a reason in the commit.
+9. **Plain writing.** Docs, skills, and agent prompts use short, declarative sentences.
+
+## Definition of done
+
+A change is done when:
+
+- `npm run check` passes (typecheck, `dist/` drift, asset validation, and the test suite).
+- `dist/` is recompiled and committed with the `src/` change.
+- New behavior has a test. A host-facing change also passes `FACTORY_TEST_OPENCODE=1` locally or in the `opencode-host` CI job.
+- CHANGELOG.md has an `Unreleased` entry that says what changed for the user.
+- PROJECT-SURVEY.md is updated if a module, interface, state path, test file, or known gap changed.
+- README.md and SETUP.md still match the behavior.
+
+## Release process
+
+1. Move the `Unreleased` entries in CHANGELOG.md under a `## X.Y.Z` heading.
+2. Bump `version` in `package.json` and `package-lock.json`.
+3. Commit as `Release OpenCode Factory vX.Y.Z`, with a one-paragraph summary.
+4. Tag `vX.Y.Z` and push the tag when the user asks.
+5. Add a line to the survey's history and bump its "Surveyed at".
+
+Versioning: a minor bump for new features or a changed tool or CLI contract; a patch for fixes only.
+
+## Roadmap
+
+| Phase | Goal | Status |
+|---|---|---|
+| 1. Session runner | Each phase runs as its own OpenCode session under a hidden phase agent with enforced permissions; outcomes through tools; JSON event logs | Done, unreleased |
+| 2. Ship stage | After review, open a draft PR. CI failures and review comments go back to building | Next |
+| 3. Host integration | OpenCode automations for the daemon, push notifications for approvals, OpenCode's worktree domain for epic builds | Planned |
+| 4. Metrics | Live run activity (done, unreleased). Next, `factory stats`: run counts, durations, outcomes, attempts, and cost per phase, from the run records' `usage` | In progress |
+
+## Improvement backlog
+
+Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week or more). Move an item to the roadmap when it is scheduled, and delete it when it lands.
+
+| # | Item | Why | Size |
+|---|---|---|---|
+| 1 | Release `Unreleased` as 0.10.0 | The session runner and the required compose edit rows change contracts | S |
+| 2 | CLI tests for `harness-*`, `lesson`, and `library-reuse`, including `--edit` parsing and `--no-outcome` | These commands are tested only through core and the tools | S |
+| 3 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
+| 4 | Retire harness entries that hurt (`factory library-forget`, or an automatic rule) | The library only grows, and a flagged entry still loads | M |
+| 5 | Make the Beads ready check and the claim one step, or recheck after claiming | A dependency can change between them | M |
+| 6 | Ship stage (roadmap phase 2) | The board stops at review; the PR and CI loop is manual | L |
+| 7 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
+
+## Decision log
+
+Decisions that shape the code, newest first. Add one when a choice would surprise a new maintainer.
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-19 | OpenCode is the core harness. The `{ command }` runner is secondary | One runtime gives enforced permissions, sessions, and events instead of hand-rolled ones |
+| 2026-12-19 | Phase agents get deny-all profiles, opened per phase | Read-only triage and review were enforced only by instruction |
+| 2026-12-19 | Harness compose needs edit rows with verdicts (Harness²) | Adopting an edit without evidence that it helped let noise into the library |
+| 2026-12-17 | V2 entry through `Plugin.define` | OpenCode V2 server plugins load that shape |
+| 2026-12-08 | Commit `dist/`; no install-time build | OpenCode's embedded npm cannot build from GitHub |
+| 2026-12-08 | A standalone `factory` command beside the plugin | The board, daemon, and web board must run without an open OpenCode session |
+| 2026-12-07 | Ownership records for installed assets | A refresh must never overwrite a file the user changed |
+| 2026-12-04 | Rename to opencode-factory; Beads for local intake | The project became one factory path from issue to proven fix |
+| 2026-09 | OpenCode only; Claude Code support dropped | Narrowed the project to one host and a configurable, injected workflow |
+
+## Health signals
+
+Recheck these at each release. A sudden change is a reason to look closer.
+
+| Signal | At 2026-12-19 | How to measure |
+|---|---|---|
+| Tests | 131 (128 pass, 3 opt-in skipped) | `npm run check` |
+| Source lines | 6,963 (core 5,000, adapters 933) | `wc -l src/*.ts src/*/*.ts` |
+| Largest module | `auto.ts`, 967 lines | same |
+| Runtime dependencies | 2 | `package.json` |
+| Shipped skills | 55 pstack, 3 thermos, 10 workflow | `ls */skills` |
+| Real-host coverage | OpenCode 2.4.6 and 2.6.4, Beads 1.3.4 | `opencode-host` CI job |
+
+## Updating this profile
+
+- After each release: update the health signals, the roadmap status, and the date at the top.
+- When a roadmap phase or backlog item lands: mark it done or delete it, and add a decision row if the design was a real choice.
+- When the user states a new goal or constraint: change the vision or decision rules, and say why in the commit.
+- Keep facts about the code in the survey. If a line here describes how something works rather than why or what next, move it there.

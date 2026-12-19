@@ -4,6 +4,8 @@ export interface RunnerSpec {
     command: string[];
     stdin?: boolean;
     env?: string[];
+    /** `opencode`: the run is an OpenCode session that ends the phase with the plugin's tools and streams JSON events. */
+    host?: 'opencode';
 }
 export declare const RUNNER_PRESETS: Record<string, RunnerSpec>;
 export interface Runner {
@@ -11,6 +13,8 @@ export interface Runner {
     command: string[];
     stdin: boolean;
     env: string[];
+    /** `opencode` for the session runner; `cli` for any other command, which ends the phase with `factory` commands. */
+    host: 'opencode' | 'cli';
 }
 export interface FactoryConfig {
     path: string;

@@ -16,6 +16,11 @@ interface OutcomeCall {
     extra?: Record<string, unknown>;
     overrides?: BoardOverrides;
 }
+export declare function headlessActor(sessionID: string, issue: string, agent: string, env?: NodeJS.ProcessEnv): {
+    session: string;
+    agent: string;
+    extra: Record<string, unknown>;
+};
 export declare function applyOutcome(ctx: HostContext, { sessionID, context, report, extra, overrides }: OutcomeCall): Promise<string>;
 export declare function reportFactoryOutcome(ctx: HostContext, { sessionID, context, input, overrides }: {
     sessionID: string;
@@ -24,5 +29,7 @@ export declare function reportFactoryOutcome(ctx: HostContext, { sessionID, cont
     overrides?: BoardOverrides;
 }): Promise<string>;
 export declare function sessionDirectory(ctx: HostContext, sessionID: string): Promise<string>;
+/** The hidden agents `factory run` uses for each phase under the OpenCode session runner. */
+export declare const RUN_AGENTS: string[];
 export declare function registerFactoryBoard(ctx: HostContext, overrides?: BoardOverrides): Promise<void>;
 export {};

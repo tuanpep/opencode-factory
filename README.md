@@ -12,9 +12,9 @@ OpenCode plugin and standalone `factory` harness for daily development: a known-
 
 ## Prerequisites
 
-- [OpenCode V2](https://opencode.ai/docs/) 2.0.27 or later (tested on 2.5.x). The server entry uses [`Plugin.define`](https://opencode.ai/docs/build/plugins/) from `@opencode/plugin`; OpenCode provides that package at load time.
+- [OpenCode V2](https://opencode.ai/docs/) 2.0.27 or later (the real-host tests pass on 2.4.6 and 2.6.4). The server entry uses [`Plugin.define`](https://opencode.ai/docs/build/plugins/) from `@opencode/plugin`; OpenCode provides that package at load time.
 - Node.js 20 or later, for the `factory` command and to build or test a clone
-- [Beads](https://github.com/steveyegge/beads) (`bd`) for intake and the Factory board
+- [Beads](https://github.com/gastownhall/beads) (`bd`) for intake and the Factory board
 - Agents follow [SETUP.md](SETUP.md). That page is the command sequence. This README is the map.
 
 ## Install OpenCode plugins
@@ -88,7 +88,7 @@ To exercise real Beads intake against a temporary repository, install `bd`, then
 
 The Factory board also runs on its own, from the `factory` command in this package. Install it with `npm install -g github:tuanpep/opencode-factory`, or run `npm link` in a clone. The same core drives the OpenCode plugin, so both record the same Beads labels, receipts, and event log. The board, skills, and review rules are adapted from [Mastra Factory](https://github.com/mastra-ai/mastra) under Apache-2.0 ([notice](opencode-workflow/LICENSE-MASTRA)); its server, sandboxes, and integrations are not.
 
-You need Node.js 20 or later, Git, and [Beads](https://github.com/steveyegge/beads) (`bd`) in the repository. Commit a `factory.json` (`factory init` writes a template):
+You need Node.js 20 or later, Git, and [Beads](https://github.com/gastownhall/beads) (`bd`) in the repository. Commit a `factory.json` (`factory init` writes a template):
 
 ```json
 {
@@ -103,26 +103,35 @@ You need Node.js 20 or later, Git, and [Beads](https://github.com/steveyegge/bea
 ```
 
 `runner` is the coding agent each phase runs:
-- `"opencode"` runs `opencode run --standalone --agent factory` with the phase prompt.
-- `{ "command": [...] }` runs any CLI agent. Put `{prompt}` (the prompt text) or `{promptFile}` (a file path) in the arguments, or set `"stdin": true` to pipe the prompt in. `{issue}`, `{phase}`, and `{directory}` are filled in too. List extra variables to pass in `env`.
+- `"opencode"` (recommended) runs each phase as its own OpenCode session: `opencode run --standalone --format json --agent factory-run-<phase>`. Each phase has a hidden agent whose permissions OpenCode enforces:
+
+  | Phase | Agent | Can edit | Shell |
+  |---|---|---|---|
+  | triage | `factory-run-triage` | nothing | read-only `git` |
+  | planning | `factory-run-planning` | `.factory/plans/` only | read-only `git` |
+  | building | `factory-run-building` | the checkout, except `factory.json`, `.opencode/`, and `.env` files | any command |
+  | review | `factory-run-review` | nothing | read-only `git` |
+
+  No phase agent can start subagents, ask questions, fetch the web, or approve. The session ends the phase with the plugin's tools (`factory_report_outcome`, `submit_plan`, `factory_record_review_verdict`), and only for its own issue and phase. The plugin must be installed in OpenCode (see [Install OpenCode plugins](#install-opencode-plugins)), or the run fails with `Agent not found`. Factory writes a readable transcript to `runs/<run>.log`, keeps the raw events in `runs/<run>.events.jsonl`, and records the OpenCode session ID, so `opencode --session <id>` opens the run. Tested with OpenCode 2.4.6 and 2.6.4.
+- `{ "command": [...] }` runs any CLI agent. Put `{prompt}` (the prompt text) or `{promptFile}` (a file path) in the arguments, or set `"stdin": true` to pipe the prompt in. `{issue}`, `{phase}`, `{directory}`, and `{agent}` (the phase agent name) are filled in too. List extra variables to pass in `env`. Such a run ends the phase with `factory` shell commands, and nothing but the prompt holds it to the phase's limits.
 
 Factory reads only the committed copy at HEAD, so neither a working-tree edit nor issue text can change what it runs.
 
 The loop:
 1. `factory intake <issue>` claims a ready Beads issue, writes its packet to `intake/<issue>.md`, and labels it `factory:triage`.
-2. `factory run <issue>` runs the issue's current phase once. The prompt inlines that phase's primary skill (`factory-triage`, `factory-plan`, `factory-build`, or `factory-review`) and names the others a building run may need (`factory-repro`, `factory-fix`, `factory-self-review`). Issue text is quoted as untrusted data. The agent ends the phase with one shell command: `factory report`, `factory submit-plan`, or `factory verdict`. A run that ends without one is recorded as `no-outcome`.
+2. `factory run <issue>` runs the issue's current phase once. The prompt inlines that phase's primary skill (`factory-triage`, `factory-plan`, `factory-build`, or `factory-review`) and names the others a building run may need (`factory-repro`, `factory-fix`, `factory-self-review`). Issue text is quoted as untrusted data. The OpenCode session runner ends the phase with one plugin tool call; a command runner ends it with one shell command: `factory report`, `factory submit-plan`, or `factory verdict`. A run that ends without one is recorded as `no-outcome`.
 3. Moves that need a person (a plan, closing, canceling, an approving review) wait as pending approvals. Decide them with `factory approve <id>` or `factory reject <id>` at an interactive terminal, or on the web board.
 4. `factory daemon` keeps running working phases for issues on the board. It skips issues that are waiting for approval and stops retrying a phase after `maxAttempts` runs with no outcome. It runs up to `concurrency` phases at once, but never two building phases, because building edits the checkout.
-5. `factory serve` starts a local web board on loopback (`127.0.0.1` and `::1`). Open the address it prints: the token in it is kept only in memory and is the only key to approvals. If port 4477 is taken it uses the next free port; `--port` picks one exactly, and `--port 0` takes an OS-assigned port. On WSL, open the printed address in a Windows browser. If Windows cannot reach it (NAT networking with localhost forwarding off, or a VPN), or you want it from another device, run `factory serve --host 0.0.0.0` and open the address with the machine's IP: anyone on that network with the token can approve, so use it only on a trusted network. Don't put a proxy in front that rewrites the `Host` or `Origin` headers, because that turns off the board's checks against DNS rebinding and cross-site forms. The board updates live. It shows what waits for you, the runs in progress (flagged as stuck after `stuckMinutes` without output, default 20, or past `phaseTimeoutSeconds`), and each automated epic. An epic page shows its waves and each child's status, and has buttons to approve the plan and start, resume, stop, or release a held child. An issue page tails the running agent's log and shows the diff, plan, past runs, and timeline. A change in review can be sent back to building with a note, which becomes a blocking finding. The browser can notify you when something starts waiting.
-6. `factory status` prints the board, pending approvals, and recent runs.
+5. `factory serve` starts a local web board on loopback (`127.0.0.1` and `::1`). Open the address it prints: the token in it is kept only in memory and is the only key to approvals. If port 4477 is taken it uses the next free port; `--port` picks one exactly, and `--port 0` takes an OS-assigned port. On WSL, open the printed address in a Windows browser. If Windows cannot reach it (NAT networking with localhost forwarding off, or a VPN), or you want it from another device, run `factory serve --host 0.0.0.0` and open the address with the machine's IP: anyone on that network with the token can approve, so use it only on a trusted network. Don't put a proxy in front that rewrites the `Host` or `Origin` headers, because that turns off the board's checks against DNS rebinding and cross-site forms. The board updates live. It shows what waits for you, the runs in progress, and each automated epic. Under the `"opencode"` runner, each run shows what it is doing now (the latest tool call, a provider retry, or a permission request), its steps and tool calls, and its cost so far. A run is flagged as stuck after `stuckMinutes` without output (default 20), past `phaseTimeoutSeconds`, or at once when it waits on a permission request, which nobody can answer in a headless run. A run waiting on a provider retry is not stuck. An epic page shows its waves and each child's status, and has buttons to approve the plan and start, resume, stop, or release a held child. An issue page tails the running agent's log and shows the diff, plan, past runs, and timeline. A change in review can be sent back to building with a note, which becomes a blocking finding. The browser can notify you when something starts waiting.
+6. `factory status` prints the runs in progress with what each is doing, then the board, pending approvals, and recent runs with their cost.
 
 Epic automation runs a whole Beads epic in parallel: `factory auto-plan <epic>` shows the dependency waves, and `factory auto <epic>` asks you to approve the plan once at a terminal. Then Factory builds ready children at the same time, each in its own worktree beside the checkout (up to `autoConcurrency`, default 3). It reviews each child and merges it into `factory/<epic>` through a serial queue that runs the committed `integrate` command on the merged result. Guarded paths, deleted tests, edits outside a child's `Files:` claim, and repeated failures wait for `factory auto-release`. For full auto with no person, commit `"autoApprove": true` in `factory.json`: the plan starts without asking, and Factory decides every approval itself (guarded or out-of-claim changes, deleted tests, done and cancel outcomes, replans, children added later) while the `integrate` check still gates each merge. Switching it on also clears the holds already waiting for you, and the web board stops listing approvals Factory will decide. It never pushes or touches your branch. In OpenCode, ask `factory` to build the epic; it uses the `factory_auto` tool. See [epic automation](opencode-workflow/README.md#epic-automation).
 
 Harness library commands (same core as the OpenCode tools): `factory library`, `library-reuse`, `harness-propose`, `harness-probe`, `harness-compose`, `lesson`, and `harness-approve`. Compose records a verdict for each edit and keeps only edits whose probe delivered and changed behavior. Compose and retain need an interactive terminal or stay pending. See [workflow configuration](opencode-workflow/README.md#harness-library).
 
-State lives in `.git/factory/`: `events.jsonl`, `approvals.json`, `runs.jsonl`, run prompts and logs in `runs/`, and receipts in `receipts/`. Plans go in `.factory/plans/`, which intake adds to the checkout's exclude list. The harness library lives under `.factory/library/`.
+State lives in `.git/factory/`: `events.jsonl`, `approvals.json`, `runs.jsonl`, run prompts, logs, and live activity in `runs/`, and receipts in `receipts/`. Plans go in `.factory/plans/`, which intake adds to the checkout's exclude list. The harness library lives under `.factory/library/`.
 
-Limits: the runner is the agent you configure, with your user permissions. It is not a sandbox, and a generic CLI agent is not held to the read-only rules the OpenCode agents have for triage and review. Inside a run, `factory` refuses to act on any other issue, to start runs, intake, the daemon or the web board, and to approve anything. Approvals need an interactive terminal or the web board's token.
+Limits: the runner runs with your user permissions. The OpenCode phase agents' permissions limit what the agent's tools may do, but they are not an operating-system sandbox: the building agent's shell can run any command. A generic CLI agent is held to no phase limits at all. Inside a run, `factory` refuses to act on any other issue, to start runs, intake, the daemon or the web board, and to approve anything. Approvals need an interactive terminal or the web board's token.
 
 ## Verify repository changes
 
@@ -135,7 +144,9 @@ npm run check
 
 `npm run check` typechecks `src/` with `tsc`, fails if the committed `dist/` differs from a fresh compile, runs `node --test`, and validates the bundled assets. After changing `src/`, run `npm run compile` and commit `dist/` with the change: OpenCode and the `factory` command load `dist/`. OpenCode installs the package from GitHub with an embedded npm that cannot run a build, so the package defines no `build`, `prepare`, `prepack`, or install script; a test enforces that.
 
-Run `node scripts/check-host.mjs` to inspect your local OpenCode version, legacy config keys, and stale copied workflow/agents without modifying user config. A failure is a blocker to claiming V2 runtime behavior; repository unit tests only exercise a mocked V2 hook, not a running V2 service. Keep credentials and existing model settings intact when migrating configuration.
+Run `node scripts/check-host.mjs` to inspect your local OpenCode version, legacy config keys, a `plugin.use` policy that would block this plugin, the installed Beads version (1.3.0 or later), and stale copied workflow/agents without modifying user config. A failure is a blocker to claiming V2 runtime behavior. Keep credentials and existing model settings intact when migrating configuration.
+
+The unit tests mock the V2 host. To load `dist/` in a real OpenCode 2.4.4 or later, run `FACTORY_TEST_OPENCODE=1 node --test scripts/opencode-smoke.test.mjs` (PowerShell: `$env:FACTORY_TEST_OPENCODE='1'; node --test scripts/opencode-smoke.test.mjs; Remove-Item Env:FACTORY_TEST_OPENCODE`). It starts `opencode run --standalone` against a temporary config directory, so your own config is untouched. A test-only plugin (`scripts/smoke/fake-model/`) answers the model requests, so it needs no provider or tokens. It checks that the assets install, the `factory` agent runs, the workflow is injected, and the Factory tools register.
 
 ### Source layout
 

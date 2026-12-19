@@ -3,8 +3,43 @@ import { spawnSync } from 'node:child_process'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { globalConfigDir, packageRoot, parseJsonc } from '../dist/install.js'
+import { beadsVersionWarning, readBeadsVersion } from '../dist/core/beads.js'
 
-export function inspectHost({ version, config = {}, installedWorkflow, installedCode, installedPure, expectedWorkflow, expectedCode, expectedPure }) {
+// What npm records for a plugin source, which is what OpenCode 2.5+ matches `plugin.use` policies against.
+export function pluginSource(entry) {
+  const spec = typeof entry === 'string' ? entry : entry?.package
+  if (typeof spec !== 'string') return undefined
+  const url = /^(?:git\+)?https:\/\/github\.com\/([^/\s]+)\/([^/\s#]+?)(?:\.git)?(?:#.*)?$/.exec(spec)
+  if (url) return { source: `git+https://github.com/${url[1]}/${url[2]}.git`, remote: true, written: spec }
+  const short = /^(?:github:)?([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:#.*)?$/.exec(spec)
+  if (short && !spec.startsWith('.')) return { source: `github:${short[1]}/${short[2]}`, remote: true, written: spec }
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(spec) && !spec.startsWith('file:')) return { source: spec, remote: true, written: spec }
+  return { source: spec.replace(/^file:\/\//, ''), remote: false, written: spec }
+}
+
+function globMatch(pattern, text) {
+  const regex = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')
+  return new RegExp(`^${regex}$`).test(text)
+}
+
+// OpenCode policies: the last matching statement wins, and nothing matching means allow. A wildcard never
+// matches a Git or URL source; only a bare `*` does. A deny also matches the plugin as written in config.
+export function pluginAllowed(policies, plugin) {
+  let effect = 'allow'
+  for (const rule of Array.isArray(policies) ? policies : []) {
+    if (rule?.action !== 'plugin.use' || typeof rule.resource !== 'string') continue
+    const { resource } = rule
+    const matches =
+      resource === '*' ||
+      resource === plugin.source ||
+      (!plugin.remote && globMatch(resource, plugin.source)) ||
+      (rule.effect === 'deny' && (resource === plugin.written || (!plugin.remote && globMatch(resource, plugin.written))))
+    if (matches) effect = rule.effect
+  }
+  return effect === 'allow'
+}
+
+export function inspectHost({ version, config = {}, beadsVersion, installedWorkflow, installedCode, installedPure, expectedWorkflow, expectedCode, expectedPure }) {
   const findings = []
   const differs = (installed, expected) => installed?.replaceAll('\r\n', '\n') !== expected.replaceAll('\r\n', '\n')
   const major = Number(/^\D*(\d+)\./.exec(version)?.[1])
@@ -23,6 +58,19 @@ export function inspectHost({ version, config = {}, installedWorkflow, installed
   }
   if (plugins.filter(pluginEntry).length > 1) {
     findings.push('Multiple opencode-factory plugin entries detected. Keep one after confirming which package is active.')
+  }
+  for (const plugin of plugins.filter(pluginEntry).map(pluginSource).filter(Boolean)) {
+    if (!pluginAllowed(config.policies, plugin)) {
+      findings.push(
+        `A plugin.use policy blocks ${plugin.written}. OpenCode 2.5+ matches a Git or local plugin only by its exact source; wildcards other than a bare * do not match it. ` +
+          `Add { "action": "plugin.use", "resource": "${plugin.source}", "effect": "allow" } after the deny statement in policies.`,
+      )
+    }
+  }
+  // Beads is optional for OpenCode-only use, so a missing bd is reported by run() as a note, not a finding.
+  if (beadsVersion !== undefined) {
+    const warning = beadsVersionWarning(beadsVersion)
+    if (warning) findings.push(warning)
   }
   if (installedWorkflow !== undefined && differs(installedWorkflow, expectedWorkflow)) {
     findings.push('Installed WORKFLOW.md differs from the bundled copy. V2 injects the bundled text; avoid treating the installed copy as authoritative.')
@@ -62,9 +110,11 @@ function run() {
     process.exitCode = 1
     return
   }
+  const beadsVersion = readBeadsVersion(process.cwd())
   const findings = inspectHost({
     version,
     config,
+    beadsVersion,
     installedWorkflow: optionalRead(join(destination, 'WORKFLOW.md')),
     installedCode: optionalRead(join(destination, 'agents', 'code.md')),
     installedPure: optionalRead(join(destination, 'agents', 'pure.md')),
@@ -73,6 +123,7 @@ function run() {
     expectedPure: readFileSync(join(root, 'opencode-workflow', 'opencode', 'agent', 'pure.md'), 'utf8'),
   })
   console.log(`Host: OpenCode ${version}; config: ${destination}`)
+  console.log(beadsVersion === undefined ? `Note: ${beadsVersionWarning(undefined)}` : `Beads: ${beadsVersion.trim()}`)
   if (findings.length) {
     for (const finding of findings) console.error(`- ${finding}`)
     process.exitCode = 1

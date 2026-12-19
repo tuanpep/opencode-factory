@@ -93,6 +93,18 @@ export interface RunRecord {
   outcome?: string
   to?: string
   log: string
+  /** The OpenCode session the run used (session runner only). Open it with `opencode --session <id>`. */
+  session?: string
+  /** What the session runner saw: model steps, tool calls, and cost in USD as OpenCode priced it. */
+  usage?: RunUsage
+}
+
+export interface RunUsage {
+  steps: number
+  tools: number
+  toolErrors: number
+  cost?: number
+  tokens?: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }
 }
 
 /** The fields of a Beads issue Factory reads. Beads may return more. */

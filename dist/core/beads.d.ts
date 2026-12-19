@@ -5,6 +5,12 @@ export declare function isIssueID(value: unknown): value is string;
 export declare function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs }?: {
     timeoutMs?: number;
 }): T;
+/** The oldest `bd` this package is tested against: Factory's close on `done` follows 1.3's close-by-assignee rule. */
+export declare const MIN_BEADS_VERSION = "1.3.0";
+/** A warning when `bd --version` output names an untested or missing Beads version, else undefined. */
+export declare function beadsVersionWarning(output: string | undefined): string | undefined;
+/** Runs `bd --version` and returns its output, or undefined when bd is missing or fails. */
+export declare function readBeadsVersion(directory: string): string | undefined;
 export declare function runBeads(directory: string, args: string[]): unknown;
 export declare function readBeadsIssue(directory: string, key: string): BeadsIssue;
 export declare function isBeadsIssueReady(directory: string, key: string): boolean;

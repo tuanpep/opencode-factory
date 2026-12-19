@@ -11,11 +11,17 @@ export interface RunnerSpec {
   command: string[]
   stdin?: boolean
   env?: string[]
+  /** `opencode`: the run is an OpenCode session that ends the phase with the plugin's tools and streams JSON events. */
+  host?: 'opencode'
 }
 
 export const RUNNER_PRESETS: Record<string, RunnerSpec> = {
-  // A private OpenCode server per run, so the plugin sees FACTORY_RUN and records approvals instead of prompting.
-  opencode: { command: ['opencode', 'run', '--standalone', '--agent', 'factory', '--title', 'Factory {issue} {phase}', '{prompt}'] },
+  // One OpenCode session per phase, on a private server so the plugin sees FACTORY_RUN and records approvals instead
+  // of prompting. `{agent}` is the phase's hidden agent (factory-run-<phase>), whose permissions OpenCode enforces.
+  opencode: {
+    command: ['opencode', 'run', '--standalone', '--format', 'json', '--agent', '{agent}', '--title', 'Factory {issue} {phase}', '{prompt}'],
+    host: 'opencode',
+  },
 }
 const PLACEHOLDERS = ['{prompt}', '{promptFile}']
 
@@ -24,6 +30,8 @@ export interface Runner {
   command: string[]
   stdin: boolean
   env: string[]
+  /** `opencode` for the session runner; `cli` for any other command, which ends the phase with `factory` commands. */
+  host: 'opencode' | 'cli'
 }
 
 export interface FactoryConfig {
@@ -100,7 +108,8 @@ export function parseRunner(value: unknown, path: string = CONFIG_PATH): Runner 
   const stdin = spec.stdin === true
   const slots = command.filter((part) => PLACEHOLDERS.some((slot) => part.includes(slot))).length
   if (!stdin && slots === 0) throw new Error(`${path} runner.command must contain {prompt} or {promptFile}, or set "stdin": true.`)
-  return { name: typeof value === 'string' ? value : 'command', command, stdin, env }
+  const host = typeof value === 'string' && spec.host === 'opencode' ? 'opencode' : 'cli'
+  return { name: typeof value === 'string' ? value : 'command', command, stdin, env, host }
 }
 
 export interface ParseConfigOptions {

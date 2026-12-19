@@ -116,7 +116,7 @@ test('submit_plan checks the plan, asks the person, and moves planning to buildi
   assert.deepEqual(h.issue.labels, ['factory:building'])
   assert.equal(h.events[0].artifact, '.factory/plans/app-a1.md')
   assert.equal(h.events[0].source, 'submit_plan')
-  await assert.rejects(h.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'x' }, 'code'), /factory agent/)
+  await assert.rejects(h.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'x' }, 'code'), /factory or factory-run-planning agent/)
 })
 
 test('plan sections are matched as headings, case and emphasis aside', () => {
@@ -155,8 +155,8 @@ test('the triage station cannot report other phases and other agents cannot repo
   const h = harness({ labels: ['factory:planning'] })
   await h.ready
   await assert.rejects(h.call({ issue: 'app-a1', phase: 'planning', outcome: 'rest', reason: 'x' }, 'factory-triage'), /reports only triage outcomes/)
-  await assert.rejects(h.call({ issue: 'app-a1', phase: 'planning', outcome: 'rest', reason: 'x' }, 'code'), /factory or factory-triage agent/)
-  await assert.rejects(h.use('factory_record_review_verdict', { issue: 'app-a1', verdict: 'approve', reason: 'x' }, 'code'), /factory or review agent/)
+  await assert.rejects(h.call({ issue: 'app-a1', phase: 'planning', outcome: 'rest', reason: 'x' }, 'code'), /factory or factory-triage or factory-run-triage/)
+  await assert.rejects(h.use('factory_record_review_verdict', { issue: 'app-a1', verdict: 'approve', reason: 'x' }, 'code'), /factory or review or factory-run-review agent/)
   assert.deepEqual(h.issue.labels, ['factory:planning'])
 })
 

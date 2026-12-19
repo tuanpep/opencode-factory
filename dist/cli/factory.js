@@ -6,12 +6,15 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { pendingApprovals } from '../core/approvals.js';
 import { CONFIG_APPROVER, autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.js';
+import { beadsVersionWarning, readBeadsVersion } from '../core/beads.js';
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict } from '../core/board.js';
 import { CONFIG_PATH } from '../core/config.js';
+import { describeActivity, formatCost } from '../core/activity.js';
 import { collectBoard, runDaemon } from '../core/daemon.js';
 import { tryGit } from '../core/git.js';
 import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.js';
 import { intakeIssue, parseFactoryIntake } from '../core/intake.js';
+import { runHealth } from '../core/monitor.js';
 import { runPhase } from '../core/runner.js';
 import { runFix, runRepro } from '../core/stations.js';
 import { errorMessage } from '../core/types.js';
@@ -170,8 +173,22 @@ function need(args, count, usage) {
         throw new Error(`Usage: ${usage}`);
     return values;
 }
-function printBoard(board) {
-    const lines = [];
+const minutes = (seconds) => (seconds < 90 ? `${seconds}s` : `${Math.round(seconds / 60)}m`);
+function printRunning(runs) {
+    if (!runs.length)
+        return [];
+    const lines = ['Running now:'];
+    for (const run of runs) {
+        const state = run.stuck ? `STUCK: ${run.stuck}` : run.activity?.state === 'retrying' ? 'retrying' : 'running';
+        lines.push(`  ${run.issue} ${run.phase}  ${minutes(run.elapsedSeconds)}  ${state}  (last output ${minutes(run.idleSeconds)} ago)`);
+        if (run.activity)
+            lines.push(`    ${describeActivity(run.activity)}`);
+    }
+    lines.push('');
+    return lines;
+}
+function printBoard(board, running = []) {
+    const lines = [...printRunning(running)];
     if (board.approvals.length) {
         lines.push('Waiting for approval:');
         for (const { id, report } of board.approvals)
@@ -190,7 +207,7 @@ function printBoard(board) {
     if (board.runs.length) {
         lines.push('', 'Recent runs:');
         for (const run of board.runs.slice(0, 8))
-            lines.push(`  ${run.startedAt}  ${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome})` : ''}`);
+            lines.push(`  ${run.startedAt}  ${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome})` : ''}${run.usage?.cost !== undefined ? `  ${formatCost(run.usage.cost)}` : ''}`);
     }
     return lines.join('\n');
 }
@@ -220,7 +237,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             if (existsSync(path))
                 throw new Error(`${CONFIG_PATH} already exists.`);
             writeFileSync(path, `${JSON.stringify(TEMPLATE, null, 2)}\n`);
-            return `Wrote ${CONFIG_PATH}. Set the test command and runner, then commit it: Factory reads only the committed copy.`;
+            const warning = beadsVersionWarning(readBeadsVersion(directory));
+            return `Wrote ${CONFIG_PATH}. Set the test command and runner, then commit it: Factory reads only the committed copy.${warning ? `\nWarning: ${warning}` : ''}`;
         }
         case 'intake': {
             if (env.FACTORY_RUN)
@@ -235,7 +253,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 throw new Error('A phase run cannot start another run.');
             const [issue] = need(args, 1, 'factory run <issue>');
             const run = await runPhase(directory, issue);
-            return `${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}. Log: ${run.log}`;
+            const usage = run.usage ? ` ${run.usage.steps} steps, ${run.usage.tools} tool calls${run.usage.cost !== undefined ? `, ${formatCost(run.usage.cost)}` : ''}.` : '';
+            return `${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}.${usage} Log: ${run.log}${run.session ? `\nOpenCode session: ${run.session} (opencode --session ${run.session})` : ''}`;
         }
         case 'report': {
             const [issue, phase, outcome] = need(args, 3, 'factory report <issue> <phase> <outcome> --reason <text>');
@@ -388,7 +407,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             return releaseChild(directory, epic, issue, { by: 'person (terminal)' });
         }
         case 'status':
-            return printBoard(await collectBoard(directory));
+            return printBoard(await collectBoard(directory), runHealth(directory));
         case 'approvals': {
             const list = pendingApprovals(directory);
             return list.length

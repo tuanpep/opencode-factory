@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorMessage } from './core/types.js';
 import { globalConfigDir, installPlugins, packageRoot } from './install.js';
+import { watchRunActivity } from './opencode/activity.js';
 import { registerFactoryAuto } from './opencode/auto.js';
 import { registerFactoryBoard } from './opencode/board.js';
 import { registerFactoryHarness } from './opencode/harness.js';
@@ -69,6 +70,7 @@ async function setupFactory(ctx) {
             return;
         event.system.push({ type: 'text', text });
     });
+    return watchRunActivity(ctx);
 }
 export default Plugin.define({
     id: 'opencode-factory',

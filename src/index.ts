@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { errorMessage } from './core/types.ts'
 import { globalConfigDir, installPlugins, packageRoot } from './install.ts'
+import { watchRunActivity } from './opencode/activity.ts'
 import { registerFactoryAuto } from './opencode/auto.ts'
 import { registerFactoryBoard } from './opencode/board.ts'
 import { registerFactoryHarness } from './opencode/harness.ts'
@@ -56,7 +57,7 @@ function workflowFor(agent: string, workflow: WorkflowText): string | undefined 
   return parts.join('\n\n')
 }
 
-async function setupFactory(ctx: HostContext): Promise<void> {
+async function setupFactory(ctx: HostContext): Promise<(() => Promise<void>) | void> {
   const plugins = ctx.options?.plugins?.length ? ctx.options.plugins : undefined
   try {
     installPlugins({ destination: globalConfigDir(), plugins, configure: false })
@@ -79,6 +80,7 @@ async function setupFactory(ctx: HostContext): Promise<void> {
     if (!text) return
     event.system.push({ type: 'text', text })
   })
+  return watchRunActivity(ctx)
 }
 
 export default Plugin.define({

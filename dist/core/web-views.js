@@ -1,3 +1,4 @@
+import { describeActivity, formatCost } from './activity.js';
 import { BOARD_PHASES } from './daemon.js';
 // Server-rendered pages for `factory serve`. Every value is escaped; the one inline script runs under a CSP nonce.
 const ENTITIES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
@@ -81,6 +82,8 @@ h2 { font-size: 12px; font-weight: 650; text-transform: uppercase; letter-spacin
 .badge { display: inline-flex; align-items: center; gap: 4px; font: 600 11px/1.6 system-ui, sans-serif; letter-spacing: .01em; border: 1px solid var(--line-strong); color: var(--muted); background: var(--card); border-radius: 999px; padding: 0 8px; white-space: nowrap; vertical-align: middle; }
 .badge.merged, .badge.closed, .badge.finished, .badge.moved, .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 50%, transparent); background: var(--ok-soft); }
 .badge.held, .badge.stuck, .badge.stopped, .badge.pending-approval, .badge.wait { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 50%, transparent); background: var(--warn-soft); }
+.activity { font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+.runstate { margin-bottom: 8px; }
 .badge.building, .badge.review, .badge.queued, .badge.running, .badge.planning, .badge.triage { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: var(--accent-soft); }
 .badge.no-outcome, .badge.failed, .badge.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 50%, transparent); background: var(--bad-soft); }
 .badge.running::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: currentColor; animation: pulse 1.6s ease-in-out infinite; }
@@ -298,13 +301,38 @@ function approvalItems(ctx, approvals) {
     })
         .join('');
 }
+// The state badge for a run: stuck wins, then what the activity says, then plain running.
+function runState(run) {
+    if (run.stuck)
+        return `${badge(run.activity?.state === 'blocked' ? 'blocked' : 'stuck', 'stuck')} <span class="warn">${escape(run.stuck)}</span>`;
+    const state = run.activity?.state;
+    if (state === 'retrying')
+        return `${badge('retrying', 'wait')} <span class="muted">last output ${duration(run.idleSeconds)} ago</span>`;
+    if (state === 'compacting')
+        return `${badge('compacting', 'running')} <span class="muted">last output ${duration(run.idleSeconds)} ago</span>`;
+    return `${badge('running', 'running')} <span class="muted">last output ${duration(run.idleSeconds)} ago</span>`;
+}
+function activityLine(activity) {
+    return activity ? `<div class="muted activity">${escape(describeActivity(activity))}</div>` : '';
+}
 function runsTable(ctx, runs) {
     if (!runs.length)
         return '';
     const rows = runs
-        .map((run) => `<tr><td>${issueLink(ctx, run.issue)}</td><td>${badge(run.phase, run.phase)}</td><td class="num">${duration(run.elapsedSeconds)}</td><td>${run.stuck ? `${badge('stuck', 'stuck')} <span class="warn">${escape(run.stuck)}</span>` : `${badge('running', 'running')} <span class="muted">last output ${duration(run.idleSeconds)} ago</span>`}</td><td><code>${escape(run.workdir)}</code></td></tr>`)
+        .map((run) => `<tr><td>${issueLink(ctx, run.issue)}</td><td>${badge(run.phase, run.phase)}</td><td class="num">${duration(run.elapsedSeconds)}</td><td>${runState(run)}${activityLine(run.activity)}</td><td class="num">${run.activity?.cost !== undefined ? escape(formatCost(run.activity.cost)) : ''}</td><td><code>${escape(run.workdir)}</code></td></tr>`)
         .join('');
-    return section(`Running now ${count(runs.length)}`, table(['Issue', 'Phase', 'Elapsed', 'Health', 'Checkout'], rows));
+    return section(`Running now ${count(runs.length)}`, table(['Issue', 'Phase', 'Elapsed', 'Activity', 'Cost', 'Checkout'], rows));
+}
+function usageText(run) {
+    const usage = run.usage;
+    if (!usage)
+        return '';
+    const parts = [plural(usage.steps, 'step'), plural(usage.tools, 'tool call')];
+    if (usage.toolErrors)
+        parts.push(`${usage.toolErrors} failed`);
+    if (usage.cost !== undefined)
+        parts.push(formatCost(usage.cost));
+    return `<br><span class="muted">${escape(parts.join(', '))}</span>`;
 }
 function epicStatus(running, finished, stopped, approved) {
     if (running)
@@ -378,7 +406,7 @@ export function renderEpic(ctx, view) {
             child ? `slot ${child.slot}` : '',
             child?.mergeAttempts ? `<span class="warn">${plural(child.mergeAttempts, 'failed merge')}</span>` : '',
             row.attempts ? `<span class="warn">${plural(row.attempts, 'run')} without outcome</span>` : '',
-            row.run ? `${escape(row.run.phase)} for ${duration(row.run.elapsedSeconds)}${row.run.stuck ? ` ${badge('stuck', 'stuck')} ${escape(row.run.stuck)}` : ''}` : '',
+            row.run ? `${escape(row.run.phase)} for ${duration(row.run.elapsedSeconds)}${row.run.stuck ? ` ${badge('stuck', 'stuck')} ${escape(row.run.stuck)}` : ''}${activityLine(row.run.activity)}` : '',
         ].filter(Boolean).join(' · ');
         const actions = child?.hold && state
             ? form(ctx, '/child/release', { epic: view.epic, issue: row.id }, `<button data-confirm="Release ${escape(row.id)} and let the merge queue land it?">Release</button>`)
@@ -429,7 +457,7 @@ export function renderIssue(ctx, view, past) {
     const description = typeof issue?.description === 'string' ? issue.description : '';
     const runs = view.runs
         .slice(0, 20)
-        .map((run) => `<tr><td style="white-space:nowrap">${time(run.startedAt)}</td><td>${badge(run.phase, run.phase)}</td><td>${badge(run.result, RESULT_TONE[run.result] ?? 'bad')}${run.outcome ? ` <span class="muted">${escape(run.outcome)} → ${escape(run.to ?? '')}</span>` : ''}</td><td>${run.timedOut ? '<span class="warn">timed out</span>' : `exit ${escape(run.exit ?? 'none')}`}</td><td class="act">${past?.run === run.id ? '<span class="muted">shown</span>' : `<a href="/issue/${escape(view.id)}?token=${encodeURIComponent(ctx.token)}&amp;run=${encodeURIComponent(run.id)}">View log</a>`}</td></tr>`)
+        .map((run) => `<tr><td style="white-space:nowrap">${time(run.startedAt)}</td><td>${badge(run.phase, run.phase)}</td><td>${badge(run.result, RESULT_TONE[run.result] ?? 'bad')}${run.outcome ? ` <span class="muted">${escape(run.outcome)} → ${escape(run.to ?? '')}</span>` : ''}</td><td>${run.timedOut ? '<span class="warn">timed out</span>' : `exit ${escape(run.exit ?? 'none')}`}${usageText(run)}${run.session ? `<br><code class="muted" title="Open with: opencode --session ${escape(run.session)}">${escape(run.session)}</code>` : ''}</td><td class="act">${past?.run === run.id ? '<span class="muted">shown</span>' : `<a href="/issue/${escape(view.id)}?token=${encodeURIComponent(ctx.token)}&amp;run=${encodeURIComponent(run.id)}">View log</a>`}</td></tr>`)
         .join('');
     const canSendBack = view.phase === 'review' && issue?.status !== 'closed';
     const waiting = view.approvals.length + (child?.hold ? 1 : 0);
@@ -439,7 +467,7 @@ export function renderIssue(ctx, view, past) {
         view.approvals.length ? `<ul class="list">${approvalItems(ctx, view.approvals)}</ul>` : '',
         canSendBack ? `<div class="callout" style="margin-top:8px">${form(ctx, '/child/send-back', { issue: view.id }, '<label for="send-back-note"><strong>Send back with a note</strong> <span class="muted">— it goes to the builder as a blocking finding.</span></label><textarea id="send-back-note" name="note" required maxlength="1000" placeholder="What must change before this lands?"></textarea><div><button class="secondary">Send back to building</button></div>', 'stack')}</div>` : '',
     ].join('');
-    const logSection = section(`Agent log ${view.run ? badge(`${view.run.phase} · ${duration(view.run.elapsedSeconds)}`, 'running') : past ? `<span class="muted" style="text-transform:none;letter-spacing:0">${escape(past.run)}</span>` : ''}`, `${view.run ? `<pre class="log" id="log" data-run="${escape(view.run.id)}"></pre>` : ''}${past ? `<pre class="log">${escape(past.text)}</pre>` : ''}${view.run || past ? '' : empty('No run in progress. Pick a past run to view its log.')}`, past ? link(ctx, `/issue/${view.id}`, 'Close log') : '');
+    const logSection = section(`Agent log ${view.run ? badge(`${view.run.phase} · ${duration(view.run.elapsedSeconds)}`, 'running') : past ? `<span class="muted" style="text-transform:none;letter-spacing:0">${escape(past.run)}</span>` : ''}`, `${view.run ? `<div class="runstate">${runState(view.run)}${activityLine(view.run.activity)}</div>` : ''}${view.run ? `<pre class="log" id="log" data-run="${escape(view.run.id)}"></pre>` : ''}${past ? `<pre class="log">${escape(past.text)}</pre>` : ''}${view.run || past ? '' : empty('No run in progress. Pick a past run to view its log.')}`, past ? link(ctx, `/issue/${view.id}`, 'Close log') : '');
     const live = `<div class="page-head"><div>
 <h1><span class="id">${escape(view.id)}</span> ${escape(issue?.title ?? '')}</h1>
 <p class="sub"><span>${view.phase ? badge(view.phase, view.phase) : ''}${issue?.status ? ` ${badge(String(issue.status).replace('_', ' '), String(issue.status))}` : ''}</span>${view.epic ? `<span>child of ${link(ctx, `/epic/${view.epic}`, view.epic, 'id')}</span>` : ''}${child ? `<span>worktree <code>${escape(child.worktree)}</code></span>` : ''}</p>

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inspectHost } from './check-host.mjs'
+import { inspectHost, pluginAllowed, pluginSource } from './check-host.mjs'
 
 const assets = { expectedWorkflow: 'workflow', expectedCode: 'code', expectedPure: 'pure' }
 
@@ -30,4 +30,38 @@ test('accepts V2 instructions but flags a possible Factory workflow duplicate fo
   const host = { version: '2.4.4', installedWorkflow: 'workflow', installedCode: 'code', installedPure: 'pure', ...assets }
   assert.deepEqual(inspectHost({ ...host, config: { instructions: ['RULES.md'] } }), [])
   assert.match(inspectHost({ ...host, config: { instructions: ['.opencode/WORKFLOW.md'] } }).join('\n'), /Check whether it duplicates/)
+})
+
+test('flags a plugin.use policy that blocks the Factory plugin and accepts an exact allow', () => {
+  const host = { version: '2.5.0', installedWorkflow: 'workflow', installedCode: 'code', installedPure: 'pure', ...assets }
+  const plugins = ['github:tuanpep/opencode-factory']
+  const deny = { action: 'plugin.use', resource: '*', effect: 'deny' }
+  const blocked = inspectHost({ ...host, config: { plugins, policies: [deny] } }).join('\n')
+  assert.match(blocked, /plugin\.use policy blocks github:tuanpep\/opencode-factory/)
+  assert.match(blocked, /"resource": "github:tuanpep\/opencode-factory", "effect": "allow"/)
+  const wildcard = { action: 'plugin.use', resource: 'github:tuanpep/*', effect: 'allow' }
+  assert.match(inspectHost({ ...host, config: { plugins, policies: [deny, wildcard] } }).join('\n'), /policy blocks/)
+  const exact = { action: 'plugin.use', resource: 'github:tuanpep/opencode-factory', effect: 'allow' }
+  assert.deepEqual(inspectHost({ ...host, config: { plugins, policies: [deny, exact] } }), [])
+  assert.match(inspectHost({ ...host, config: { plugins, policies: [exact, deny] } }).join('\n'), /policy blocks/)
+  assert.deepEqual(inspectHost({ ...host, config: { plugins, policies: [{ action: 'mcp.use', resource: '*', effect: 'deny' }] } }), [])
+})
+
+test('matches plugin sources the way npm records them', () => {
+  assert.equal(pluginSource('tuanpep/opencode-factory').source, 'github:tuanpep/opencode-factory')
+  assert.equal(pluginSource({ package: 'https://github.com/tuanpep/opencode-factory' }).source, 'git+https://github.com/tuanpep/opencode-factory.git')
+  const local = pluginSource('/home/me/opencode-factory')
+  assert.deepEqual([local.source, local.remote], ['/home/me/opencode-factory', false])
+  assert.equal(pluginAllowed([{ action: 'plugin.use', resource: '*', effect: 'deny' }, { action: 'plugin.use', resource: '/home/me/*', effect: 'allow' }], local), true)
+  assert.equal(pluginAllowed([{ action: 'plugin.use', resource: 'github:tuanpep/opencode-factory', effect: 'deny' }], pluginSource('tuanpep/opencode-factory')), false)
+})
+
+test('flags Beads versions older than the tested minimum and the untested 1.2.0 and 1.2.1', () => {
+  const host = { version: '2.5.0', installedWorkflow: 'workflow', installedCode: 'code', installedPure: 'pure', ...assets }
+  assert.deepEqual(inspectHost({ ...host, beadsVersion: 'bd version 1.3.4 (7ef2fd05e)' }), [])
+  assert.deepEqual(inspectHost({ ...host, beadsVersion: 'bd version 1.4.0' }), [])
+  assert.match(inspectHost({ ...host, beadsVersion: 'bd version 0.60.0' }).join('\n'), /older than 1\.3\.0/)
+  assert.match(inspectHost({ ...host, beadsVersion: 'bd version 1.2.1' }).join('\n'), /without release testing/)
+  assert.match(inspectHost({ ...host, beadsVersion: 'bd version 1.2.2' }).join('\n'), /older than 1\.3\.0/)
+  assert.match(inspectHost({ ...host, beadsVersion: 'garbage' }).join('\n'), /Cannot read the Beads version/)
 })

@@ -1,6 +1,6 @@
 // OpenCode adapter for the repro and fix stations in core/stations.ts.
 import { runFix, runRepro, type StationOverrides, type StationRun } from '../core/stations.ts'
-import { sessionDirectory } from './board.ts'
+import { headlessActor, sessionDirectory } from './board.ts'
 import { hasAttachments, type HostContext, type JsonSchemaProperty } from './host.ts'
 import { addFactoryTool, assertAction } from './tool.ts'
 
@@ -39,8 +39,11 @@ const STATIONS: Record<StationID, Station> = {
 
 async function registerStation(ctx: HostContext, id: StationID, overrides: StationOverrides): Promise<void> {
   const station = STATIONS[id]
-  const run = async (sessionID: string, input: unknown, signal?: AbortSignal) =>
-    station.run(await sessionDirectory(ctx, sessionID), { session: sessionID, input, signal, overrides })
+  const run = async (sessionID: string, input: unknown, signal?: AbortSignal) => {
+    const issue = typeof (input as { issue?: unknown })?.issue === 'string' ? (input as { issue: string }).issue : ''
+    const { session } = headlessActor(sessionID, issue, id, overrides.env)
+    return station.run(await sessionDirectory(ctx, sessionID), { session, input, signal, overrides })
+  }
   await ctx.command.transform((editor) =>
     editor.add({
       name: id,
@@ -59,6 +62,7 @@ async function registerStation(ctx: HostContext, id: StationID, overrides: Stati
     description: station.description,
     properties: station.properties,
     required: station.args,
+    agents: ['factory', 'factory-run-building'],
     authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: id, resource: 'start' }),
     run: (sessionID, input, context) => run(sessionID, input, context?.signal),
   })

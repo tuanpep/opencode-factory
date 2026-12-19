@@ -97,6 +97,8 @@ export interface StationOverrides {
   beads?: Partial<Pick<BeadsClient, 'show'>>
   readConfig?: (directory: string) => FactoryConfig
   appendEvent?: AppendEvent
+  /** The process environment; a headless phase run (FACTORY_RUN) may act only on its own issue. */
+  env?: NodeJS.ProcessEnv
 }
 
 export interface StationRun {

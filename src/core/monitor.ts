@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
+import { ACTIVITY_FILE, HOST_ACTIVITY_FILE, mergeActivity, readActivityFile, type RunActivity } from './activity.ts'
 import { pendingApprovals } from './approvals.ts'
 import {
   autoManagedIssues,
@@ -75,26 +76,45 @@ export interface RunHealth extends ActiveRun {
   idleSeconds: number
   elapsedSeconds: number
   stuck: string | undefined
+  /** What the run is doing now, from the session runner and the plugin inside the run. Missing for a `{ command }` runner. */
+  activity: RunActivity | undefined
 }
 
-// Gas Town's rule of thumb: a worker that holds work but writes nothing for a while is stuck.
+/** The live activity of a run: the runner's stream merged with the plugin's host events. */
+export function readRunActivity(directory: string, run: string): RunActivity | undefined {
+  try {
+    return mergeActivity(readActivityFile(factoryStatePath(directory, ACTIVITY_FILE(run))), readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(run))))
+  } catch {
+    return undefined
+  }
+}
+
+// Gas Town's rule of thumb: a worker that holds work but writes nothing for a while is stuck. The run's activity
+// sharpens it: a provider retry is waiting, not stuck, and a permission request in a headless run never gets an answer.
 export function runHealth(directory: string, deps: MonitorDeps = {}): RunHealth[] {
   const config = configFor(directory, deps)
   const now = (deps.now ?? (() => new Date()))().getTime()
   return readActiveRuns(directory).map((run) => {
+    const activity = readRunActivity(directory, run.id)
     let touched = Date.parse(run.startedAt)
     try {
       touched = Math.max(touched, statSync(run.log).mtimeMs)
     } catch {}
+    const updated = activity ? Date.parse(activity.updatedAt) : NaN
+    if (Number.isFinite(updated)) touched = Math.max(touched, updated)
     const idleSeconds = Math.max(0, Math.round((now - touched) / 1000))
     const elapsedSeconds = Math.max(0, Math.round((now - Date.parse(run.startedAt)) / 1000))
     const stuck =
       elapsedSeconds > config.phaseTimeoutSeconds
         ? `running past its ${Math.round(config.phaseTimeoutSeconds / 60)}-minute limit`
-        : idleSeconds > config.stuckMinutes * 60
-          ? `no output for ${Math.round(idleSeconds / 60)} minutes`
-          : undefined
-    return { ...run, idleSeconds, elapsedSeconds, stuck }
+        : activity?.state === 'blocked'
+          ? `waiting on permission ${activity.permission?.action ?? 'request'}, which nobody can answer in a headless run`
+          : activity?.state === 'retrying'
+            ? undefined
+            : idleSeconds > config.stuckMinutes * 60
+              ? `no output for ${Math.round(idleSeconds / 60)} minutes`
+              : undefined
+    return { ...run, idleSeconds, elapsedSeconds, stuck, activity }
   })
 }
 

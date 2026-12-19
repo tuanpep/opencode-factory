@@ -6,8 +6,12 @@ import { isRecord } from './types.js';
 export const CONFIG_PATHS = ['factory.json', '.opencode/factory.json'];
 export const CONFIG_PATH = CONFIG_PATHS[0];
 export const RUNNER_PRESETS = {
-    // A private OpenCode server per run, so the plugin sees FACTORY_RUN and records approvals instead of prompting.
-    opencode: { command: ['opencode', 'run', '--standalone', '--agent', 'factory', '--title', 'Factory {issue} {phase}', '{prompt}'] },
+    // One OpenCode session per phase, on a private server so the plugin sees FACTORY_RUN and records approvals instead
+    // of prompting. `{agent}` is the phase's hidden agent (factory-run-<phase>), whose permissions OpenCode enforces.
+    opencode: {
+        command: ['opencode', 'run', '--standalone', '--format', 'json', '--agent', '{agent}', '--title', 'Factory {issue} {phase}', '{prompt}'],
+        host: 'opencode',
+    },
 };
 const PLACEHOLDERS = ['{prompt}', '{promptFile}'];
 // Changes that wait for a person before `factory auto` merges them: lockfiles, CI, migrations, auth, the Factory
@@ -54,7 +58,8 @@ export function parseRunner(value, path = CONFIG_PATH) {
     const slots = command.filter((part) => PLACEHOLDERS.some((slot) => part.includes(slot))).length;
     if (!stdin && slots === 0)
         throw new Error(`${path} runner.command must contain {prompt} or {promptFile}, or set "stdin": true.`);
-    return { name: typeof value === 'string' ? value : 'command', command, stdin, env };
+    const host = typeof value === 'string' && spec.host === 'opencode' ? 'opencode' : 'cli';
+    return { name: typeof value === 'string' ? value : 'command', command, stdin, env, host };
 }
 export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = true } = {}) {
     let config;

@@ -40,6 +40,14 @@ Run the add command again if you are unsure. A second run does not add a second 
 
 Do not pass `--standalone` to `plugin add` or `plugin update`. The flag is rejected, or the update looks at an empty config and reports `Plugin is not configured`.
 
+If `policies` has a `plugin.use` deny, OpenCode 2.5 and later block this plugin unless a later statement allows its exact source. A wildcard such as `github:tuanpep/*` does not match a Git source; only a bare `*` does. Add this statement after the deny, keeping the others:
+
+```jsonc
+{ "action": "plugin.use", "resource": "github:tuanpep/opencode-factory", "effect": "allow" }
+```
+
+For a local clone, the resource is its absolute path. Managed, system, and Console config are evaluated after user config and can deny it again; ask the administrator in that case. `node scripts/check-host.mjs` checks the user config.
+
 ## 2. Update
 
 When the package is already in `plugins`:

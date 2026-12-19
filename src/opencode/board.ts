@@ -31,15 +31,24 @@ interface OutcomeCall {
   overrides?: BoardOverrides
 }
 
+// A headless phase run (FACTORY_RUN) acts only on its own issue, and its moves are recorded under the run's ID so
+// `factory run` can tell which run ended the phase. The OpenCode session is kept beside it.
+export function headlessActor(sessionID: string, issue: string, agent: string, env: NodeJS.ProcessEnv = process.env): { session: string; agent: string; extra: Record<string, unknown> } {
+  if (!env.FACTORY_RUN) return { session: sessionID, agent, extra: {} }
+  if (env.FACTORY_ISSUE && issue !== env.FACTORY_ISSUE) throw new Error(`This Factory run is for ${env.FACTORY_ISSUE}; it cannot act on ${issue}.`)
+  return { session: env.FACTORY_RUN, agent, extra: { hostSession: sessionID } }
+}
+
 export async function applyOutcome(ctx: HostContext, { sessionID, context, report, extra = {}, overrides = {} }: OutcomeCall): Promise<string> {
+  const actor = headlessActor(sessionID, report.issue, context?.agent ?? 'command', overrides.env)
   const directory = await sessionDirectory(ctx, sessionID)
   return moveIssue(directory, report, {
     approve: hostApprover(ctx, sessionID, context, overrides.env),
     beads: overrides.beads,
     now: overrides.now,
     appendEvent: overrides.appendEvent ?? appendFactoryEvent,
-    actor: { session: sessionID, agent: context?.agent ?? 'command' },
-    extra,
+    actor: { session: actor.session, agent: actor.agent },
+    extra: { ...actor.extra, ...extra },
   })
 }
 
@@ -61,6 +70,9 @@ export async function sessionDirectory(ctx: HostContext, sessionID: string): Pro
   return directory
 }
 
+/** The hidden agents `factory run` uses for each phase under the OpenCode session runner. */
+export const RUN_AGENTS = ['factory-run-triage', 'factory-run-planning', 'factory-run-building', 'factory-run-review']
+
 function authorizeAs(ctx: HostContext, action: string, resource: (context: ToolContext, input: Record<string, unknown>) => string) {
   return (context: ToolContext, input: Record<string, unknown>) => assertAction(ctx, { sessionID: context.sessionID, context, action, resource: resource(context, input) })
 }
@@ -72,7 +84,7 @@ export async function registerFactoryBoard(ctx: HostContext, overrides: BoardOve
   await addFactoryTool(ctx, {
     name: 'factory_report_outcome',
     description: `End a Factory phase with one outcome. The plugin checks the issue's current phase, asks a person for outcomes that need approval, moves the Beads label, and records the event. Planning advances only through submit_plan, and a review ends through factory_record_review_verdict. Phases and outcomes: ${describeBoard()}.`,
-    agents: ['factory', 'factory-triage'],
+    agents: ['factory', 'factory-triage', ...RUN_AGENTS],
     properties: {
       issue,
       phase: { type: 'string', enum: OPEN_PHASES, description: 'The phase this report ends; it must match the issue.' },
@@ -96,7 +108,7 @@ export async function registerFactoryBoard(ctx: HostContext, overrides: BoardOve
   await addFactoryTool(ctx, {
     name: 'submit_plan',
     description: 'Submit the written plan for a planning issue. The plugin checks the plan file and its sections, then asks a person to approve; approval moves the issue to building.',
-    agents: ['factory'],
+    agents: ['factory', 'factory-run-planning'],
     properties: { issue, plan: { type: 'string', description: 'The plan path, .factory/plans/<issue>.md.' }, reason: { ...reason, description: 'The approach in a few sentences.' } },
     required: ['issue', 'plan', 'reason'],
     authorize: authorizeAs(ctx, 'submit_plan', () => 'planning:advance'),
@@ -110,7 +122,7 @@ export async function registerFactoryBoard(ctx: HostContext, overrides: BoardOve
     name: 'factory_record_review_verdict',
     description:
       'Record the review verdict for an issue in review. approve (no blocking findings) asks a person, then closes the issue as done; request-changes (one or more blocking findings) sends it back to building. Follow-ups never block.',
-    agents: ['factory', 'review'],
+    agents: ['factory', 'review', 'factory-run-review'],
     properties: {
       issue,
       verdict: { type: 'string', enum: ['approve', 'request-changes'] },

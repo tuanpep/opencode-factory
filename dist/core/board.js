@@ -106,6 +106,9 @@ export function parseReport(input, agent, tool = 'factory_report_outcome') {
         throw new Error(`Unknown Factory phase: ${phase}. Open phases: ${OPEN_PHASES.join(', ')}.`);
     if (agent === 'factory-triage' && phase !== 'triage')
         throw new Error('The triage station reports only triage outcomes.');
+    const runPhase = typeof agent === 'string' ? /^factory-run-(triage|planning|building|review)$/.exec(agent)?.[1] : undefined;
+    if (runPhase && phase !== runPhase)
+        throw new Error(`The ${runPhase} phase session reports only ${runPhase} outcomes.`);
     const transition = typeof outcome === 'string' && Object.hasOwn(BOARD[phase].outcomes, outcome) ? BOARD[phase].outcomes[outcome] : undefined;
     if (!transition || typeof outcome !== 'string')
         throw new Error(`Outcome ${outcome} is not allowed from ${phase}. Allowed: ${phaseOutcomes(phase).join(', ')}.`);

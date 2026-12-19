@@ -1,6 +1,6 @@
 // OpenCode adapter for the repro and fix stations in core/stations.ts.
 import { runFix, runRepro } from '../core/stations.js';
-import { sessionDirectory } from './board.js';
+import { headlessActor, sessionDirectory } from './board.js';
 import { hasAttachments } from './host.js';
 import { addFactoryTool, assertAction } from './tool.js';
 const issue = (description) => ({ type: 'string', description });
@@ -26,7 +26,11 @@ const STATIONS = {
 };
 async function registerStation(ctx, id, overrides) {
     const station = STATIONS[id];
-    const run = async (sessionID, input, signal) => station.run(await sessionDirectory(ctx, sessionID), { session: sessionID, input, signal, overrides });
+    const run = async (sessionID, input, signal) => {
+        const issue = typeof input?.issue === 'string' ? input.issue : '';
+        const { session } = headlessActor(sessionID, issue, id, overrides.env);
+        return station.run(await sessionDirectory(ctx, sessionID), { session, input, signal, overrides });
+    };
     await ctx.command.transform((editor) => editor.add({
         name: id,
         description: station.description,
@@ -44,6 +48,7 @@ async function registerStation(ctx, id, overrides) {
         description: station.description,
         properties: station.properties,
         required: station.args,
+        agents: ['factory', 'factory-run-building'],
         authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: id, resource: 'start' }),
         run: (sessionID, input, context) => run(sessionID, input, context?.signal),
     });

@@ -127,3 +127,64 @@ test('quality review requires structural evidence rather than a file-size findin
   assert.match(text, /does not authorize implementation/)
   assert.doesNotMatch(text, /Do not let a PR push a file from under 1k|file crossing 1000 lines due to the PR/)
 })
+
+// OpenCode 2.6 raised the default subagent nesting from 1 to 2. Factory's child limits count children per parent,
+// so they hold only while every shipped subagent is a leaf. Rules are read in order; the last match wins.
+test('every shipped subagent denies spawning further subagents', () => {
+  const dirs = ['pstack/opencode/agent/', 'thermos/opencode/agent/', 'opencode-workflow/opencode/agent/']
+  const rules = (text) =>
+    [...frontmatter(text).matchAll(/^\s*- action: "?([^"\n]+)"?\n\s*resource: "?([^"\n]*)"?\n\s*effect: (\w+)$/gm)].map(([, action, resource, effect]) => ({ action, resource, effect }))
+  let checked = 0
+  for (const dir of dirs) {
+    for (const file of readdirSync(new URL(dir, root)).filter((name) => name.endsWith('.md'))) {
+      const text = read(`${dir}${file}`)
+      if (!/^mode: subagent$/m.test(frontmatter(text))) continue
+      let effect = 'allow'
+      for (const rule of rules(text)) if ((rule.action === 'subagent' || rule.action === '*') && rule.resource === '*') effect = rule.effect
+      assert.equal(effect, 'deny', `${dir}${file} must deny the subagent action`)
+      checked++
+    }
+  }
+  assert.ok(checked >= 10, `checked ${checked} subagents`)
+})
+
+// The headless phase agents' profiles, evaluated the way OpenCode does: the last matching rule wins, `*` matches any
+// text, and nothing matching means ask (treated here as not allowed).
+test('each factory-run phase agent allows only what its phase needs', () => {
+  const rules = (text) =>
+    [...frontmatter(text).matchAll(/^\s*- action: "?([^"\n]+)"?\n\s*resource: "?([^"\n]*)"?\n\s*effect: (\w+)$/gm)].map(([, action, resource, effect]) => ({ action, resource, effect }))
+  const glob = (pattern, text) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`).test(text)
+  const effect = (agent, action, resource) => {
+    let result = 'ask'
+    for (const rule of rules(read(`opencode-workflow/opencode/agent/${agent}.md`))) {
+      if (glob(rule.action, action) && glob(rule.resource, resource)) result = rule.effect
+    }
+    return result
+  }
+  const expect = (agent, cases) => {
+    for (const [action, resource, wanted] of cases) assert.equal(effect(agent, action, resource), wanted, `${agent} ${action} ${resource}`)
+  }
+  const common = [
+    ['subagent', 'code', 'deny'], ['question', '*', 'deny'], ['factory_approve', 'triage:advance', 'deny'], ['webfetch', 'https://example.com', 'deny'],
+    ['read', 'src/cart.ts', 'allow'], ['read', '.env.local', 'deny'], ['factory_auto', 'start', 'deny'],
+  ]
+  for (const agent of ['factory-run-triage', 'factory-run-planning', 'factory-run-building', 'factory-run-review']) expect(agent, common)
+  expect('factory-run-triage', [
+    ['edit', 'src/cart.ts', 'deny'], ['shell', 'git status', 'allow'], ['shell', 'git log --oneline', 'allow'], ['shell', 'rm -rf src', 'deny'],
+    ['shell', 'git status && touch x', 'deny'], ['factory_report_outcome', 'triage:advance', 'allow'],
+    ['shell', 'git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all', 'allow'], ['factory_report_outcome', 'building:review', 'deny'],
+  ])
+  expect('factory-run-planning', [
+    ['edit', '.factory/plans/app-a1.md', 'allow'], ['edit', 'src/cart.ts', 'deny'], ['submit_plan', 'planning:advance', 'allow'],
+    ['factory_report_outcome', 'planning:rest', 'allow'], ['shell', 'npm test', 'deny'],
+  ])
+  expect('factory-run-building', [
+    ['edit', 'src/cart.ts', 'allow'], ['edit', 'factory.json', 'deny'], ['edit', '.env', 'deny'], ['edit', '.opencode/agents/x.md', 'deny'],
+    ['shell', 'npm test', 'allow'], ['factory-repro', 'start', 'allow'], ['factory-fix', 'start', 'allow'],
+    ['factory_report_outcome', 'building:review', 'allow'], ['factory_record_review_verdict', 'review:approve', 'deny'],
+  ])
+  expect('factory-run-review', [
+    ['edit', 'src/cart.ts', 'deny'], ['shell', 'npm test', 'deny'], ['shell', 'git diff --stat', 'allow'], ['shell', 'git diff --output=x', 'deny'],
+    ['factory_record_review_verdict', 'review:approve', 'allow'], ['factory_report_outcome', 'review:replan', 'allow'], ['factory_report_outcome', 'building:review', 'deny'],
+  ])
+})

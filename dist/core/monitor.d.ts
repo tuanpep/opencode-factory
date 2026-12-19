@@ -1,3 +1,4 @@
+import { type RunActivity } from './activity.ts';
 import { spawnAutoDetached, type AutoBeads, type AutoState, type ChildState, type EpicPreview } from './auto.ts';
 import { type FactoryConfig } from './config.ts';
 import { type ActiveRun } from './runner.ts';
@@ -20,7 +21,11 @@ export interface RunHealth extends ActiveRun {
     idleSeconds: number;
     elapsedSeconds: number;
     stuck: string | undefined;
+    /** What the run is doing now, from the session runner and the plugin inside the run. Missing for a `{ command }` runner. */
+    activity: RunActivity | undefined;
 }
+/** The live activity of a run: the runner's stream merged with the plugin's host events. */
+export declare function readRunActivity(directory: string, run: string): RunActivity | undefined;
 export declare function runHealth(directory: string, deps?: MonitorDeps): RunHealth[];
 export interface EpicSummary {
     state: AutoState;

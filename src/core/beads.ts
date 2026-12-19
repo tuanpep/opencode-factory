@@ -58,6 +58,28 @@ export function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs = 6
   }
 }
 
+/** The oldest `bd` this package is tested against: Factory's close on `done` follows 1.3's close-by-assignee rule. */
+export const MIN_BEADS_VERSION = '1.3.0'
+
+/** A warning when `bd --version` output names an untested or missing Beads version, else undefined. */
+export function beadsVersionWarning(output: string | undefined): string | undefined {
+  if (output === undefined) return 'Beads (bd) is not installed or did not run. Install it from https://github.com/gastownhall/beads to use intake and the board.'
+  const match = /(\d+)\.(\d+)\.(\d+)/.exec(output)
+  if (!match) return `Cannot read the Beads version from "${output.trim()}". Factory is tested with bd ${MIN_BEADS_VERSION} or later.`
+  const [major, minor, patch] = match.slice(1).map(Number) as [number, number, number]
+  const version = `${major}.${minor}.${patch}`
+  if (major === 1 && minor === 2 && patch < 2) return `bd ${version} was published without release testing and later superseded. Install bd ${MIN_BEADS_VERSION} or later.`
+  const [minMajor, minMinor] = MIN_BEADS_VERSION.split('.').map(Number) as [number, number]
+  if (major < minMajor || (major === minMajor && minor < minMinor)) return `bd ${version} is older than ${MIN_BEADS_VERSION}, the oldest version Factory is tested with. Upgrade Beads before relying on claims and closes.`
+  return undefined
+}
+
+/** Runs `bd --version` and returns its output, or undefined when bd is missing or fails. */
+export function readBeadsVersion(directory: string): string | undefined {
+  const result = spawnSync('bd', ['--version'], { cwd: directory, encoding: 'utf8', timeout: 10000, windowsHide: true })
+  return result.error || result.status !== 0 ? undefined : result.stdout
+}
+
 const READ_ONLY = new Set(['show', 'ready', 'children', 'list', 'swarm'])
 
 export function runBeads(directory: string, args: string[]): unknown {

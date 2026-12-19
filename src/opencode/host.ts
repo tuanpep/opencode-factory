@@ -122,8 +122,18 @@ export interface SessionCreateInput {
   metadata?: Record<string, unknown> | null
 }
 
+/** A host bus event: `{ type, data, location? }`. Adapters read it defensively. */
+export interface HostEvent {
+  type: string
+  data?: unknown
+  location?: { directory?: unknown }
+}
+
 export interface HostContext {
   options?: { plugins?: string[] } & Record<string, unknown>
+  event?: {
+    subscribe(options?: { types?: readonly string[]; signal?: AbortSignal }): AsyncIterable<HostEvent>
+  }
   session: {
     get(input: { sessionID: string }): Promise<HostSession>
     create(input?: SessionCreateInput): Promise<{ id: string }>

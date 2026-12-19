@@ -14,6 +14,10 @@ const expectedAgents = {
     'review',
     'factory',
     'factory-triage',
+    'factory-run-triage',
+    'factory-run-planning',
+    'factory-run-building',
+    'factory-run-review',
     'learn',
   ],
 }
@@ -187,10 +191,14 @@ for (const [plugin, requiredAgents] of Object.entries(expectedAgents)) {
       if (!frontmatter.description) {
         errors.push(`${path} has no OpenCode agent description`)
       }
-      const expectedMode = plugin === 'opencode-workflow' && agentFile === 'factory.md' ? 'primary' : 'subagent'
+      // Factory is the one visible primary agent. The factory-run-<phase> agents are primary so `opencode run --agent`
+      // can start them, and hidden so nobody picks them by hand.
+      const phaseAgent = plugin === 'opencode-workflow' && /^factory-run-(triage|planning|building|review)\.md$/.test(agentFile)
+      const expectedMode = plugin === 'opencode-workflow' && (agentFile === 'factory.md' || phaseAgent) ? 'primary' : 'subagent'
       if (frontmatter.mode !== expectedMode) {
-        errors.push(`${path} must use mode: ${expectedMode}; Factory is the only primary agent in the bundled Markdown definitions.`)
+        errors.push(`${path} must use mode: ${expectedMode}; Factory and the hidden factory-run-<phase> agents are the only primary agents in the bundled Markdown definitions.`)
       }
+      if (phaseAgent && String(frontmatter.hidden) !== 'true') errors.push(`${path} must set hidden: true; phase agents run only under factory run.`)
       if ((plugin === 'opencode-workflow' && agentFile === 'review.md') ||
           (plugin === 'pstack' && agentFile === 'research.md')) {
         const rules = getAgentPermissions(path)
