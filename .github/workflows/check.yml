@@ -55,9 +55,9 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # @beads/bd downloads its Go binary in a postinstall script. Newer npm skips install scripts that allowScripts
-      # does not cover, which leaves bin/bd missing, so allow it explicitly. If the download still failed, rerun the
-      # package's postinstall a few times before giving up.
+      # @beads/bd downloads its Go binary in a postinstall script, but the script skips the download when CI is set,
+      # and newer npm skips install scripts that allowScripts does not cover. Either leaves bin/bd missing, so rerun
+      # the package's postinstall with CI unset, a few times in case the download fails.
       - run: npm install -g --allow-scripts=@beads/bd "@opencode/cli@${OPENCODE_VERSION}" "@beads/bd@${BEADS_VERSION}"
       - name: Ensure the Beads binary is installed
         run: |
@@ -67,7 +67,7 @@ jobs:
               exit 0
             fi
             echo "bd binary missing at $bd_pkg/bin/bd; running postinstall (attempt $attempt)"
-            (cd "$bd_pkg" && node scripts/postinstall.js) || sleep $((attempt * 5))
+            (cd "$bd_pkg" && env -u CI node scripts/postinstall.js) || sleep $((attempt * 5))
           done
           test -x "$bd_pkg/bin/bd"
       - run: opencode --version && bd --version
