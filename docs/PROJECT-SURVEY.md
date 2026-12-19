@@ -2,7 +2,7 @@
 
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
-- Surveyed at: v0.13.1 (2026-12-19)
+- Surveyed at: v0.13.2 (2026-12-19)
 - Check: `npm run check` passes (162 tests: 159 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
 - Last verified against the code: 2026-12-19 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
@@ -169,6 +169,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 - **v0.9.0 (12-18):** epic automation, live web board, full auto, WSL reachability.
 - **v0.9.1 (12-19):** full-auto gap fixes (stale holds, closed children, board approvals).
 - **v0.10.0 (12-19):** Harness² evidence rules in the harness library (`d24f0fc`). Host compatibility for OpenCode 2.5 to 2.6: `plugin.use` policy check, Beads version check, subagent spawn-deny test, and the real-host smoke test. The OpenCode session runner: hidden phase agents with enforced permissions, tool-based outcomes, JSON event logs, and the `opencode-host` CI job. Live run activity from the run stream and from host events inside the run. A versioned read-only web API under `/api/v1` with a typed SSE stream, `opencode-factory/api` types, and `factory serve --token-file`. The Factory Console, a read-only Next.js monitoring app in the `console/` workspace.
+- **v0.13.2 (12-19):** CI fix: the `opencode-host` job allows and, if needed, reruns the `@beads/bd` postinstall so the Beads binary is always installed.
 - **v0.13.1 (12-19):** Epic automation fixes: resume after a held child is approved, guard releases scoped to the held commit, retried Beads failures, worktree and phase-label recovery.
 - **v0.13.0 (12-19):** Machine-wide run slots (`maxRuns` in `factory.json`, default 2) shared by `factory run`, the daemon, and every `factory auto`. Non-blocking Beads reads and cached state paths in the epic scheduler. `factory auto-ship` and `factory auto-release` removed.
 - **v0.12.0 (12-19):** Faster board collection (parallel Beads reads, short-lived show cache, cached `events.jsonl` reads). Production console and `opencode:sync` for local OpenCode clones.

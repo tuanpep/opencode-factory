@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.13.2
+
+### Fixed
+
+- The `opencode-host` CI job installs the Beads CLI reliably. Newer npm skips global install scripts that `allowScripts` does not cover, so `@beads/bd` never downloaded its binary and `bd --version` failed. The job now allows that script and reruns it, up to three times, if the binary is still missing.
+
 ## 0.13.1
 
 ### Fixed
