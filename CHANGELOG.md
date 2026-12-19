@@ -2,16 +2,13 @@
 
 ## Unreleased
 
+## 0.14.0
+
 ### Added
 
 - Full auto fixes its own pull request. When an `autoApprove` epic's pull request has a failing check or conflicts with its base, Factory no longer waits for you. It creates a new child issue on the epic and builds it in its own worktree off `factory/<epic>`. For a failing check, the issue carries the check names, links, and the tail of the failed steps' logs (`gh run view --log-failed`). For a conflict, Factory fetches the base and starts the child with the base merged in, conflicts and all. The child goes through review and the merge queue's `integrate` check like any other, then Factory pushes the epic branch again and keeps watching. GitHub auto-merge is turned on again if the push dropped it. The new `ship.fixAttempts` setting (default 2, 0 turns it off; also on the web board's settings page) bounds the rounds. Past it, the pull request waits for you. Without `autoApprove`, a failing check or a conflict waits for you as before. A round runs only when the pull request's head is the commit Factory pushed, so Factory never fixes over someone else's push. The ship state gains `fixing`, `fixRounds`, `fixIssue`, `failing`, `conflict`, and `head`; the API's `epic.ship` event carries them.
-
-### Fixed
-
-- `factory auto <epic>` and `factory auto-plan <epic>` name the issue that blocks an epic. Before, an epic blocked by another open epic (a Beads `blocks` dependency) started nothing and only said "Run factory auto <epic> again to continue". Now the plan refuses to start with "<epic> is blocked by <id> (open: <title>)", and a run that ends with nothing able to start says the same.
-- A merge check that cannot find a program (exit 127, such as `turbo: command not found`, or a missing executable) holds the child with the error and how to fix it. Before, the child went back to building, though an agent cannot install tools in the integrate worktree. Release it with `factory auto <epic> --release <issue>` once fixed.
-- A `Files:` entry that says there is no claim, such as `- (none; process task)`, `Files: (none)`, or `Files: none`, no longer counts as a claimed path `(none`. Bullets written with `•` are read too.
-- `factory auto` and `factory auto-plan` retry a Beads read that fails at startup (up to 3 tries) instead of ending at once, as the scheduler already does during a run.
+- A settings page on the web board (`factory serve`, linked from the top bar) edits every `factory.json` setting, through a form or as raw JSON. Factory still trusts only HEAD, so saving validates the file, writes it, and commits only that path on the current branch (`chore(factory): update factory.json from the web board`). It refuses when the page is stale, when `factory.json` has uncommitted or staged edits, or when HEAD is detached, and puts the file back if the commit fails (for example, a pre-commit hook).
+- `factory auto-plan` warns when `factory.json` sets `integrate` but no `setup`: the merge check runs in a fresh integrate worktree with no installed dependencies. `node scripts/check-host.mjs`, run in a repository, prints the same note.
 
 ### Changed
 
@@ -30,14 +27,13 @@
 
 ### Fixed
 
+- `factory auto <epic>` and `factory auto-plan <epic>` name the issue that blocks an epic. Before, an epic blocked by another open epic (a Beads `blocks` dependency) started nothing and only said "Run factory auto <epic> again to continue". Now the plan refuses to start with "<epic> is blocked by <id> (open: <title>)", and a run that ends with nothing able to start says the same.
+- A merge check that cannot find a program (exit 127, such as `turbo: command not found`, or a missing executable) holds the child with the error and how to fix it. Before, the child went back to building, though an agent cannot install tools in the integrate worktree. Release it with `factory auto <epic> --release <issue>` once fixed.
+- A `Files:` entry that says there is no claim, such as `- (none; process task)`, `Files: (none)`, or `Files: none`, no longer counts as a claimed path `(none`. Bullets written with `•` are read too.
+- `factory auto` and `factory auto-plan` retry a Beads read that fails at startup (up to 3 tries) instead of ending at once, as the scheduler already does during a run.
 - A phase, test, or `gh` command that times out always ends. Before, a grandchild that left the process group and kept the output open could keep Factory waiting forever after the kill.
 - Two processes can no longer both take over a dead holder's Beads write lock, and a call that outlived the stale limit no longer deletes the lock another process took over.
 - An atomic JSON write that fails removes its temporary file.
-
-### Added
-
-- A settings page on the web board (`factory serve`, linked from the top bar) edits every `factory.json` setting, through a form or as raw JSON. Factory still trusts only HEAD, so saving validates the file, writes it, and commits only that path on the current branch (`chore(factory): update factory.json from the web board`). It refuses when the page is stale, when `factory.json` has uncommitted or staged edits, or when HEAD is detached, and puts the file back if the commit fails (for example, a pre-commit hook).
-- `factory auto-plan` warns when `factory.json` sets `integrate` but no `setup`: the merge check runs in a fresh integrate worktree with no installed dependencies. `node scripts/check-host.mjs`, run in a repository, prints the same note.
 
 ## 0.13.2
 
