@@ -33,5 +33,11 @@
   "dropped": "Dropped",
   "open": "Open",
   "fixing": "Fixing",
-  "auto_merge": "Auto-merge"
+  "auto_merge": "Auto-merge",
+  "awaiting": "Awaiting you",
+  "held_retrying": "Held, retrying",
+  "permission": "Permission wait",
+  "transient": "Transient failure",
+  "interrupted": "Interrupted",
+  "passed": "Passed"
 }

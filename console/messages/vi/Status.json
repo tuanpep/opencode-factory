@@ -33,5 +33,11 @@
   "dropped": "Đã bỏ",
   "open": "Đang mở",
   "fixing": "Đang sửa",
-  "auto_merge": "Tự gộp"
+  "auto_merge": "Tự gộp",
+  "awaiting": "Chờ bạn",
+  "held_retrying": "Đang giữ, thử lại",
+  "permission": "Chờ cấp quyền",
+  "transient": "Lỗi tạm thời",
+  "interrupted": "Bị gián đoạn",
+  "passed": "Đạt"
 }

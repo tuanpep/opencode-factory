@@ -4,17 +4,12 @@
   }
 }
 
-.status-live-dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: currentcolor;
+.status-pulse {
   animation: factory-pulse 1.6s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .status-live-dot {
+  .status-pulse {
     animation: none;
   }
 }
