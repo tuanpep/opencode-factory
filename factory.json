@@ -1,0 +1,15 @@
+{
+  "test": ["npm", "test", "--", "{test}"],
+  "setup": ["npm", "ci"],
+  "timeoutSeconds": 1200,
+  "env": [],
+  "runner": "opencode",
+  "concurrency": 1,
+  "maxAttempts": 2,
+  "phaseTimeoutSeconds": 3600,
+  "integrate": ["sh", "-c", "npm test && npm run check && npm run console:check && npm run console:build"],
+  "autoConcurrency": 3,
+  "maxRuns": 2,
+  "maxMergeAttempts": 2,
+  "autoApprove": true
+}
