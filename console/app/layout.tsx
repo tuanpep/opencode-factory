@@ -4,9 +4,12 @@ import "./status.css";
 
 import { ColorSchemeScript, mantineHtmlProps } from "@mantine/core";
 import type { Metadata } from "next";
+import { cookies } from "next/headers";
 import { NextIntlClientProvider } from "next-intl";
 import { getLocale, getMessages } from "next-intl/server";
 import { Suspense, type ReactNode } from "react";
+
+import { colorSchemeCookie, resolveColorScheme } from "@/theme/scheme";
 
 import { AppProviders } from "./providers";
 
@@ -26,15 +29,21 @@ export default function RootLayout({ children }: { children: ReactNode }) {
 async function LocalizedDocument({ children }: { children: ReactNode }) {
   const locale = await getLocale();
   const messages = await getMessages();
+  const colorScheme = resolveColorScheme(
+    (await cookies()).get(colorSchemeCookie)?.value,
+  );
 
   return (
     <html lang={locale} {...mantineHtmlProps}>
       <head>
-        <ColorSchemeScript defaultColorScheme="auto" />
+        <ColorSchemeScript
+          defaultColorScheme={colorScheme}
+          localStorageKey="factory-color-scheme-unused"
+        />
       </head>
       <body>
         <NextIntlClientProvider locale={locale} messages={messages}>
-          <AppProviders>{children}</AppProviders>
+          <AppProviders colorScheme={colorScheme}>{children}</AppProviders>
         </NextIntlClientProvider>
       </body>
     </html>

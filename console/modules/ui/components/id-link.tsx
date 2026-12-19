@@ -16,7 +16,7 @@ export function IdLink({
       component={Link}
       href={href}
       title={title}
-      ff="monospace"
+      className="mono"
       fz="sm"
       fw={600}
     >

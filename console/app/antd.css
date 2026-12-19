@@ -194,3 +194,11 @@ body {
     transition: none;
   }
 }
+
+/* Monospace token for IDs, durations, and costs: aligned digits, no ligatures. */
+.mono {
+  font-family: var(--mantine-font-family-monospace);
+  font-variant-numeric: tabular-nums;
+  font-variant-ligatures: none;
+  letter-spacing: 0;
+}

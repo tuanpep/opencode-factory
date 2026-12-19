@@ -1,24 +1,33 @@
 "use client";
 
-import { MantineProvider } from "@mantine/core";
+import { MantineProvider, type MantineColorScheme } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import NextTopLoader from "nextjs-toploader";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 
 import { LiveProvider } from "@/lib/factory/live";
 import { getQueryClient } from "@/lib/query/get-query-client";
 import { ANTD_COLOR_PRIMARY, cssVariablesResolver, theme } from "@/theme";
+import { createCookieColorSchemeManager } from "@/theme/scheme";
 
-export function AppProviders({ children }: { children: ReactNode }) {
+export function AppProviders({
+  children,
+  colorScheme = "auto",
+}: {
+  children: ReactNode;
+  colorScheme?: MantineColorScheme;
+}) {
   const queryClient = getQueryClient();
+  const [schemeManager] = useState(createCookieColorSchemeManager);
 
   return (
     <MantineProvider
       theme={theme}
       cssVariablesResolver={cssVariablesResolver}
-      defaultColorScheme="auto"
+      defaultColorScheme={colorScheme}
+      colorSchemeManager={schemeManager}
     >
       <NextTopLoader
         color={ANTD_COLOR_PRIMARY}

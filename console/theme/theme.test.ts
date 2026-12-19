@@ -287,3 +287,9 @@ test("sizes segmented items from the control height", () => {
     "calc((var(--antd-control-height) - 24px) / 2) 10px",
   );
 });
+
+test("uses the compact operator style: small radii and a monospace token", () => {
+  expect(antdScalars.borderRadius).toBeLessThanOrEqual(4);
+  expect(resolved.fontFamilyMonospace).toContain("monospace");
+  expect(resolved.fontFamilyMonospace).toContain("ui-monospace");
+});

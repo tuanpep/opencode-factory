@@ -1,7 +1,7 @@
 /**
  * Design tokens for the Factory Console. Ant Design token names (MIT) on Mantine,
  * with this project's own values: colors generated in `palette.ts` from the
- * brand seed, a 6px radius, a 4px spacing grid, and compact (14px text, 32px
+ * brand seed, a 4px radius, a 4px spacing grid, and compact (14px text, 32px
  * controls) sizing. Line heights
  * are generous (about 1.6 for body text) so long agent output stays easy to read.
  */
@@ -203,9 +203,9 @@ export const antdScalars = {
   /** Line height of body text as a ratio. */
   lineHeight: lineHeightBase / fontSize,
   controlOutlineWidth: 2,
-  borderRadius: 6,
-  borderRadiusSM: 4,
-  borderRadiusLG: 10,
+  borderRadius: 4,
+  borderRadiusSM: 3,
+  borderRadiusLG: 6,
   borderRadiusXS: 2,
   paddingXXS: 4,
   paddingXS: 8,

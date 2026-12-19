@@ -6,6 +6,10 @@ import { colorTheme } from "./colors";
 /** System font stack. Weights in product chrome stay 400 and 600. */
 const adminFontStack = `-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif`;
 
+/** Monospace stack for IDs, durations, and costs. Pair with tabular figures (the `.mono` class). */
+export const MONO_FONT_FAMILY =
+  'ui-monospace, "SFMono-Regular", "JetBrains Mono", Consolas, "Liberation Mono", Menlo, monospace';
+
 const { borderRadius, borderRadiusSM, borderRadiusLG, borderRadiusXS } =
   antdScalars;
 
@@ -20,8 +24,7 @@ export const themeTokens = createTheme({
   cursorType: "pointer",
   respectReducedMotion: true,
   fontFamily: adminFontStack,
-  fontFamilyMonospace:
-    '"SFMono-Regular", Consolas, "Liberation Mono", Menlo, Courier, monospace',
+  fontFamilyMonospace: MONO_FONT_FAMILY,
   fontSizes: {
     xs: `${antdScalars.fontSizeSM}px`,
     sm: `${antdScalars.fontSize}px`,
@@ -41,7 +44,7 @@ export const themeTokens = createTheme({
     sm: `${borderRadiusSM}px`,
     md: `${borderRadius}px`,
     lg: `${borderRadiusLG}px`,
-    xl: "12px",
+    xl: "8px",
   },
   headings: {
     fontFamily: adminFontStack,
