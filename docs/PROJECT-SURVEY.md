@@ -135,7 +135,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | File | Tests | Covers |
 |---|---|---|
 | `install.test.mjs` | 17 | Installer, ownership, config merge, the no-build-script rule |
-| `factory-auto.test.mjs` | 22 | Epic automation, merge queue, holds, full auto, shipping with a fake `gh` and a local bare remote, unified `factory auto` resume |
+| `factory-auto.test.mjs` | 21 | Epic automation, merge queue, holds, full auto, shipping with a fake `gh` and a local bare remote, unified `factory auto` resume |
 | `factory-board.test.mjs` | 15 | Board moves, approvals, verdicts |
 | `skill-routing.test.mjs` | 13 | Skill and agent text invariants. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
 | `factory-api.test.mjs` | 6 | The `/api/v1` routes and auth, the snapshot diff, the event ring buffer, stream replay and resync, `--token-file` |
