@@ -117,6 +117,8 @@ export interface AutoDeps {
   gitNet?: GitNet
   /** The machine's run slots, shared with every other Factory process; tests pass their own pool. */
   slots?: RunSlots
+  /** Wait before retrying a failed Beads read at startup, doubled each try; tests pass a few milliseconds. */
+  readRetryMs?: number
 }
 
 const AUTO_AGENT = 'factory-auto'
@@ -200,6 +202,9 @@ function lockEpic(directory: string, epic: string): () => void {
 
 // ---- plan -------------------------------------------------------------------------------------------------------
 
+/** `none`, `(none)`, or `(none; process task)`: an explicit statement that the issue claims no paths. */
+const NO_CLAIM = /^\s*\(?\s*none\b/i
+
 /** Paths a child issue claims, from `Files:` (or `Paths:`) lines, inline or as a bullet list after the label. */
 export function parseClaims(text: unknown): string[] {
   if (typeof text !== 'string') return []
@@ -207,14 +212,17 @@ export function parseClaims(text: unknown): string[] {
   const claims: string[] = []
   const clean = (value: string) => value.trim().replace(/^[`'"]+|[`'",;]+$/g, '').replace(/\\/g, '/').replace(/^\.\//, '')
   for (let index = 0; index < lines.length; index++) {
-    const match = /^\s*(?:[-*]\s*)?\**(?:files|paths)\**\s*:\**\s*(.*)$/i.exec(lines[index] ?? '')
+    const match = /^\s*(?:[-*•]\s*)?\**(?:files|paths)\**\s*:\**\s*(.*)$/i.exec(lines[index] ?? '')
     if (!match) continue
+    // `Files: (none; process task)` says the issue claims nothing.
+    if (NO_CLAIM.test(match[1] ?? '')) continue
     const inline = (match[1] ?? '').split(/[,\s]+/).map(clean).filter(Boolean)
     claims.push(...inline)
     if (inline.length) continue
     for (let next = index + 1; next < lines.length; next++) {
-      const bullet = /^\s*[-*]\s+(.+)$/.exec(lines[next] ?? '')
+      const bullet = /^\s*[-*•]\s+(.+)$/.exec(lines[next] ?? '')
       if (!bullet) break
+      if (NO_CLAIM.test(bullet[1] ?? '')) continue
       claims.push(clean((bullet[1] ?? '').split(/\s+/)[0] ?? ''))
     }
   }
@@ -222,6 +230,48 @@ export function parseClaims(text: unknown): string[] {
 }
 
 const isWorkItem = (issue: BeadsIssue) => issue.issue_type !== 'epic'
+
+export interface Blocker {
+  id: string
+  title: string
+  status: string
+}
+
+/** Open issues that block this one through a Beads `blocks` dependency, as `bd show --json` lists them. */
+export function openBlockers(issue: BeadsIssue | undefined): Blocker[] {
+  const deps: unknown[] = Array.isArray(issue?.dependencies) ? issue.dependencies : []
+  const blockers: Blocker[] = []
+  for (const dep of deps) {
+    if (!dep || typeof dep !== 'object') continue
+    const item = dep as Record<string, unknown>
+    if ((item.dependency_type ?? item.type) !== 'blocks') continue
+    const id = typeof item.depends_on_id === 'string' ? item.depends_on_id : item.id
+    if (typeof id !== 'string' || id === issue?.id) continue
+    const status = typeof item.status === 'string' ? item.status : 'unknown'
+    if (status === 'closed') continue
+    blockers.push({ id, title: typeof item.title === 'string' ? item.title : '', status })
+  }
+  return blockers
+}
+
+export const describeBlockers = (issue: string, blockers: Blocker[]): string =>
+  `${issue} is blocked by ${blockers.map((blocker) => `${blocker.id} (${blocker.status}${blocker.title ? `: ${blocker.title}` : ''})`).join(', ')}. Finish ${blockers.length === 1 ? 'it' : 'them'} first, or remove the dependency with bd dep remove ${issue} ${blockers[0]?.id ?? '<blocker>'}.`
+
+/** A missing program: the shell's exit 127, or a spawn that found no executable. */
+export const commandNotFound = (result: { exit: number | null; error?: string | undefined }): boolean =>
+  result.exit === 127 || /\bENOENT\b/.test(result.error ?? '')
+
+/** Retries a Beads read that may fail for a moment (a busy or locked database), as the scheduler does during a run. */
+async function retryRead<T>(read: () => MaybePromise<T>, delayMs: number, attempts = 3): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read()
+    } catch (error) {
+      if (attempt >= attempts) throw error
+      await new Promise((resolve) => setTimeout(resolve, delayMs * attempt))
+    }
+  }
+}
 
 export interface EpicPreview {
   epic: BeadsIssue
@@ -241,10 +291,11 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
   if (!isIssueID(epic)) throw new Error('Factory auto needs a Beads epic ID.')
   const beads = deps.beads ?? realAutoBeads
   const config = deps.config ?? readFactoryConfig(directory, { requireTest: false })
-  const issue = await beads.show(directory, epic)
+  const delay = deps.readRetryMs ?? 1000
+  const issue = await retryRead(() => beads.show(directory, epic), delay)
   if (issue?.id !== epic) throw new Error('Beads returned an invalid issue.')
-  const swarm = await beads.swarm(directory, epic)
-  const all = (await beads.children(directory, epic)).filter(isWorkItem)
+  const swarm = await retryRead(() => beads.swarm(directory, epic), delay)
+  const all = (await retryRead(() => beads.children(directory, epic), delay)).filter(isWorkItem)
   const state = readAutoState(directory, epic)
   const open = all.filter((child) => child.status !== 'closed')
   const problems: string[] = []
@@ -253,6 +304,9 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
   const unlanded = state?.status === 'running' && Object.values(state.children).some((child) => !child.merged && !child.dropped)
   const resumeOnly = unlanded && !open.length
   if (issue.status === 'closed' && !unlanded) problems.push(`${epic} is closed.`)
+  const blockers = openBlockers(issue)
+  // Beads holds back every child of a blocked epic, so nothing would start.
+  if (blockers.length && issue.status !== 'closed' && !unlanded) problems.push(describeBlockers(epic, blockers))
   if ((!swarm.swarmable || swarm.errors?.length) && !resumeOnly) problems.push(`Beads says the epic cannot run in parallel: ${(swarm.errors ?? ['not swarmable']).join('; ')}`)
   if (!config.runner) problems.push(`${config.path} has no runner. Add "runner": "opencode" (or a command) and commit it.`)
   if (!config.integrate) problems.push(`${config.path} has no integrate command. Add one, for example "integrate": ["npm", "run", "check"], and commit it: the merge queue runs it on every merged result.`)
@@ -273,6 +327,7 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
     }
   }
   for (const warning of swarm.warnings ?? []) lines.push(`! ${warning}`)
+  if (config.integrate && !config.setup) lines.push(`! ${setupWarning(config, state?.integration ?? join(worktreeRoot(runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory), `${epic}.integrate`))}`)
   const base = runGit(directory, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim() || 'the current commit'
   const shipping = config.ship ? shipPromise(config.ship, epicBranch(epic), base) : 'It never pushes and never touches your current branch.'
   if (problems.length) lines.push('', 'Cannot start:', ...problems.map((problem) => `  - ${problem}`))
@@ -290,6 +345,11 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
     )
   }
   return { epic: issue, swarm, children: open, problems, text: lines.join('\n'), autoApprove: config.autoApprove }
+}
+
+/** Why `integrate` without `setup` fails: the merge check runs in a worktree with nothing installed. */
+export function setupWarning(config: Pick<FactoryConfig, 'path' | 'integrate'>, integration: string): string {
+  return `${config.path} sets integrate (${config.integrate?.join(' ')}) but no setup. The merge check runs in ${integration}, a fresh worktree with no installed dependencies, so a check that needs them fails. Add "setup", for example ["npm", "ci"] or ["bun", "install"], and commit it.`
 }
 
 /** What approving the plan lets Factory do once every child lands, in the plan text the person approves. */
@@ -810,6 +870,11 @@ async function mergeChild(rt: Runtime, id: string): Promise<void> {
   }
   const integrate = rt.config.integrate ?? []
   const check = await rt.runCommand(integrate, options)
+  if (!check.timedOut && commandNotFound(check)) {
+    // The agent cannot fix a missing tool in the integrate worktree; sending the child back would only repeat it.
+    const tail = (check.error ?? check.output).slice(-600)
+    return hold(rt, child, `\`${integrate.join(' ')}\` could not find a program in ${state.integration} (${check.exit === 127 ? 'exit 127' : 'not found'}): ${tail}${rt.config.setup ? '' : ` ${setupWarning(rt.config, state.integration)}`} Then run ${autoReleaseCommand(state.epic, id)}.`)
+  }
   if (check.exit !== 0) {
     return sendBack(rt, state, child, approval, closed,
       `The merged result fails \`${integrate.join(' ')}\`${check.timedOut ? ' (timed out)' : ` (exit ${check.exit ?? 'none'})`}. Factory merged ${state.branch} into this worktree; make the combined code pass. Output tail:\n${check.output.slice(-1500)}`,
@@ -972,7 +1037,14 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
       if (ship) state.ship = ship
     }
   }
-  return { state, finished, text: describeAuto(state, finished) }
+  let blockers: Blocker[] = []
+  if (!finished && !signal?.aborted && !Object.values(state.children).some((child) => !child.merged && !child.dropped)) {
+    // Nothing is in progress: say what keeps the rest from starting instead of only asking for another run.
+    try {
+      blockers = openBlockers(await rt.beads.show(directory, epic))
+    } catch {}
+  }
+  return { state, finished, text: describeAuto(state, finished, blockers) }
 }
 
 export interface ShipAutoOptions extends AutoDeps {
@@ -1078,7 +1150,7 @@ export async function continueEpicAutoAfterBuild(
   return text
 }
 
-export function describeAuto(state: AutoState, finished = state.status === 'finished'): string {
+export function describeAuto(state: AutoState, finished = state.status === 'finished', blockers: Blocker[] = []): string {
   const children = Object.values(state.children)
   const merged = children.filter((child) => child.merged)
   const held = children.filter((child) => child.hold && !child.merged && !child.dropped)
@@ -1094,6 +1166,8 @@ export function describeAuto(state: AutoState, finished = state.status === 'fini
       ? `Every child landed. Review ${state.branch}, then merge it into ${state.baseRef} yourself; Factory does not push or touch ${state.baseRef}.`
       : held.length
         ? `Resolve what waits, then run factory auto ${state.epic} again to continue.`
+        : blockers.length
+        ? `Nothing can start: ${describeBlockers(state.epic, blockers)} Then run factory auto ${state.epic} again.`
         : `Run factory auto ${state.epic} again to continue.`,
   )
   return lines.join('\n')

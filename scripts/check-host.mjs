@@ -4,6 +4,8 @@ import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { globalConfigDir, packageRoot, parseJsonc } from '../dist/install.js'
 import { beadsVersionWarning, readBeadsVersion } from '../dist/core/beads.js'
+import { readFactoryConfig } from '../dist/core/config.js'
+import { setupWarning } from '../dist/core/auto.js'
 
 // What npm records for a plugin source, which is what OpenCode 2.5+ matches `plugin.use` policies against.
 export function pluginSource(entry) {
@@ -37,6 +39,12 @@ export function pluginAllowed(policies, plugin) {
     if (matches) effect = rule.effect
   }
   return effect === 'allow'
+}
+
+// Notes on the committed Factory config in this repository; they never fail the host check.
+export function factoryNotes(config) {
+  if (!config) return []
+  return config.integrate && !config.setup ? [setupWarning(config, `the epic's integrate worktree (<repo>-factory/<epic>.integrate)`)] : []
 }
 
 export function inspectHost({ version, config = {}, beadsVersion, installedWorkflow, installedCode, installedPure, expectedWorkflow, expectedCode, expectedPure }) {
@@ -124,6 +132,13 @@ function run() {
   })
   console.log(`Host: OpenCode ${version}; config: ${destination}`)
   console.log(beadsVersion === undefined ? `Note: ${beadsVersionWarning(undefined)}` : `Beads: ${beadsVersion.trim()}`)
+  let factoryConfig
+  try {
+    factoryConfig = readFactoryConfig(process.cwd(), { requireTest: false })
+  } catch (error) {
+    console.log(`Note: ${error instanceof Error ? error.message : String(error)}`)
+  }
+  for (const note of factoryNotes(factoryConfig)) console.log(`Note: ${note}`)
   if (findings.length) {
     for (const finding of findings) console.error(`- ${finding}`)
     process.exitCode = 1

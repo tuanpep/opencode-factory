@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { inspectHost, pluginAllowed, pluginSource } from './check-host.mjs'
+import { factoryNotes, inspectHost, pluginAllowed, pluginSource } from './check-host.mjs'
 
 const assets = { expectedWorkflow: 'workflow', expectedCode: 'code', expectedPure: 'pure' }
 
@@ -64,4 +64,11 @@ test('flags Beads versions older than the tested minimum and the untested 1.2.0 
   assert.match(inspectHost({ ...host, beadsVersion: 'bd version 1.2.1' }).join('\n'), /without release testing/)
   assert.match(inspectHost({ ...host, beadsVersion: 'bd version 1.2.2' }).join('\n'), /older than 1\.3\.0/)
   assert.match(inspectHost({ ...host, beadsVersion: 'garbage' }).join('\n'), /Cannot read the Beads version/)
+})
+
+test('notes a Factory config that sets integrate without setup', () => {
+  assert.match(factoryNotes({ path: 'factory.json', integrate: ['bun', 'run', 'check'] }).join('\n'), /factory\.json sets integrate \(bun run check\) but no setup/)
+  assert.deepEqual(factoryNotes({ path: 'factory.json', integrate: ['bun', 'run', 'check'], setup: ['bun', 'install'] }), [])
+  assert.deepEqual(factoryNotes({ path: 'factory.json' }), [])
+  assert.deepEqual(factoryNotes(undefined), [])
 })

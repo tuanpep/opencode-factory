@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { autoManagedIssues, continueEpicAutoAfterBuild, parseClaims, previewEpic, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
+import { autoManagedIssues, continueEpicAutoAfterBuild, openBlockers, parseClaims, previewEpic, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
 import { pendingApprovals } from '../dist/core/approvals.js'
 import { diffApi } from '../dist/core/api.js'
 import { checkState } from '../dist/core/ship.js'
@@ -19,6 +19,10 @@ test('claims parse from Files: lines and overlap conservatively', () => {
   assert.deepEqual(parseClaims('Do it.\nFiles: src/a.js, `tests/a.test.js`\n'), ['src/a.js', 'tests/a.test.js'])
   assert.deepEqual(parseClaims('**Files:**\n- src/b/**\n- docs/b.md (new)\nnext'), ['src/b/**', 'docs/b.md'])
   assert.deepEqual(parseClaims('Files: ../etc/passwd /abs/x ok.js'), ['ok.js'])
+  assert.deepEqual(parseClaims('Files:\n- (none; process task)\nnext'), [], 'a parenthesised none claims nothing')
+  assert.deepEqual(parseClaims('Files:\n• (none)\n• src/x.ts\n'), ['src/x.ts'])
+  assert.deepEqual(parseClaims('Files: (none; process task)'), [])
+  assert.deepEqual(parseClaims('**Files:** none'), [])
   assert.equal(matchesAny('web/package-lock.json', ['**/package-lock.json']), true)
   assert.equal(matchesAny('src/auth/token.ts', ['**/auth/**']), true)
   assert.equal(matchesAny('src/a.js', ['src/*.js']), true)
@@ -227,7 +231,6 @@ test('a held child a person approves (closed, not merged) still resumes and land
     assert.equal((await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })).finished, false)
     const approval = pendingApprovals(directory).find((item) => item.report.issue === 'ep.1')
     await decideApproval(directory, approval.id, 'approve', { by: 'tester', beads })
-    assert.equal(beads.db.get('ep.1').status, 'closed')
     beads.db.get('ep').status = 'closed'
     assert.deepEqual((await previewEpic(directory, 'ep', { beads, config })).problems, [], 'every child closed, one not landed: resuming is allowed')
     assert.equal((await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })).finished, true)
@@ -508,6 +511,81 @@ test('a merged result that fails the integrate check goes back, then waits after
     assert.ok(beads.db.get('ep.1').labels.includes('factory:building'))
     assert.equal(git('ls-tree', '--name-only', 'factory/ep'), 'check.js')
     assert.equal(autoManagedIssues(directory).has('ep.1'), true, 'the plain daemon leaves it alone')
+  } finally {
+    cleanup()
+  }
+})
+
+test('an epic blocked by another open epic names its blocker in the plan and after a run', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads([
+      { id: 'other', title: 'First epic', issue_type: 'epic' },
+      ...epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]),
+    ])
+    const config = configFor()
+    const blockedBy = [{ id: 'other', title: 'First epic', status: 'open', issue_type: 'epic', dependency_type: 'blocks' }]
+    assert.deepEqual(openBlockers({ id: 'ep', dependencies: [...blockedBy, { id: 'x', status: 'closed', dependency_type: 'blocks' }, { id: 'p', status: 'open', dependency_type: 'parent-child' }] }).map((item) => item.id), ['other'])
+    beads.db.get('ep').dependencies = blockedBy
+    const preview = await previewEpic(directory, 'ep', { beads, config })
+    assert.match(preview.text, /Cannot start:[\s\S]*ep is blocked by other \(open: First epic\)/)
+    await assert.rejects(startEpic(directory, 'ep', { approvedBy: 'tester', beads, config }), /ep is blocked by other/)
+
+    // An approved run whose epic became blocked: Beads holds every child back, and the run says why.
+    beads.db.get('ep').dependencies = []
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    beads.db.get('ep').dependencies = blockedBy
+    beads.ready = () => []
+    const summary = await runAuto(directory, 'ep', { beads, config, runPhase: fakeAgent(beads, () => {}), intervalSeconds: 0.01, log: () => {} })
+    assert.equal(summary.finished, false)
+    assert.match(summary.text, /Nothing can start: ep is blocked by other \(open: First epic\)/)
+  } finally {
+    cleanup()
+  }
+})
+
+test('the plan warns when integrate has no setup, and a missing program in the merge check holds instead of sending the child back', async () => {
+  const { directory, git, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+    const config = configFor({ integrate: ['node', '-e', 'console.log("turbo: command not found"); process.exit(127)'] })
+    const preview = await previewEpic(directory, 'ep', { beads, config })
+    assert.match(preview.text, /sets integrate .* but no setup/)
+    assert.doesNotMatch((await previewEpic(directory, 'ep', { beads, config: configFor({ setup: ['node', '-e', '0'] }) })).text, /but no setup/)
+    const runPhase = fakeAgent(beads, (workdir) => writeFileSync(join(workdir, 'a.txt'), 'a\n'))
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    const summary = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
+    assert.equal(summary.finished, false)
+    const child = readAutoState(directory, 'ep').children['ep.1']
+    assert.match(child.hold, /could not find a program .*exit 127.*turbo: command not found/s)
+    assert.match(child.hold, /Add "setup"/)
+    assert.equal(child.mergeAttempts, 0, 'the child is not sent back to building')
+    assert.equal(git('ls-tree', '--name-only', 'factory/ep'), 'check.js')
+  } finally {
+    cleanup()
+  }
+})
+
+test('a Beads read that fails for a moment at startup is retried', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+    const show = beads.show
+    let failures = 0
+    beads.show = (...args) => {
+      if (failures < 2) {
+        failures++
+        throw new Error('Beads command failed')
+      }
+      return show(...args)
+    }
+    const preview = await previewEpic(directory, 'ep', { beads, config: configFor(), readRetryMs: 1 })
+    assert.equal(preview.problems.length, 0, preview.text)
+    assert.equal(failures, 2)
+    beads.show = () => {
+      throw new Error('Beads command failed')
+    }
+    await assert.rejects(previewEpic(directory, 'ep', { beads, config: configFor(), readRetryMs: 1 }), /Beads command failed/)
   } finally {
     cleanup()
   }

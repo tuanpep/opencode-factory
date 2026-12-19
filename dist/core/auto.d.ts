@@ -74,6 +74,8 @@ export interface AutoDeps {
     gitNet?: GitNet;
     /** The machine's run slots, shared with every other Factory process; tests pass their own pool. */
     slots?: RunSlots;
+    /** Wait before retrying a failed Beads read at startup, doubled each try; tests pass a few milliseconds. */
+    readRetryMs?: number;
 }
 export declare function readAutoState(directory: string, epic: string): AutoState | undefined;
 export declare function readAutoStates(directory: string): AutoState[];
@@ -81,6 +83,19 @@ export declare function readAutoStates(directory: string): AutoState[];
 export declare function autoManagedIssues(directory: string): Set<string>;
 /** Paths a child issue claims, from `Files:` (or `Paths:`) lines, inline or as a bullet list after the label. */
 export declare function parseClaims(text: unknown): string[];
+export interface Blocker {
+    id: string;
+    title: string;
+    status: string;
+}
+/** Open issues that block this one through a Beads `blocks` dependency, as `bd show --json` lists them. */
+export declare function openBlockers(issue: BeadsIssue | undefined): Blocker[];
+export declare const describeBlockers: (issue: string, blockers: Blocker[]) => string;
+/** A missing program: the shell's exit 127, or a spawn that found no executable. */
+export declare const commandNotFound: (result: {
+    exit: number | null;
+    error?: string | undefined;
+}) => boolean;
 export interface EpicPreview {
     epic: BeadsIssue;
     swarm: SwarmPlan;
@@ -93,6 +108,8 @@ export interface EpicPreview {
 /** Who approved the plan when the committed config approves it. */
 export declare const CONFIG_APPROVER = "factory auto (autoApprove in the committed Factory config)";
 export declare function previewEpic(directory: string, epic: string, deps?: AutoDeps): Promise<EpicPreview>;
+/** Why `integrate` without `setup` fails: the merge check runs in a worktree with nothing installed. */
+export declare function setupWarning(config: Pick<FactoryConfig, 'path' | 'integrate'>, integration: string): string;
 /** What approving the plan lets Factory do once every child lands, in the plan text the person approves. */
 export declare function shipPromise(ship: ShipConfig, branch: string, base: string): string;
 export interface StartOptions extends AutoDeps {
@@ -146,7 +163,7 @@ export declare function epicShippingPending(state: AutoState | undefined, config
  * Returns a summary when the build is done; undefined when the build loop should run.
  */
 export declare function continueEpicAutoAfterBuild(directory: string, epic: string, { intervalSeconds, signal, watch, log, ...deps }?: ContinueEpicAutoOptions): Promise<string | undefined>;
-export declare function describeAuto(state: AutoState, finished?: boolean): string;
+export declare function describeAuto(state: AutoState, finished?: boolean, blockers?: Blocker[]): string;
 /** CLI form for clearing a held child under epic automation. */
 export declare const autoReleaseCommand: (epic: string, issue: string) => string;
 export declare function releaseChild(directory: string, epic: string, issueID: string, { by, beads, now, resume, env }?: {

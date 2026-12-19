@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Fixed
+
+- `factory auto <epic>` and `factory auto-plan <epic>` name the issue that blocks an epic. Before, an epic blocked by another open epic (a Beads `blocks` dependency) started nothing and only said "Run factory auto <epic> again to continue". Now the plan refuses to start with "<epic> is blocked by <id> (open: <title>)", and a run that ends with nothing able to start says the same.
+- A merge check that cannot find a program (exit 127, such as `turbo: command not found`, or a missing executable) holds the child with the error and how to fix it. Before, the child went back to building, though an agent cannot install tools in the integrate worktree. Release it with `factory auto <epic> --release <issue>` once fixed.
+- A `Files:` entry that says there is no claim, such as `- (none; process task)`, `Files: (none)`, or `Files: none`, no longer counts as a claimed path `(none`. Bullets written with `•` are read too.
+- `factory auto` and `factory auto-plan` retry a Beads read that fails at startup (up to 3 tries) instead of ending at once, as the scheduler already does during a run.
+
+### Added
+
+- `factory auto-plan` warns when `factory.json` sets `integrate` but no `setup`: the merge check runs in a fresh integrate worktree with no installed dependencies. `node scripts/check-host.mjs`, run in a repository, prints the same note.
+
 ## 0.13.2
 
 ### Fixed
