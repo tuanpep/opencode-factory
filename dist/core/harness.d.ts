@@ -4,12 +4,26 @@ export declare const SCOPES: readonly ['invariant', 'domain'];
 export type Scope = (typeof SCOPES)[number];
 /** Parallel width: two invariant proposals and two domain proposals, then a selective compose. */
 export declare const MAX_K = 2;
+export declare const VERDICTS: readonly ['helped', 'hurt', 'no observed effect', 'confounded'];
+export type Verdict = (typeof VERDICTS)[number];
+export declare const CONFIDENCES: readonly ['high', 'medium', 'low'];
+export type Confidence = (typeof CONFIDENCES)[number];
+export declare const OUTCOMES: readonly ['helped', 'hurt', 'no-effect'];
+export type Outcome = (typeof OUTCOMES)[number];
 declare const COMPONENT_PATHS: readonly ['factory.md', 'WORKFLOW.md', 'code.md', 'review.md', 'factory-triage/SKILL.md', 'factory-plan/SKILL.md', 'factory-build/SKILL.md', 'factory-repro/SKILL.md', 'factory-fix/SKILL.md', 'factory-self-review/SKILL.md', 'factory-review/SKILL.md', 'overlay.md'];
 export type ComponentPath = (typeof COMPONENT_PATHS)[number];
 export interface Experience {
     cue: string;
     lesson: string;
     evidence: string;
+    confidence?: Confidence;
+}
+/** What one component edit did in execution, with a verdict. */
+export interface EditRow {
+    component: ComponentPath;
+    change: string;
+    observed: string;
+    verdict: Verdict;
 }
 export interface ProposalFile {
     path: ComponentPath;
@@ -25,11 +39,14 @@ export interface StagedCompose {
     decision: 'base' | 'adopt';
     keep: Keep[];
     experience?: Experience;
+    edits?: EditRow[];
     files: ProposalFile[];
 }
 export declare function parseDomain(value: unknown): Domain;
 export declare function parseScope(value: unknown): Scope;
 export declare function parseExperience(value: unknown): Experience;
+/** Edit rows: one per component, each naming what changed, what the probe showed, and a verdict. */
+export declare function parseEdits(value: unknown): EditRow[];
 export declare function libraryEntries(directory: string, domain: Domain): string[];
 export declare function readLibraryIndex(directory: string, domainInput: unknown): string;
 export declare function proposeHarness(directory: string, input: unknown): string;

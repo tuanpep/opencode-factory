@@ -2,10 +2,13 @@
 // Each task still starts from the checked-in factory instructions. The library stores adopted
 // files plus a cue, a lesson, and the execution contrast that justified them. A proposal is
 // kept only when a probe's expected and observed texts differ, and only after a person approves.
+// Following Harness² (google-research/harness2), an adoption also records what each edit did
+// with a verdict, refuses edits whose probe delivered nothing or that hurt, and later reuse
+// reports whether an entry helped, so the index can flag entries that do not transfer.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { tryGit } from './git.js';
-import { appendJsonLine, writeJsonAtomic } from './json.js';
+import { appendJsonLine, readJsonLines, writeJsonAtomic } from './json.js';
 import { isRecord } from './types.js';
 export const DOMAINS = ['bug-with-test', 'known-home', 'unknown-cause', 'workflow'];
 export const SCOPES = ['invariant', 'domain'];
@@ -14,6 +17,10 @@ export const MAX_K = 2;
 const TEXT_MAX = 4_000;
 const BODY_MAX = 80_000;
 const INDEX_MAX = 8_000;
+const EDITS_MAX = 16;
+export const VERDICTS = ['helped', 'hurt', 'no observed effect', 'confounded'];
+export const CONFIDENCES = ['high', 'medium', 'low'];
+export const OUTCOMES = ['helped', 'hurt', 'no-effect'];
 const COMPONENT_PATHS = [
     'factory.md',
     'WORKFLOW.md',
@@ -60,10 +67,87 @@ function parseId(value) {
         return value;
     throw new Error('id must be a short lowercase slug (letters, digits, hyphens).');
 }
+function parseConfidence(value) {
+    if (value === undefined || value === '')
+        return undefined;
+    const found = CONFIDENCES.find((item) => item === value);
+    if (found)
+        return found;
+    throw new Error(`confidence must be one of ${CONFIDENCES.join(', ')}.`);
+}
 export function parseExperience(value) {
     if (!isRecord(value))
         throw new Error('experience needs cue, lesson, and evidence.');
-    return { cue: text(value.cue, 'cue'), lesson: text(value.lesson, 'lesson'), evidence: text(value.evidence, 'evidence') };
+    const experience = { cue: text(value.cue, 'cue'), lesson: text(value.lesson, 'lesson'), evidence: text(value.evidence, 'evidence') };
+    const confidence = parseConfidence(value.confidence);
+    if (confidence)
+        experience.confidence = confidence;
+    return experience;
+}
+function parseVerdict(value) {
+    const found = VERDICTS.find((item) => item === value);
+    if (found)
+        return found;
+    throw new Error(`verdict must be one of ${VERDICTS.join(', ')}.`);
+}
+function parseOutcome(value) {
+    if (value === undefined || value === '')
+        return undefined;
+    const found = OUTCOMES.find((item) => item === value);
+    if (found)
+        return found;
+    throw new Error(`outcome must be one of ${OUTCOMES.join(', ')}.`);
+}
+function parseBoolean(value, label) {
+    if (value === undefined)
+        return undefined;
+    if (value === true || value === 'true')
+        return true;
+    if (value === false || value === 'false')
+        return false;
+    throw new Error(`${label} must be true or false.`);
+}
+/** Edit rows: one per component, each naming what changed, what the probe showed, and a verdict. */
+export function parseEdits(value) {
+    if (value === undefined)
+        return [];
+    if (!Array.isArray(value))
+        throw new Error('edits must be a list of {component, change, observed, verdict}.');
+    if (value.length > EDITS_MAX)
+        throw new Error(`at most ${EDITS_MAX} edit rows.`);
+    const seen = new Set();
+    return value.map((item) => {
+        if (!isRecord(item))
+            throw new Error('each edit row needs component, change, observed, and verdict.');
+        if (typeof item.component !== 'string' || !isComponentPath(item.component)) {
+            throw new Error(`unknown edit component ${String(item.component)}. Expected one of ${COMPONENT_PATHS.join(', ')}.`);
+        }
+        if (seen.has(item.component))
+            throw new Error(`two edit rows for ${item.component}. Describe every form tried in one row.`);
+        seen.add(item.component);
+        return {
+            component: item.component,
+            change: text(item.change, `${item.component} change`),
+            observed: text(item.observed, `${item.component} observed`),
+            verdict: parseVerdict(item.verdict),
+        };
+    });
+}
+/** Refuse keeping an edit marked hurt. Keeping files also needs one of them marked helped. */
+function checkEdits(edits, kept, requireRows) {
+    for (const file of kept) {
+        const row = edits.find((item) => item.component === file.path);
+        if (!row) {
+            if (requireRows)
+                throw new Error(`${file.path} needs an edit row: what it changed, what the probe showed, and a verdict.`);
+            continue;
+        }
+        if (row.verdict === 'hurt')
+            throw new Error(`${file.path} is marked hurt. Drop it or keep the base.`);
+    }
+    if (requireRows && !kept.some((file) => edits.some((row) => row.component === file.path && row.verdict === 'helped'))) {
+        throw new Error('an adoption needs at least one kept edit marked helped. A lesson that rests only on confounded or no-effect rows is a guess: narrow it, or keep the base.');
+    }
 }
 function isComponentPath(value) {
     return COMPONENT_PATHS.some((path) => path === value);
@@ -205,14 +289,22 @@ function hideFactoryDir(directory) {
 function oneLine(value) {
     return value.replace(/\s+/g, ' ').slice(0, 160);
 }
-function writeExperience(directory, domain, id, experience, files) {
+function writeExperience(directory, domain, id, experience, files, edits) {
     hideFactoryDir(directory);
     const dir = entryDir(directory, domain, id);
     mkdirSync(join(dir, 'harness'), { recursive: true });
     const flat = (value) => value.replace(/\s+/g, ' ');
-    const markdown = `# ${id}\n\n- Cue: ${flat(experience.cue)}\n- Lesson: ${flat(experience.lesson)}\n- Evidence: ${flat(experience.evidence)}\n`;
-    writeFileSync(join(dir, 'EXPERIENCE.md'), markdown);
+    const lines = [`# ${id}`, '', `- Cue: ${flat(experience.cue)}`, `- Lesson: ${flat(experience.lesson)}`, `- Evidence: ${flat(experience.evidence)}`];
+    if (experience.confidence)
+        lines.push(`- Confidence: ${experience.confidence}`);
+    if (edits.length) {
+        lines.push('', '## What each edit did', '');
+        for (const row of edits)
+            lines.push(`- \`${row.component}\` (${row.verdict}): ${flat(row.change)} Observed: ${flat(row.observed)}`);
+    }
+    writeFileSync(join(dir, 'EXPERIENCE.md'), `${lines.join('\n')}\n`);
     writeJsonAtomic(join(dir, 'experience.json'), experience);
+    writeJsonAtomic(join(dir, 'edits.json'), edits);
     for (const file of files) {
         const path = join(dir, 'harness', file.path);
         mkdirSync(dirname(path), { recursive: true });
@@ -223,6 +315,7 @@ function writeExperience(directory, domain, id, experience, files) {
 function rebuildIndex(directory, domain) {
     const dir = libraryDir(directory, domain);
     const names = libraryEntries(directory, domain);
+    const reuse = readJsonLines(join(dir, 'reuse.jsonl'));
     const lines = [`# ${domain}`, ''];
     for (const id of names) {
         const experience = readJson(join(entryDir(directory, domain, id), 'experience.json'));
@@ -235,8 +328,24 @@ function rebuildIndex(directory, domain) {
         lines.push(`- \`${id}\`: ${oneLine(experience.cue)}`);
         lines.push(`  Lesson: ${oneLine(experience.lesson)}`);
         lines.push(`  Evidence: ${oneLine(experience.evidence)}`);
+        if (experience.confidence)
+            lines.push(`  Confidence: ${experience.confidence}`);
         if (components.length)
             lines.push(`  Components: ${components.join(', ')}`);
+        // One use per task; a later record for the same task (adding its outcome) replaces the earlier one.
+        const byTask = new Map();
+        for (const record of reuse)
+            if (record.entry === id)
+                byTask.set(record.task, { ...byTask.get(record.task), ...record });
+        const uses = [...byTask.values()];
+        if (uses.length) {
+            const count = (outcome) => uses.filter((record) => record.outcome === outcome).length;
+            const helped = count('helped');
+            const hurt = count('hurt');
+            lines.push(`  Reuse: ${uses.length} (helped ${helped}, hurt ${hurt}, no-effect ${count('no-effect')})`);
+            if (hurt > 0 && hurt >= helped)
+                lines.push('  Caution: this entry hurt at least as often as it helped. Re-verify it before applying it.');
+        }
     }
     if (names.length === 0)
         lines.push('No entries.');
@@ -323,9 +432,12 @@ export function recordProbe(directory, input) {
     if (input.changed !== undefined && input.changed !== changed && input.changed !== String(changed)) {
         throw new Error('changed must match whether expected and observed differ.');
     }
+    const delivered = parseBoolean(input.delivered, 'delivered') ?? true;
     const probes = loadProbes(directory, id).filter((probe) => !(probe.scope === scope && probe.index === index));
-    probes.push({ scope, index, command, expected, observed, changed });
+    probes.push({ scope, index, command, expected, observed, changed, delivered });
     writeJsonAtomic(join(candidateDir(directory, id), 'probes.json'), probes);
+    if (!delivered)
+        return `Probe ${scope}:${index} on ${id} produced no outcome. That slot cannot be kept.`;
     return changed
         ? `Probe ${scope}:${index} on ${id} changed the observed behavior.`
         : `Probe ${scope}:${index} on ${id} left the observed behavior unchanged.`;
@@ -377,18 +489,27 @@ export function stageCompose(directory, input) {
         const probe = probes.find((item) => item.scope === keep.scope && item.index === keep.index);
         if (!probe?.changed)
             throw new Error(`${key} has no probe whose observed behavior differs from expected.`);
+        if (probe.delivered === false)
+            throw new Error(`${key}'s probe produced no outcome. An edit whose run delivered nothing is unsafe to keep.`);
         for (const file of slot.files) {
             if (files.some((existing) => existing.path === file.path))
                 throw new Error(`two kept slots both edit ${file.path}.`);
             files.push(file);
         }
     }
+    const edits = parseEdits(input.edits);
+    const proposed = new Set(proposal.slots.flatMap((slot) => slot.files.map((file) => file.path)));
+    const stray = edits.find((row) => !proposed.has(row.component));
+    if (stray)
+        throw new Error(`edit row ${stray.component} is not in any proposal on ${id}.`);
+    checkEdits(edits, files, true);
     const staged = {
         id,
         domain: proposal.domain,
         decision: 'adopt',
         keep: decision,
         experience: parseExperience(input),
+        edits,
         files,
     };
     writeJsonAtomic(join(candidateDir(directory, id), 'pending.json'), staged);
@@ -422,7 +543,7 @@ export function applyStaged(directory, idInput) {
     }
     if (!staged.experience)
         throw new Error(`pending compose ${id} is missing cue, lesson, and evidence.`);
-    writeExperience(directory, staged.domain, id, staged.experience, staged.files);
+    writeExperience(directory, staged.domain, id, staged.experience, staged.files, staged.edits ?? []);
     const written = applyFiles(directory, staged.files);
     writeJsonAtomic(join(candidateDir(directory, id), 'applied.json'), { decision: 'adopt', written });
     unlinkSync(pendingPath);
@@ -440,7 +561,12 @@ export function stageLesson(directory, input) {
     if (expected === observed)
         throw new Error('no behavior contrast: expected and observed are the same, so nothing is stored.');
     const files = input.files === undefined ? [] : parseFiles(input.files, 'domain');
-    const staged = { id, domain, decision: 'adopt', keep: [], experience: parseExperience(input), files };
+    const edits = parseEdits(input.edits);
+    const stray = edits.find((row) => !files.some((file) => file.path === row.component));
+    if (stray)
+        throw new Error(`edit row ${stray.component} is not one of this lesson's files.`);
+    checkEdits(edits, files, false);
+    const staged = { id, domain, decision: 'adopt', keep: [], experience: parseExperience(input), edits, files };
     mkdirSync(candidateDir(directory, id), { recursive: true });
     writeJsonAtomic(join(candidateDir(directory, id), 'pending.json'), staged);
     hideFactoryDir(directory);
@@ -455,7 +581,13 @@ export function recordReuse(directory, input) {
     if (!libraryEntries(directory, domain).includes(entry))
         throw new Error(`no library entry ${entry} in ${domain}.`);
     const note = text(input.note, 'note');
+    const outcome = parseOutcome(input.outcome);
     const record = { at: new Date().toISOString(), domain, task, entry, note };
+    if (outcome)
+        record.outcome = outcome;
     appendJsonLine(join(libraryDir(directory, domain), 'reuse.jsonl'), record);
-    return `Recorded reuse of ${entry} on ${task} in ${domain}.`;
+    rebuildIndex(directory, domain);
+    return outcome
+        ? `Recorded reuse of ${entry} on ${task} in ${domain}: ${outcome}.`
+        : `Recorded reuse of ${entry} on ${task} in ${domain}. Record the outcome once the task is verified.`;
 }

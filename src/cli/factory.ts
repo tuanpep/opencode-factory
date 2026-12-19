@@ -51,11 +51,11 @@ Commands agents run to end a phase:
 
 Harness library and contrastive edits (a person approves compose and retain):
   factory library <domain>
-  factory library-reuse <domain> <task> <entry> --note <text>
+  factory library-reuse <domain> <task> <entry> --note <text> [--outcome helped|hurt|no-effect]
   factory harness-propose <id> <domain> <invariant|domain> <1|2> --diagnosis <text> --file <component> --body-file <path>
-  factory harness-probe <id> <invariant|domain> <1|2> --ran <command> --expect <text> --observed <text>
-  factory harness-compose <id> --keep <base|invariant:1,domain:1> [--cue <text> --lesson <text> --evidence <text>]
-  factory lesson <id> <domain> --cue <text> --lesson <text> --evidence <text> --expect <text> --observed <text> [--file <component> --body-file <path>]
+  factory harness-probe <id> <invariant|domain> <1|2> --ran <command> --expect <text> --observed <text> [--no-outcome]
+  factory harness-compose <id> --keep <base|invariant:1,domain:1> [--cue <text> --lesson <text> --evidence <text> --confidence <high|medium|low> --edit <component|verdict|change|observed> ...]
+  factory lesson <id> <domain> --cue <text> --lesson <text> --evidence <text> --expect <text> --observed <text> [--confidence <level>] [--file <component> --body-file <path>] [--edit <row>]
   factory harness-approve <id>
 
 Options: --dir <path> works in another checkout.`
@@ -78,6 +78,10 @@ const options = {
   lesson: { type: 'string' },
   evidence: { type: 'string' },
   keep: { type: 'string', multiple: true },
+  confidence: { type: 'string' },
+  edit: { type: 'string', multiple: true },
+  outcome: { type: 'string' },
+  'no-outcome': { type: 'boolean' },
   file: { type: 'string', multiple: true },
   'body-file': { type: 'string', multiple: true },
   ran: { type: 'string' },
@@ -143,6 +147,16 @@ function readBodies(files: string[] | undefined, bodies: string[] | undefined): 
     const source = sources[index]
     if (!source || !existsSync(source)) throw new Error(`Body file not found: ${source ?? '(missing)'}`)
     return { path, body: readFileSync(source, 'utf8') }
+  })
+}
+
+/** `--edit component|verdict|change|observed`, one per changed component. Text after the third bar stays in observed. */
+function parseEditRows(rows: string[] | undefined): { component: string; verdict: string; change: string; observed: string }[] | undefined {
+  if (!rows?.length) return undefined
+  return rows.map((row) => {
+    const [component, verdict, change, ...rest] = row.split('|')
+    if (!component || !verdict || !change || rest.length === 0) throw new Error('Each --edit is component|verdict|change|observed.')
+    return { component: component.trim(), verdict: verdict.trim(), change: change.trim(), observed: rest.join('|').trim() }
   })
 }
 
@@ -265,7 +279,7 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
     }
     case 'library-reuse': {
       const [domain, task, entry] = need(args, 3, 'factory library-reuse <domain> <task> <entry> --note <text>')
-      return recordReuse(directory, { domain, task, entry, note: values.note })
+      return recordReuse(directory, { domain, task, entry, note: values.note, outcome: values.outcome })
     }
     case 'harness-propose': {
       const [id, domain, scope, index] = need(args, 4, 'factory harness-propose <id> <domain> <scope> <index> --diagnosis <text> --file <component> --body-file <path>')
@@ -273,11 +287,19 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
     }
     case 'harness-probe': {
       const [id, scope, index] = need(args, 3, 'factory harness-probe <id> <scope> <index> --ran <command> --expect <text> --observed <text>')
-      return recordProbe(directory, { id, scope, index, command: values.ran, expected: values.expect, observed: values.observed })
+      return recordProbe(directory, { id, scope, index, command: values.ran, expected: values.expect, observed: values.observed, delivered: !values['no-outcome'] })
     }
     case 'harness-compose': {
       const [id] = need(args, 1, 'factory harness-compose <id> --keep <base|slots>')
-      const staged = stageCompose(directory, { id, keep: (values.keep ?? []).join(','), cue: values.cue, lesson: values.lesson, evidence: values.evidence })
+      const staged = stageCompose(directory, {
+        id,
+        keep: (values.keep ?? []).join(','),
+        cue: values.cue,
+        lesson: values.lesson,
+        evidence: values.evidence,
+        confidence: values.confidence,
+        edits: parseEditRows(values.edit),
+      })
       if (!interactive(env)) return `Pending compose ${staged.id}. Run factory harness-approve ${staged.id} at a terminal.`
       const answer = await ask(`Approve harness compose ${staged.id} (${staged.decision})? [y/N] `)
       if (!/^y(es)?$/i.test(answer)) throw new Error('Not approved; the compose stays pending.')
@@ -293,7 +315,9 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
         evidence: values.evidence,
         expected: values.expect,
         observed: values.observed,
+        confidence: values.confidence,
         files: values.file?.length ? readBodies(values.file, values['body-file']) : undefined,
+        edits: parseEditRows(values.edit),
       })
       if (!interactive(env)) return `Pending lesson ${staged.id}. Run factory harness-approve ${staged.id} at a terminal.`
       const answer = await ask(`Approve harness lesson ${staged.id}? [y/N] `)

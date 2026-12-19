@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- Harness compose records what each edit did, adapted from [Harness²](https://github.com/google-research/harness2). `factory_harness_compose` and `factory harness-compose --edit component|verdict|change|observed` take one row per changed component, with the verdict `helped`, `hurt`, `no observed effect`, or `confounded`. An adoption needs a row for every kept component and at least one marked `helped`, and it refuses a kept edit marked `hurt`. The rows go into `EXPERIENCE.md`.
+- A probe can record that its run produced no outcome (`delivered: false`, `--no-outcome`). A slot whose probe delivered nothing cannot be kept.
+- Lessons take an optional `confidence` (`high`, `medium`, or `low`), and the index shows it.
+- `factory_library_reuse` and `factory library-reuse --outcome` record whether applying an entry `helped`, `hurt`, or had `no-effect`. The index counts outcomes per task and adds a caution to an entry that hurt at least as often as it helped. Factory treats library entries as hypotheses to re-check.
+- The `factory-harness` skill counts failures across base runs, maps each failure to the cheapest fitting edit, labels workspace facts apart from procedures, and says that keeping the base is a valid outcome.
+
 ## 0.9.1
 
 ### Fixed

@@ -24,6 +24,8 @@ Call `factory_library_retain`, or `factory lesson` in a headless shell.
 - `lesson` says what to do then.
 - `evidence` names the command and the two outcomes.
 - `expected` and `observed` are those two outcomes. Identical texts are refused.
-- Optional `files` may include a station skill or `overlay.md` only. Invariant files (`factory.md`, `WORKFLOW.md`, `code.md`, `review.md`) go through the `factory-harness` skill, which probes them first.
+- `confidence` is `high`, `medium`, or `low`. Use `low` when one run is all that stands behind the contrast.
+- The `cue` describes the kind of situation, not this task's facts, so it can fire on a later task. The `lesson` is an operation the next task can apply and check.
+- Optional `files` may include a station skill or `overlay.md` only. Add an `edits` row for each file with its verdict. A file marked `hurt` is refused. Invariant files (`factory.md`, `WORKFLOW.md`, `code.md`, `review.md`) go through the `factory-harness` skill, which probes them first.
 
 Retain asks a person. Approval writes `.factory/library/<domain>/harnesses/<id>/EXPERIENCE.md` and rebuilds `INDEX.md`. The next task still starts from the base instructions.

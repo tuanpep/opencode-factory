@@ -11,6 +11,18 @@ const fileSchema = {
     },
     additionalProperties: false,
 };
+const editSchema = {
+    type: 'object',
+    description: 'What one component edit did. component, change, observed, and verdict are all required.',
+    properties: {
+        component: { type: 'string', description: 'The component path, as in the proposal files.' },
+        change: { type: 'string', description: 'What the edit changed.' },
+        observed: { type: 'string', description: 'The execution difference it produced, and the probe moment where it showed.' },
+        verdict: { type: 'string', enum: ['helped', 'hurt', 'no observed effect', 'confounded'], description: 'Prefer confounded when several components changed at once and no probe isolates this one.' },
+    },
+    additionalProperties: false,
+};
+const confidenceSchema = { type: 'string', enum: ['high', 'medium', 'low'], description: 'How strongly the edit rows support the lesson.' };
 async function approve(ctx, sessionID, context, id, env) {
     if (env.FACTORY_RUN)
         return false;
@@ -57,6 +69,7 @@ export async function registerFactoryHarness(ctx, overrides = {}) {
             expected: { type: 'string' },
             observed: { type: 'string' },
             changed: { type: 'boolean' },
+            delivered: { type: 'boolean', description: 'false when the probe run ended with no outcome. Such a slot cannot be kept.' },
         },
         required: ['id', 'scope', 'index', 'command', 'expected', 'observed'],
         authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: 'factory_harness_probe', resource: 'probe' }),
@@ -66,13 +79,15 @@ export async function registerFactoryHarness(ctx, overrides = {}) {
     });
     await addFactoryTool(ctx, {
         name: 'factory_harness_compose',
-        description: 'Keep probed slots whose observed behavior differed, or keep the base. Asks a person before writing the library or any factory source file. A slot without a differing probe cannot be kept.',
+        description: 'Keep probed slots whose observed behavior differed, or keep the base. Asks a person before writing the library or any factory source file. A slot without a differing probe, or whose probe delivered nothing, cannot be kept. An adoption needs an edit row for every kept component, none marked hurt, and at least one marked helped.',
         properties: {
             id: { type: 'string' },
             keep: { type: 'string', description: 'base, or comma-separated slots such as invariant:1,domain:1. A slot is kept only when its probe texts differ.' },
             cue: { type: 'string' },
             lesson: { type: 'string' },
-            evidence: { type: 'string' },
+            evidence: { type: 'string', description: 'The edit rows the lesson rests on, and the execution contrast.' },
+            confidence: confidenceSchema,
+            edits: { type: 'array', items: editSchema, description: 'One row per changed component, kept or dropped.' },
         },
         required: ['id', 'keep'],
         authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: 'factory_harness_compose', resource: 'compose' }),
@@ -96,7 +111,9 @@ export async function registerFactoryHarness(ctx, overrides = {}) {
             evidence: { type: 'string' },
             expected: { type: 'string' },
             observed: { type: 'string' },
+            confidence: confidenceSchema,
             files: { type: 'array', items: fileSchema },
+            edits: { type: 'array', items: editSchema, description: 'Optional rows for the stored files. A file marked hurt is refused.' },
         },
         required: ['id', 'domain', 'cue', 'lesson', 'evidence', 'expected', 'observed'],
         authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: 'factory_library_retain', resource: 'retain' }),
@@ -111,12 +128,13 @@ export async function registerFactoryHarness(ctx, overrides = {}) {
     });
     await addFactoryTool(ctx, {
         name: 'factory_library_reuse',
-        description: 'Record that a later task applied one library entry. The entry must already exist. Does not copy its files into the task.',
+        description: 'Record that a later task applied one library entry, and later its outcome. The entry must already exist. Does not copy its files into the task. The index flags entries that hurt at least as often as they helped.',
         properties: {
             domain: { type: 'string', enum: ['bug-with-test', 'known-home', 'unknown-cause', 'workflow'] },
             task: { type: 'string' },
             entry: { type: 'string' },
             note: { type: 'string', description: 'How the cue matched this task.' },
+            outcome: { type: 'string', enum: ['helped', 'hurt', 'no-effect'], description: 'Set after verification: whether applying the entry helped this task.' },
         },
         required: ['domain', 'task', 'entry', 'note'],
         authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: 'factory_library_reuse', resource: 'reuse' }),
