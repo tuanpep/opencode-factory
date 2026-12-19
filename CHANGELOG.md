@@ -1,15 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 ### Added
 
+- Factory Console: a read-only monitoring web app in `console/`, an npm workspace run by Turborepo (`npm run console`, `npm run console:check`, `npm run console:build`). It reads `factory serve`'s `/api/v1` API through a server-side proxy that keeps the token out of the browser. Screens: overview, board, runs and run detail with a live log tail, epics and epic detail, and issue detail. English and Vietnamese. A new `console` CI job checks and builds it. The plugin package is unchanged: `files` leaves `console/` out.
+- A versioned, read-only web API in `factory serve`: `/api/v1/health`, `board`, `runs`, `runs/active`, `runs/{id}/log`, `epics`, `epics/{id}`, `issues/{id}`, `events`, and a typed SSE `stream` (`phase.moved`, `approval.requested`, `approval.decided`, `run.started`, `run.ended`, `run.activity`, `run.stuck`, `epic.child`, `resync`) that replays missed events after `Last-Event-ID`. The token goes in `Authorization: Bearer` or `?token=`. The types are exported as `opencode-factory/api`. The built-in board pages now refresh from this stream. The old `/api/board`, `/api/stream`, and `/api/log` still work.
+- `factory serve --token-file <path>` keeps the board token in a file (mode 0600) so a separate console can reuse it across restarts.
 - The `"opencode"` runner runs each phase as its own OpenCode session, as a hidden phase agent whose permissions OpenCode enforces. `factory-run-triage` and `factory-run-review` cannot edit and get read-only `git`. `factory-run-planning` can write only under `.factory/plans/`. `factory-run-building` edits the checkout but not `factory.json`, `.opencode/`, or `.env` files. None can start subagents, ask questions, fetch the web, or approve. The session ends the phase with the plugin's tools instead of shell commands. Before, every phase ran as the `factory` agent, and triage and review were read-only only by instruction.
 - Phase runs stream OpenCode's JSON events. `runs/<run>.log` holds a readable transcript (tool calls, errors, text), `runs/<run>.events.jsonl` keeps the raw events, and the run record, `factory run`, and the web board show the OpenCode session ID.
 - A runner command can use `{agent}`, the phase agent's name.
 - Live run activity. Under the `"opencode"` runner, Factory keeps `runs/<run>.activity.json` current from the JSON stream: steps, tool calls and failures, the latest tool or text, tokens, and cost. Inside the run, the plugin watches its own OpenCode server's events and writes `runs/<run>.host.json`: provider retries, permission requests, compaction, the session's cost, and how the session ended. The web board's "Running now" table, the issue and epic pages, and `factory status` show what each run is doing and what it has cost so far. A run blocked on a permission request shows as stuck at once, because nobody can answer it in a headless run. A run waiting on a provider retry no longer shows as stuck. The run record keeps the totals as `usage`, and `factory run` prints them.
 - A real-host test of the session runner (`FACTORY_TEST_OPENCODE=1`, with `bd` installed). The fake model plays scripted tool calls through real OpenCode and Beads, and the test checks that edits outside a phase's profile are denied. A new CI job, `opencode-host`, runs both real-host tests on OpenCode 2.6.4 and Beads 1.3.4.
-
 - A smoke test against a real OpenCode host: `FACTORY_TEST_OPENCODE=1 node --test scripts/opencode-smoke.test.mjs`. It loads `dist/` with `opencode run --standalone` in a temporary config directory. A test-only plugin answers model requests through the `session.http.request` hook (OpenCode 2.4.4 and later), so it spends no tokens. It checks installed assets, the `factory` agent, the injected workflow, and tool registration.
 - `scripts/check-host.mjs` flags a `plugin.use` policy that blocks this plugin. OpenCode 2.5 matches Git and local plugins only by their exact source. The finding prints the allow statement to add. SETUP.md explains the rule.
 - `scripts/check-host.mjs` and `factory init` warn when the installed Beads is older than 1.3.0, or is 1.2.0 or 1.2.1, which were published without release testing.
@@ -22,7 +24,6 @@
 - A `factory-run-<phase>` agent may report only its own phase.
 - The read-only phase agents say their shell runs only single read-only `git` commands, and allow the exact `git status` command the `factory-triage` skill uses. In real runs the model chained commands with `&&`, was denied, and then concluded it had no shell.
 - The real-host smoke test accepts OpenCode 2.6's Code Mode catalog format.
-
 - Harness compose records what each edit did, adapted from [Harness²](https://github.com/google-research/harness2). `factory_harness_compose` and `factory harness-compose --edit component|verdict|change|observed` take one row per changed component, with the verdict `helped`, `hurt`, `no observed effect`, or `confounded`. An adoption needs a row for every kept component and at least one marked `helped`, and it refuses a kept edit marked `hurt`. The rows go into `EXPERIENCE.md`.
 - A probe can record that its run produced no outcome (`delivered: false`, `--no-outcome`). A slot whose probe delivered nothing cannot be kept.
 - Lessons take an optional `confidence` (`high`, `medium`, or `low`), and the index shows it.

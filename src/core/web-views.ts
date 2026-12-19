@@ -237,8 +237,9 @@ const SCRIPT = `(() => {
   // Bursts of changes (a run writing several files) become one refetch.
   let timer
   const soon = () => { clearTimeout(timer); timer = setTimeout(refresh, 700) }
-  const stream = new EventSource(q('/api/stream'))
-  stream.addEventListener('change', soon)
+  // The typed v1 stream: any event refreshes the page. EventSource cannot set headers, so the token rides in the query.
+  const stream = new EventSource(q('/api/v1/stream'))
+  for (const name of ['phase.moved', 'approval.requested', 'approval.decided', 'run.started', 'run.ended', 'run.activity', 'run.stuck', 'epic.child', 'resync']) stream.addEventListener(name, soon)
   stream.onopen = () => setDot('on', 'Live')
   stream.onerror = () => setDot('off', 'Reconnecting')
   let logStream

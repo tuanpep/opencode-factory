@@ -2,8 +2,8 @@
 
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
-- Surveyed at: v0.9.1 plus commit `d24f0fc`, the host-compatibility checks, the OpenCode session runner, and live run activity (2026-12-19)
-- Check: `npm run check` passes (140 tests: 137 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
+- Surveyed at: v0.10.0 (2026-12-19)
+- Check: `npm run check` passes (146 tests: 143 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
 - Last verified against the code: 2026-12-19 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
@@ -24,6 +24,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 - **`@opencode/plugin`** is an optional peer dependency. OpenCode redirects that import at load time. The adapters type only a hand-rolled subset, `HostContext` in `src/opencode/host.ts`, so tests can pass fakes.
 - **`src/core/` imports nothing from OpenCode.** OpenCode code lives in `src/opencode/`.
 - **The only runtime dependencies** are `zod` (checks `factory.json` and receipts) and `jsonc-parser` (reads `opencode.jsonc`).
+- **The plugin package stays at the repository root.** npm cannot install a git subdirectory. `console/` is a workspace, kept out of the package by `files`, and its dependencies live in `console/package.json` only. The two-dependency rule covers the plugin package, not the console.
 - **Node 20 or later.** CI runs Ubuntu and Windows on Node 20 and 24 (`.github/workflows/check.yml`).
 - **Trust boundary:** Factory reads `factory.json` only from the committed copy at HEAD. It never runs a command that comes from issue text. Runners are not OS-sandboxed; under the OpenCode session runner each phase agent's permissions limit its tools.
 - **Writing style for docs and skills:** plain, short, declarative sentences. Skills are checked by `scripts/verify-opencode.mjs`.
@@ -32,6 +33,8 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 
 | Path | What it holds |
 |---|---|
+| `console/` | The Factory Console: a read-only Next.js app (Mantine with the Pajamas theme, next-intl, TanStack Query, nuqs, Vitest) that reads `factory serve`'s `/api/v1` API through a server-side proxy. An npm workspace named `@opencode-factory/console`, not part of the published package. Imports API types only, from `opencode-factory/api`. See `console/README.md` |
+| `turbo.json` | Turborepo tasks for the console: `dev`, `build`, `check`, `test` |
 | `src/index.ts` (90 lines) | Plugin entry. `Plugin.define({ id, setup })`: installs assets, registers the adapters, adds the context hook. The hook sends every `WORKFLOW.md` section to `factory` and `code`. `review` gets every section except **Daily loop** and **Place the change**. Other agents get none. Setup returns the run activity watcher's stop function as the plugin cleanup |
 | `src/install.ts` (479) | Asset installer: config-directory resolution (XDG, Windows, `OPENCODE_CONFIG_DIR`), ownership records, refreshing only unchanged files, JSONC merge |
 | `src/cli/factory.ts` (463) | The `factory` command (argument parsing, actor guard for `FACTORY_RUN`, interactive approvals) |
@@ -54,7 +57,8 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `web-views.ts` | 520 | Server-rendered HTML for the board, epic, and issue pages |
 | `monitor.ts` | 420 | Read models for the web board: run health and stuck detection (log time plus run activity), epic summaries, issue view, approvals to show |
 | `activity.ts` | 326 | Live run activity: folds the run stream and OpenCode host events into `runs/<run>.activity.json` and `runs/<run>.host.json`, a throttled writer, the merged view, and its one-line description |
-| `web.ts` | 343 | `factory serve`: loopback HTTP and SSE, a token kept only in memory, Host and Origin checks, port fallback from 4477, WSL support |
+| `web.ts` | 548 | `factory serve`: loopback HTTP and SSE, a token (in memory, or kept in `--token-file`), Host and Origin checks, port fallback from 4477, WSL support. Serves the board pages, the old `/api/board`, `/api/stream`, `/api/log`, and the read-only `/api/v1` API with one shared poller for its stream |
+| `api.ts` | 237 | The `/api/v1` contract, exported as `opencode-factory/api`: `API_VERSION`, response and event types, the pure snapshot diff (`diffApi`), and the 500-event ring buffer (`EventBuffer`). No side effects at import |
 | `runner.ts` | 387 | Builds the phase prompt (inlines the primary station skill, quotes issue text as untrusted; tools for the OpenCode session runner, `factory` commands otherwise), maps phases to `factory-run-<phase>` agents (`PHASE_AGENTS`), spawns the runner, locks issues, records runs with the OpenCode session and `usage` (steps, tool calls, tokens, cost) |
 | `session-log.ts` | 101 | Parses `opencode run --format json`: a readable `runs/<run>.log`, raw `runs/<run>.events.jsonl`, and the session ID |
 | `board.ts` | 292 | Phase machine and outcomes (see [Board](#board)), plan check, review verdict parsing, approval decisions |
@@ -115,6 +119,8 @@ A move marked `approve` becomes a pending approval. A person decides it with `fa
 ## Interfaces
 
 - **CLI commands:** `init`, `intake`, `run`, `report`, `submit-plan`, `verdict`, `repro`, `fix`, `library`, `library-reuse`, `harness-propose`, `harness-probe`, `harness-compose`, `lesson`, `harness-approve`, `auto-plan`, `auto`, `auto-status`, `auto-release`, `status`, `approvals`, `approve`, `reject`, `daemon`, `serve`.
+- **Web API (`factory serve`, v1, read-only JSON, `cache-control: no-store`):** `GET /api/v1/health`, `board`, `runs/active`, `runs?issue=&limit=` (default 50, max 500, newest first), `runs/{id}/log` (text, or the tail as SSE with `Accept: text/event-stream`), `epics`, `epics/{id}`, `issues/{id}`, `events?since=&issue=&limit=`, and `stream`. The token is `Authorization: Bearer <token>` or `?token=`. Errors are `{ "error": string }` with status 400, 403, 404, or 500. `factory serve --token-file <path>` keeps the token in a file (mode 0600) across restarts. The older `/api/board`, `/api/stream`, and `/api/log` stay.
+- **Web API stream (`/api/v1/stream`):** SSE with an integer `id` that rises per server process, an `event` name, and JSON `data`. Events: `phase.moved`, `approval.requested`, `approval.decided`, `run.started`, `run.ended`, `run.activity`, `run.stuck`, `epic.child`, `resync`. One poller per server diffs a snapshot when `stateSignature()` moves (and while any run is active), keeps the last 500 events, and replays them after `Last-Event-ID` (or `?lastEventId=`). An id that fell out of the buffer, or came from another process, gets `resync`. Keep-alive comment every 16 seconds. The built-in board pages listen to it.
 - **OpenCode tools:** `factory_report_outcome`, `factory_record_review_verdict`, `factory_auto`, `factory_library_read`, `factory_library_retain`, `factory_library_reuse`, `factory_harness_propose`, `factory_harness_probe`, `factory_harness_compose`. The permission action `factory_approve` gates approvals.
 - **OpenCode slash commands registered by the plugin:** `/factory-intake`, `/factory-triage` (it also registers the `factory-triage` agent), `/factory-repro`, `/factory-fix`. The rest of the commands are copied files under `opencode-workflow/opencode/command/` and `pstack/opencode/command/`.
 - **Model setup:** `/setup-factory` writes `~/.pstack/models.conf` (a role map) and OpenCode V2 `agents.<id>.model`. It asks the user before choosing models. `opencode-workflow/opencode-model-routing.example.jsonc` shows the shape.
@@ -131,6 +137,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-auto.test.mjs` | 15 | Epic automation, merge queue, holds, full auto |
 | `factory-board.test.mjs` | 15 | Board moves, approvals, verdicts |
 | `skill-routing.test.mjs` | 13 | Skill and agent text invariants. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
+| `factory-api.test.mjs` | 6 | The `/api/v1` routes and auth, the snapshot diff, the event ring buffer, stream replay and resync, `--token-file` |
 | `factory-activity.test.mjs` | 9 | Run activity from the stream and host events, the throttled writer, the plugin watcher, stuck rules with activity, board rendering |
 | `factory-session-runner.test.mjs` | 7 | Session runner preset, tool prompt, phase-agent reporting, headless attribution and issue guard, event log parsing |
 | `factory-intake.test.mjs` | 10 | Intake and claims |
@@ -157,10 +164,11 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 - **v0.8.0 to v0.8.3 (12-15 to 12-17):** one review round, review only when risky, the harness library (0.8.2), `Plugin.define` V2 entry, CI, faster warm loads.
 - **v0.9.0 (12-18):** epic automation, live web board, full auto, WSL reachability.
 - **v0.9.1 (12-19):** full-auto gap fixes (stale holds, closed children, board approvals).
-- **Unreleased:** Harness² evidence rules in the harness library (`d24f0fc`). Host compatibility for OpenCode 2.5 to 2.6: `plugin.use` policy check, Beads version check, subagent spawn-deny test, and the real-host smoke test. The OpenCode session runner: hidden phase agents with enforced permissions, tool-based outcomes, JSON event logs, and the `opencode-host` CI job. Live run activity from the run stream and from host events inside the run.
+- **v0.10.0 (12-19):** Harness² evidence rules in the harness library (`d24f0fc`). Host compatibility for OpenCode 2.5 to 2.6: `plugin.use` policy check, Beads version check, subagent spawn-deny test, and the real-host smoke test. The OpenCode session runner: hidden phase agents with enforced permissions, tool-based outcomes, JSON event logs, and the `opencode-host` CI job. Live run activity from the run stream and from host events inside the run. A versioned read-only web API under `/api/v1` with a typed SSE stream, `opencode-factory/api` types, and `factory serve --token-file`. The Factory Console, a read-only Next.js monitoring app in the `console/` workspace.
 
 ## Known gaps and open risks
 
+- **The console is read-only.** It shows approvals but cannot decide them. Actions and the OpenCode bridge are console phase 2 (see the roadmap). The console's own checks run in the `console` CI job: `npm run console:check` (format, lint, stylelint, types, unit tests) and `npm run console:build`. Run them from the repository root. Nothing runs the Playwright smoke test in CI.
 - **Real-host tests use a fake model.** `opencode-smoke.test.mjs` runs in the `opencode-host` CI job (OpenCode 2.6.4, Beads 1.3.4) and locally with `FACTORY_TEST_OPENCODE=1`. It proves loading, injection, phase sessions, tool calls, and edit denials, not model judgment. The load test finds Factory tools in the Code Mode catalog, whose text format changed between 2.4 and 2.6.
 - **Phase permissions are not an OS sandbox.** The building agent's shell runs any command. Triage, planning, and review get only read-only `git` shell patterns, which deny shell metacharacters. A `{ command }` runner has no phase limits.
 - **The Beads ready check and the claim are separate operations**, so a dependency can change between them. Only Factory's own interrupted triage claim is resumed automatically.

@@ -1,15 +1,59 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { closeSync, openSync, readSync, statSync } from 'node:fs';
+import { chmodSync, closeSync, mkdirSync, openSync, readFileSync, readSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { hostname, networkInterfaces } from 'node:os';
-import { realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote } from './auto.js';
+import { dirname } from 'node:path';
+import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId } from './api.js';
+import { readApprovals } from './approvals.js';
+import { readAutoStates, realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote } from './auto.js';
 import { isIssueID } from './beads.js';
 import { decideApproval } from './board.js';
 import { collectBoard } from './daemon.js';
 import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
+import { readRuns } from './runner.js';
+import { readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
 import { escape, renderBoard, renderEpic, renderError, renderIssue } from './web-views.js';
 export { renderBoard } from './web-views.js';
+const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
+/**
+ * The token kept in `path`: reused when the file holds one of the expected shape, otherwise a new one is written
+ * there (parents created, mode 0o600; Windows ignores the mode).
+ */
+export function resolveTokenFile(path) {
+    try {
+        const existing = readFileSync(path, 'utf8').trim();
+        if (TOKEN_SHAPE.test(existing))
+            return { token: existing, created: false };
+    }
+    catch { }
+    const token = randomBytes(18).toString('base64url');
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, `${token}\n`, { mode: 0o600 });
+    try {
+        chmodSync(path, 0o600);
+    }
+    catch { }
+    return { token, created: true };
+}
+const packageVersion = (() => {
+    try {
+        const parsed = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+        return parsed && typeof parsed === 'object' && 'version' in parsed && typeof parsed.version === 'string' ? parsed.version : 'unknown';
+    }
+    catch {
+        return 'unknown';
+    }
+})();
+const RUN_ID = /^run-\d{14}-[0-9a-f]{6}$/;
+const safeRead = (fn, fallback) => {
+    try {
+        return fn();
+    }
+    catch {
+        return fallback;
+    }
+};
 function sameToken(given, token) {
     const a = Buffer.from(String(given ?? ''));
     const b = Buffer.from(token);
@@ -118,6 +162,8 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
             const url = new URL(request.url ?? '/', `http://${requestHost}`);
             const ctx = (flash) => ({ token, nonce, path: url.pathname, flash });
             const flash = url.searchParams.get('flash')?.slice(0, 2000) || undefined;
+            if (url.pathname.startsWith('/api/v1/') || url.pathname === '/api/v1')
+                return await v1(request, response, url, send);
             if (request.method === 'GET') {
                 if (!sameToken(url.searchParams.get('token'), token))
                     return send(403, 'Open the address that `factory serve` printed.', 'text/plain');
@@ -210,9 +256,198 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
     };
     const server = createServer(handler);
     server.on('close', () => {
+        stopPoller();
         for (const extra of extras)
             extra.close();
     });
+    async function v1(request, response, url, send) {
+        const json = (status, body) => send(status, JSON.stringify(body), 'application/json; charset=utf-8');
+        const fail = (status, error) => json(status, { error });
+        try {
+            const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? '')?.[1]?.trim();
+            if (!sameToken(bearer, token) && !sameToken(url.searchParams.get('token'), token))
+                return fail(403, 'Missing or bad token. Send Authorization: Bearer <token>, or ?token=<token>.');
+            if (request.method !== 'GET')
+                return fail(405, 'The v1 API only reads.');
+            const path = url.pathname.replace(/^\/api\/v1\/?/, '').replace(/\/$/, '');
+            const parts = path.split('/');
+            const idOf = (raw) => {
+                try {
+                    return decodeURIComponent(raw ?? '');
+                }
+                catch {
+                    return '';
+                }
+            };
+            const number = (name, fallback, max) => {
+                const raw = url.searchParams.get(name);
+                if (raw === null || raw === '')
+                    return fallback;
+                if (!/^\d+$/.test(raw) || Number(raw) < 1)
+                    return undefined;
+                return Math.min(Number(raw), max);
+            };
+            const issueFilter = url.searchParams.get('issue');
+            if (issueFilter && !isIssueID(issueFilter))
+                return fail(400, 'issue must be a Beads issue ID.');
+            switch (parts[0]) {
+                case 'health':
+                    if (parts.length !== 1)
+                        break;
+                    return json(200, { version: API_VERSION, factory: packageVersion, stateDir: stateDir() !== undefined, time: new Date().toISOString() });
+                case 'board':
+                    if (parts.length !== 1)
+                        break;
+                    return json(200, await (overrides.collectBoard ?? collectBoard)(directory));
+                case 'stream':
+                    if (parts.length !== 1)
+                        break;
+                    return v1Stream(request, response, url);
+                case 'epics': {
+                    if (parts.length === 1)
+                        return json(200, epicSummaries(directory));
+                    const id = idOf(parts[1]);
+                    if (parts.length !== 2)
+                        break;
+                    if (!isIssueID(id))
+                        return fail(400, 'Not a Beads issue ID.');
+                    const view = await collectEpic(directory, id, deps);
+                    if (!view.state && !view.title)
+                        return fail(404, `No epic ${id}.`);
+                    return json(200, view);
+                }
+                case 'issues': {
+                    const id = idOf(parts[1]);
+                    if (parts.length !== 2)
+                        break;
+                    if (!isIssueID(id))
+                        return fail(400, 'Not a Beads issue ID.');
+                    const view = await collectIssue(directory, id, deps);
+                    if (!view.issue && !view.events.length && !view.runs.length && !view.child)
+                        return fail(404, `No issue ${id}.`);
+                    return json(200, view);
+                }
+                case 'events': {
+                    if (parts.length !== 1)
+                        break;
+                    const limit = number('limit', 200, 1000);
+                    if (limit === undefined)
+                        return fail(400, 'limit must be a positive integer.');
+                    const sinceRaw = url.searchParams.get('since');
+                    const since = sinceRaw ? Date.parse(sinceRaw) : undefined;
+                    if (since !== undefined && !Number.isFinite(since))
+                        return fail(400, 'since must be an ISO time.');
+                    const list = safeRead(() => readFactoryEvents(directory), []).filter((event) => {
+                        if (issueFilter && event.issue !== issueFilter)
+                            return false;
+                        if (since === undefined)
+                            return true;
+                        const at = Date.parse(String(event.at ?? event.ts ?? ''));
+                        return Number.isFinite(at) && at > since;
+                    });
+                    return json(200, list.slice(-limit));
+                }
+                case 'runs': {
+                    if (parts[1] === 'active' && parts.length === 2)
+                        return json(200, runHealth(directory, deps));
+                    if (parts.length === 1) {
+                        const limit = number('limit', 50, 500);
+                        if (limit === undefined)
+                            return fail(400, 'limit must be a positive integer.');
+                        const list = safeRead(() => readRuns(directory), []).filter((run) => !issueFilter || run.issue === issueFilter);
+                        return json(200, list.reverse().slice(0, limit));
+                    }
+                    if (parts.length === 3 && parts[2] === 'log') {
+                        const run = idOf(parts[1]);
+                        if (!RUN_ID.test(run))
+                            return fail(400, 'Not a run ID.');
+                        const file = runLogPath(directory, run);
+                        if (!file)
+                            return fail(404, `No log for run ${run}.`);
+                        if (String(request.headers.accept ?? '').includes('text/event-stream'))
+                            return tailLog(response, run, file);
+                        return send(200, readRange(file, Math.max(0, statSync(file).size - 200_000), 200_000), 'text/plain; charset=utf-8');
+                    }
+                    break;
+                }
+            }
+            return fail(404, 'Not found.');
+        }
+        catch (error) {
+            if (response.headersSent)
+                return void response.end();
+            return fail(500, errorMessage(error));
+        }
+    }
+    // One poller feeds every v1 stream: it diffs a small snapshot of the state files and keeps the last 500 events.
+    const buffer = new EventBuffer(500);
+    const clients = new Set();
+    let pollTimer;
+    let beatTimer;
+    let snapshot;
+    let lastSignature;
+    const readInput = () => ({
+        events: safeRead(() => readFactoryEvents(directory), []),
+        approvals: safeRead(() => readApprovals(directory), []),
+        active: safeRead(() => runHealth(directory, deps), []),
+        runs: safeRead(() => readRuns(directory), []),
+        epics: safeRead(() => readAutoStates(directory), []),
+    });
+    function poll() {
+        const dir = stateDir();
+        if (!dir)
+            return;
+        const signature = stateSignature(dir);
+        // Idle and stuck time pass without a file changing, so a run in flight keeps the poll going.
+        if (signature === lastSignature && !(snapshot && Object.keys(snapshot.runs).length))
+            return;
+        lastSignature = signature;
+        try {
+            const { events, next } = diffApi(snapshot, readInput());
+            snapshot = next;
+            if (!events.length)
+                return;
+            for (const event of buffer.push(events))
+                for (const client of clients)
+                    client.write(formatSse(event));
+        }
+        catch { }
+    }
+    function startPoller() {
+        if (pollTimer)
+            return;
+        poll();
+        pollTimer = setInterval(poll, Math.max(0.01, pollSeconds) * 1000);
+        pollTimer.unref();
+        beatTimer = setInterval(() => {
+            for (const client of clients)
+                client.write(': keep-alive\n\n');
+        }, 16_000);
+        beatTimer.unref();
+    }
+    function stopPoller() {
+        clearInterval(pollTimer);
+        clearInterval(beatTimer);
+        pollTimer = beatTimer = undefined;
+        for (const client of clients)
+            client.end();
+        clients.clear();
+    }
+    function v1Stream(request, response, url) {
+        response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+        response.write('retry: 3000\n\n');
+        const given = parseLastEventId(request.headers['last-event-id']) ?? parseLastEventId(url.searchParams.get('lastEventId'));
+        if (given !== undefined) {
+            const replay = buffer.since(given);
+            if (replay.kind === 'resync')
+                response.write(`id: ${buffer.lastId}\nevent: resync\ndata: {}\n\n`);
+            else
+                for (const event of replay.events)
+                    response.write(formatSse(event));
+        }
+        clients.add(response);
+        response.on('close', () => clients.delete(response));
+    }
     const sse = (response) => {
         response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
         response.write('retry: 3000\n\n');
@@ -313,6 +548,7 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                 }
             }
             accepted = undefined;
+            startPoller();
             for (const { address, optional } of rest) {
                 const extra = createServer(handler);
                 try {

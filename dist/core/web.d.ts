@@ -5,6 +5,14 @@ import type { FactoryConfig } from './config.ts';
 import { type Board } from './daemon.ts';
 import { type WebStart } from './monitor.ts';
 export { renderBoard } from './web-views.ts';
+/**
+ * The token kept in `path`: reused when the file holds one of the expected shape, otherwise a new one is written
+ * there (parents created, mode 0o600; Windows ignores the mode).
+ */
+export declare function resolveTokenFile(path: string): {
+    token: string;
+    created: boolean;
+};
 export interface WebBoardOptions {
     port?: number;
     /** Ports to try upward from `port` when it is taken; 1 means only `port`. */

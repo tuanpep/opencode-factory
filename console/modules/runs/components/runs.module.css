@@ -1,0 +1,73 @@
+.facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 14px 24px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--f-line);
+  border-radius: var(--f-radius);
+  background: var(--f-card);
+  box-shadow: var(--f-shadow);
+}
+
+.fact {
+  min-width: 0;
+}
+
+.fact[data-wide] {
+  grid-column: 1 / -1;
+}
+
+.fact dt {
+  color: var(--f-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.fact dd {
+  margin: 2px 0 0;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.command {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.log-state {
+  margin: 0 0 8px;
+  color: var(--f-muted);
+  font-size: 12.5px;
+}
+
+/* The log panel stays dark in both schemes, as in the monitor. */
+.log {
+  max-height: 520px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid #2a2a27;
+  border-radius: var(--f-radius);
+  background: #111110;
+  color: #e4e4df;
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log[data-empty] {
+  color: #8a8a84;
+}
+
+.id {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 0.8em;
+}

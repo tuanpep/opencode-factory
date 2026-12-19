@@ -2,7 +2,7 @@
 
 Who opencode-factory is for, where it is going, and how to decide what to build next. [PROJECT-SURVEY.md](PROJECT-SURVEY.md) describes the code as it is. This page describes the direction. It changes less often than the survey, and each change here should carry a reason.
 
-- Profile updated: 2026-12-19, at v0.9.1 plus the unreleased session runner
+- Profile updated: 2026-12-19, at v0.10.0
 - Owner: tuanpep (sole maintainer)
 - Stage: pre-1.0. Interfaces can change between minor versions, and CHANGELOG.md says when they do
 - Keep it current: see [Updating this profile](#updating-this-profile)
@@ -71,10 +71,12 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 
 | Phase | Goal | Status |
 |---|---|---|
-| 1. Session runner | Each phase runs as its own OpenCode session under a hidden phase agent with enforced permissions; outcomes through tools; JSON event logs | Done, unreleased |
+| 1. Session runner | Each phase runs as its own OpenCode session under a hidden phase agent with enforced permissions; outcomes through tools; JSON event logs | Done in 0.10.0 |
 | 2. Ship stage | After review, open a draft PR. CI failures and review comments go back to building | Next |
 | 3. Host integration | OpenCode automations for the daemon, push notifications for approvals, OpenCode's worktree domain for epic builds | Planned |
-| 4. Metrics | Live run activity (done, unreleased). Next, `factory stats`: run counts, durations, outcomes, attempts, and cost per phase, from the run records' `usage` | In progress |
+| 4. Metrics | Live run activity (done in 0.10.0). Next, `factory stats`: run counts, durations, outcomes, attempts, and cost per phase, from the run records' `usage` | In progress |
+| 5. Console actions | Console phase 2: approve and reject from the console, and an OpenCode bridge for the run transcript, permission replies, and interrupt | Planned |
+| 6. Console usage and launcher | Console phase 3: usage and cost views, an events view, and a launcher that opens a run's session in OpenCode desktop | Planned |
 
 ## Improvement backlog
 
@@ -82,13 +84,14 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 
 | # | Item | Why | Size |
 |---|---|---|---|
-| 1 | Release `Unreleased` as 0.10.0 | The session runner and the required compose edit rows change contracts | S |
-| 2 | CLI tests for `harness-*`, `lesson`, and `library-reuse`, including `--edit` parsing and `--no-outcome` | These commands are tested only through core and the tools | S |
-| 3 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
-| 4 | Retire harness entries that hurt (`factory library-forget`, or an automatic rule) | The library only grows, and a flagged entry still loads | M |
-| 5 | Make the Beads ready check and the claim one step, or recheck after claiming | A dependency can change between them | M |
-| 6 | Ship stage (roadmap phase 2) | The board stops at review; the PR and CI loop is manual | L |
-| 7 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
+| 1 | CLI tests for `harness-*`, `lesson`, and `library-reuse`, including `--edit` parsing and `--no-outcome` | These commands are tested only through core and the tools | S |
+| 2 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
+| 3 | Retire harness entries that hurt (`factory library-forget`, or an automatic rule) | The library only grows, and a flagged entry still loads | M |
+| 4 | Make the Beads ready check and the claim one step, or recheck after claiming | A dependency can change between them | M |
+| 5 | Ship stage (roadmap phase 2) | The board stops at review; the PR and CI loop is manual | L |
+| 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
+| 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only. Decisions still need `factory approve` or the built-in board | L |
+| 8 | Console phase 3: usage and cost views, an events view, and an OpenCode desktop launcher | Cost and events are in the API but have no screen | M |
 
 ## Decision log
 
@@ -96,6 +99,7 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-19 | Factory Console lives in `console/` as an npm workspace run by Turborepo; the plugin stays at the root because npm cannot install a git subdirectory; the two-dependency rule covers the plugin package, not `console/` | The plugin installs from `github:tuanpep/opencode-factory`, so `package.json` must stay at the root. The console is a separate Next.js app that reads only the `/api/v1` API |
 | 2026-12-19 | OpenCode is the core harness. The `{ command }` runner is secondary | One runtime gives enforced permissions, sessions, and events instead of hand-rolled ones |
 | 2026-12-19 | Phase agents get deny-all profiles, opened per phase | Read-only triage and review were enforced only by instruction |
 | 2026-12-19 | Harness compose needs edit rows with verdicts (Harness²) | Adopting an edit without evidence that it helped let noise into the library |

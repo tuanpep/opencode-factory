@@ -1,0 +1,228 @@
+import type {
+  ActiveRunsResponse,
+  Approval,
+  BoardResponse,
+  Card,
+  EpicResponse,
+  EpicsResponse,
+  IssueResponse,
+  RunRecord,
+  RunsResponse,
+} from "opencode-factory/api";
+
+const now = new Date();
+const iso = (minutesAgo: number) =>
+  new Date(now.getTime() - minutesAgo * 60_000).toISOString();
+
+export const approval: Approval = {
+  id: "ap-1",
+  status: "pending",
+  requestedAt: iso(5),
+  actor: { agent: "worker" },
+  extra: {},
+  report: {
+    issue: "bd-2",
+    phase: "planning",
+    outcome: "plan-ready",
+    to: "building",
+    kind: "working",
+    reason: "Plan looks complete",
+    summary: "Plan for bd-2",
+    ratings: [],
+    source: "factory_report",
+  } as unknown as Approval["report"],
+};
+
+export const runRecord: RunRecord = {
+  id: "run-20261219090000-abc123",
+  issue: "bd-1",
+  phase: "building",
+  runner: "session",
+  startedAt: iso(30),
+  endedAt: iso(20),
+  exit: 0,
+  timedOut: false,
+  result: "moved",
+  outcome: "built",
+  to: "review",
+  log: "runs/run-20261219090000-abc123.log",
+  session: "ses_abc",
+  usage: {
+    steps: 12,
+    tools: 30,
+    toolErrors: 1,
+    cost: 0.42,
+    tokens: {
+      input: 9000,
+      output: 1500,
+      reasoning: 0,
+      cacheRead: 0,
+      cacheWrite: 0,
+    },
+  },
+};
+
+export const runs: RunsResponse = [runRecord];
+
+export const activeRuns: ActiveRunsResponse = [
+  {
+    id: "run-20261219100000-def456",
+    issue: "bd-3",
+    phase: "building",
+    startedAt: iso(10),
+    log: "runs/run-20261219100000-def456.log",
+    workdir: "/work",
+    pid: 100,
+    session: "ses_def",
+    idleSeconds: 400,
+    elapsedSeconds: 600,
+    stuck: "No output for 400 seconds",
+    activity: {
+      run: "run-20261219100000-def456",
+      updatedAt: iso(1),
+      state: "working",
+      steps: 4,
+      tools: 9,
+      toolErrors: 0,
+      tool: { name: "bash", status: "completed", at: iso(1) },
+      cost: 0.1,
+    },
+  },
+];
+
+const card = (
+  id: string,
+  phase: Card["phase"],
+  extra: Partial<Card> = {},
+): Card => ({
+  id,
+  title: `Title of ${id}`,
+  status: "open",
+  phase,
+  labels: [],
+  approvals: [],
+  attempts: 0,
+  lastEvent: undefined,
+  lastRun: undefined,
+  ...extra,
+});
+
+export const board: BoardResponse = {
+  columns: {
+    intake: [card("bd-9", "intake")],
+    triage: [],
+    planning: [
+      card("bd-2", "planning", { labels: ["frontend"], approvals: [approval] }),
+    ],
+    building: [
+      card("bd-1", "building", { attempts: 2, lastRun: runRecord }),
+      card("bd-3", "building"),
+    ],
+    review: [],
+    done: [card("bd-0", "done")],
+    canceled: [card("bd-8", "canceled")],
+  },
+  approvals: [approval],
+  problems: [],
+  runs: [runRecord],
+};
+
+export const epics: EpicsResponse = [
+  {
+    state: {
+      epic: "bd-100",
+      title: "Console epic",
+      branch: "epic/bd-100",
+      base: "abc",
+      baseRef: "main",
+      approvedBy: "me",
+      approvedAt: iso(100),
+      status: "running",
+      integration: "merge",
+      planned: ["bd-101", "bd-102"],
+      children: {
+        "bd-101": {
+          issue: "bd-101",
+          title: "First child",
+          worktree: "/wt/1",
+          branch: "b1",
+          base: "abc",
+          slot: 1,
+          claims: [],
+          exclusive: false,
+          mergeAttempts: 0,
+          startedAt: iso(90),
+          hold: "Touches a guarded path",
+          holdKind: "approval",
+        },
+      },
+    },
+    running: false,
+    merged: 0,
+    held: 1,
+    started: 1,
+    planned: 2,
+    stopped: true,
+  },
+];
+
+export const epic: EpicResponse = {
+  epic: "bd-100",
+  title: "Console epic",
+  state: epics[0]?.state,
+  running: false,
+  stopped: true,
+  waves: 2,
+  preview: undefined,
+  unapproved: [],
+  problems: ["Child bd-102 has no plan"],
+  rows: [
+    {
+      id: "bd-101",
+      title: "First child",
+      wave: 1,
+      status: "held",
+      phase: "building",
+      deps: [],
+      child: epics[0]?.state.children["bd-101"],
+      run: undefined,
+      attempts: 1,
+    },
+    {
+      id: "bd-102",
+      title: "Second child",
+      wave: 2,
+      status: "waiting",
+      phase: "planning",
+      deps: ["bd-101"],
+      child: undefined,
+      run: undefined,
+      attempts: 0,
+    },
+  ],
+};
+
+export const issue: IssueResponse = {
+  id: "bd-2",
+  issue: { id: "bd-2", title: "Add a login page" },
+  phase: "planning",
+  events: [
+    {
+      at: iso(60),
+      issue: "bd-2",
+      phase: "triage",
+      to: "planning",
+      reason: "Ready to plan",
+    },
+  ],
+  runs: [runRecord],
+  approvals: [approval],
+  queued: false,
+  run: undefined,
+  epic: "bd-100",
+  child: undefined,
+  plan: "<img src=x onerror=alert(1)> plan text",
+  diff: "diff --git a/a b/a\n+added",
+  untracked: [],
+  problems: [],
+};

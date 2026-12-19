@@ -18,7 +18,7 @@ import { runHealth } from '../core/monitor.js';
 import { runPhase } from '../core/runner.js';
 import { runFix, runRepro } from '../core/stations.js';
 import { errorMessage } from '../core/types.js';
-import { createWebBoard } from '../core/web.js';
+import { createWebBoard, resolveTokenFile } from '../core/web.js';
 const HELP = `factory: run the Factory board on local Beads issues, with or without OpenCode.
 
 Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcomes).join(', ')})`).join('; ')}; then done or canceled.
@@ -31,9 +31,12 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
   factory approve <approval> [--note text]   approve a pending move (interactive terminal only)
   factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
   factory daemon [--interval 30] [--once]    keep running working phases, within the configured limits
-  factory serve [--port 4477] [--host addr]  local web board with approve and reject buttons; without --port it
-                                             takes the next free port. --host 0.0.0.0 also answers on this
-                                             machine's addresses (WSL NAT, or a VPN that breaks localhost)
+  factory serve [--port 4477] [--host addr] [--token-file path]
+                                             local web board with approve and reject buttons, and a read-only
+                                             JSON and SSE API under /api/v1; without --port it takes the next
+                                             free port. --host 0.0.0.0 also answers on this machine's addresses
+                                             (WSL NAT, or a VPN that breaks localhost). --token-file keeps the
+                                             token in that file (mode 0600) so a console can reuse it
 
 Epic automation (a Beads epic whose children and dependencies are the plan):
   factory auto-plan <epic>                   show the waves, claims, and anything that blocks a start
@@ -90,6 +93,7 @@ const options = {
     once: { type: 'boolean' },
     port: { type: 'string' },
     host: { type: 'string' },
+    'token-file': { type: 'string' },
     help: { type: 'boolean', short: 'h' },
 };
 function isWsl(env) {
@@ -449,7 +453,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             const port = values.port === undefined ? 4477 : Number(values.port);
             if (!Number.isInteger(port) || port < 0 || port > 65535)
                 throw new Error('--port must be a port number from 0 to 65535.');
-            const web = createWebBoard(directory, { port, portAttempts: values.port === undefined ? 20 : 1, ...(values.host ? { host: values.host } : {}) });
+            const tokenFile = values['token-file'] ? resolveTokenFile(resolve(values['token-file'])) : undefined;
+            const web = createWebBoard(directory, { port, portAttempts: values.port === undefined ? 20 : 1, ...(values.host ? { host: values.host } : {}), ...(tokenFile ? { token: tokenFile.token } : {}) });
             await web.listen();
             const [first, ...others] = web.urls;
             const lines = [`Factory board: ${first}`, ...others.map((url) => `           or: ${url}`)];
@@ -457,6 +462,8 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 lines.push(`It also answers on ${values.host}: anyone who can reach this machine and has the token can approve. Keep it on a trusted network.`);
             else if (isWsl(env))
                 lines.push('WSL: open the address in a Windows browser. If it does not load (NAT networking with localhost forwarding off, or a VPN), restart with --host 0.0.0.0 and open the address that shows this WSL IP.');
+            if (tokenFile)
+                lines.push(`Token file: ${resolve(values['token-file'] ?? '')} (${tokenFile.created ? 'created' : 'reused'}). The API is at /api/v1; send the token as Authorization: Bearer.`);
             lines.push('The token in this address is the only key to approvals; do not share it. Ctrl-C stops the board.');
             console.log(lines.join('\n'));
             await new Promise((done) => {

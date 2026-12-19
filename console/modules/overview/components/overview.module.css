@@ -1,0 +1,45 @@
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 170px));
+  gap: 10px;
+}
+
+.stat {
+  padding: 8px 14px;
+  border: 1px solid var(--f-line);
+  border-radius: var(--f-radius);
+  background: var(--f-card);
+  box-shadow: var(--f-shadow);
+}
+
+.stat b {
+  display: block;
+  font-size: 22px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+  line-height: 1.2;
+}
+
+.stat span {
+  color: var(--f-muted);
+  font-size: 12px;
+}
+
+.stat[data-hot] {
+  background: var(--f-warn-soft);
+}
+
+.stat[data-hot] b {
+  color: var(--f-warn);
+}
+
+.banners {
+  display: grid;
+  gap: 10px;
+}
+
+@media (width <= 900px) {
+  .stats {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}

@@ -35,3 +35,8 @@ build/
 
 # Benchmark output
 bench/results/
+
+# Turborepo and the console (see console/.gitignore)
+.turbo/
+console/.next/
+console/next-env.d.ts

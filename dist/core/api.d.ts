@@ -1,0 +1,146 @@
+import type { RunActivity } from './activity.ts';
+import type { AutoState, ChildState } from './auto.ts';
+import type { Board, Card } from './daemon.ts';
+import type { EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts';
+import type { ActiveRun } from './runner.ts';
+import type { Approval, FactoryEvent, RunRecord } from './types.ts';
+export declare const API_VERSION = 1;
+export type { ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord };
+/** GET /api/v1/health */
+export interface HealthResponse {
+    version: typeof API_VERSION;
+    /** The opencode-factory package version. */
+    factory: string;
+    /** True when the checkout has a Factory state folder. */
+    stateDir: boolean;
+    time: string;
+}
+/** Every error answer: the status code carries the kind. */
+export interface ErrorResponse {
+    error: string;
+}
+export type BoardResponse = Board;
+export type ActiveRunsResponse = RunHealth[];
+/** Newest first. */
+export type RunsResponse = RunRecord[];
+export type EpicsResponse = EpicSummary[];
+export type EpicResponse = EpicView;
+export type IssueResponse = IssueView;
+/** Oldest first, filtered by `since`, `issue`, and `limit` (the newest `limit` that match). */
+export type EventsResponse = FactoryEvent[];
+/** A board move that happened (not a pending or rejected approval). */
+export interface PhaseMoved {
+    issue: string;
+    /** The phase the issue left. */
+    from: string | undefined;
+    to: string;
+    outcome: string | undefined;
+    reason: string | undefined;
+    at: string | undefined;
+    session: string | undefined;
+    agent: string | undefined;
+    source: string | undefined;
+    approvedBy: string | undefined;
+}
+export interface RunEnded {
+    run: string;
+    issue: string;
+    /** The finished record, when runs.jsonl has it. */
+    record: RunRecord | undefined;
+}
+export interface RunActivityChanged {
+    run: string;
+    issue: string;
+    activity: RunActivity;
+}
+export interface RunStuck {
+    run: string;
+    issue: string;
+    reason: string;
+}
+export interface EpicChildChanged {
+    epic: string;
+    issue: string;
+    child: ChildState;
+}
+/** Event name to payload. `resync` has no payload: the client refetches every snapshot. */
+export interface ApiEventMap {
+    'phase.moved': PhaseMoved;
+    'approval.requested': Approval;
+    'approval.decided': Approval;
+    'run.started': ActiveRun;
+    'run.ended': RunEnded;
+    'run.activity': RunActivityChanged;
+    'run.stuck': RunStuck;
+    'epic.child': EpicChildChanged;
+    resync: undefined;
+}
+export type ApiEventName = keyof ApiEventMap;
+/** One SSE message as the server sends it: `id:`, `event:`, and `data:` (JSON). */
+export type ApiEvent = {
+    [K in ApiEventName]: {
+        id: number;
+        event: K;
+        data: ApiEventMap[K];
+    };
+}[ApiEventName];
+/** An event before it has an id. */
+export type ApiEventDraft = {
+    [K in ApiEventName]: {
+        event: K;
+        data: ApiEventMap[K];
+    };
+}[ApiEventName];
+/** What one poll reads. Every field comes from a reader that already exists. */
+export interface ApiInput {
+    events: FactoryEvent[];
+    approvals: Approval[];
+    /** Active runs with their health and activity. */
+    active: RunHealth[];
+    runs: RunRecord[];
+    epics: AutoState[];
+}
+/** The small fingerprint kept between polls. */
+export interface ApiSnapshot {
+    /** Lines of events.jsonl already seen. */
+    eventCount: number;
+    approvals: Record<string, string>;
+    runs: Record<string, string>;
+    activity: Record<string, string>;
+    stuck: Record<string, string>;
+    children: Record<string, string>;
+}
+export declare function snapshotOf(input: ApiInput): ApiSnapshot;
+/** A board move: it names the phase it ends in and is not an approval request or a rejection. */
+export declare function isPhaseMove(event: FactoryEvent): boolean;
+export declare function phaseMoved(event: FactoryEvent): PhaseMoved;
+/**
+ * Compares the last snapshot with a fresh read and returns the events in between, plus the new snapshot. With no
+ * previous snapshot it only baselines: a client fetches the snapshots first, so nothing needs replaying.
+ */
+export declare function diffApi(prev: ApiSnapshot | undefined, input: ApiInput): {
+    events: ApiEventDraft[];
+    next: ApiSnapshot;
+};
+export type ReplayResult = {
+    kind: 'events';
+    events: ApiEvent[];
+} | {
+    kind: 'resync';
+};
+/** The last events, each with an id that rises by one. Ids restart at 1 with the server process. */
+export declare class EventBuffer {
+    private items;
+    private last;
+    private readonly capacity;
+    constructor(capacity?: number);
+    /** The id of the newest event, or 0 when there has been none. */
+    get lastId(): number;
+    push(drafts: ApiEventDraft[]): ApiEvent[];
+    /** The events after `lastEventId`, or a resync when that id fell out of the buffer or comes from another process. */
+    since(lastEventId: number): ReplayResult;
+}
+/** One SSE message. */
+export declare function formatSse(event: ApiEvent): string;
+/** A client's `Last-Event-ID` header or `lastEventId` query value as a number, or undefined when absent or not one. */
+export declare function parseLastEventId(value: string | string[] | null | undefined): number | undefined;

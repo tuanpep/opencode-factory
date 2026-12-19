@@ -1,8 +1,9 @@
 {
   "name": "opencode-factory",
-  "version": "0.9.1",
+  "version": "0.10.0",
   "description": "OpenCode plugin and standalone factory CLI: a Beads-backed phase board with approvals, Verify and Replay, code review, and local intake and triage.",
   "type": "module",
+  "packageManager": "npm@11.19.0",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
@@ -12,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./api": {
+      "types": "./dist/core/api.d.ts",
+      "import": "./dist/core/api.js"
     },
     "./server": {
       "types": "./dist/index.d.ts",
@@ -31,6 +36,9 @@
     "opencode-workflow/opencode.json.template",
     "opencode-workflow/models.conf.example",
     "CHANGELOG.md"
+  ],
+  "workspaces": [
+    "console"
   ],
   "keywords": [
     "opencode",
@@ -61,7 +69,10 @@
     "check-dist": "node scripts/check-dist.mjs",
     "check": "npm run typecheck && npm run check-dist && npm run verify",
     "bench": "node bench/run.mjs",
-    "bench:startup": "node bench/startup.mjs"
+    "bench:startup": "node bench/startup.mjs",
+    "console": "turbo run dev --filter=@opencode-factory/console",
+    "console:build": "turbo run build --filter=@opencode-factory/console",
+    "console:check": "turbo run check --filter=@opencode-factory/console"
   },
   "engines": {
     "node": ">=20"
@@ -73,6 +84,7 @@
   "devDependencies": {
     "@opencode/plugin": "^2.5.1",
     "@types/node": "^24.19.4",
+    "turbo": "2.11.17",
     "typescript": "^7.0.2"
   },
   "peerDependencies": {

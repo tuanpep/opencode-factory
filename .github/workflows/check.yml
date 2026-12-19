@@ -26,6 +26,20 @@ jobs:
       - run: npm ci
       - run: npm run check
 
+  # The read-only Factory Console in console/. dist/ is committed, so the plugin needs no compile step here.
+  console:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run console:check
+      - run: npm run console:build
+
   # Loads dist/ in a real OpenCode host with a fake model (no provider or tokens), then drives factory run through
   # OpenCode sessions with real Beads. Bump the pins after checking a new release locally.
   opencode-host:

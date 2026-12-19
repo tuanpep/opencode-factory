@@ -1,0 +1,148 @@
+/* Global look shared with the built-in monitor (src/core/web-views.ts STYLE). */
+
+:global(body) {
+  background-color: var(--f-bg);
+  color: var(--f-fg);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+:global(:focus-visible) {
+  outline: 2px solid var(--f-accent);
+  outline-offset: 2px;
+}
+
+:global(.mantine-focus-auto:focus-visible) {
+  outline: 2px solid var(--f-accent);
+  outline-offset: 2px;
+}
+
+.title {
+  color: var(--f-fg);
+  letter-spacing: -0.01em;
+}
+
+.surface {
+  border-color: var(--f-line);
+  background-color: var(--f-card);
+}
+
+.button {
+  font-weight: 550;
+}
+
+.button:where([data-variant="default"]) {
+  border-color: var(--f-line-strong);
+  background-color: var(--f-card);
+  color: var(--f-fg);
+}
+
+.button:where([data-variant="default"]):hover {
+  background-color: var(--f-sunk);
+}
+
+.input {
+  border-color: var(--f-line-strong);
+  background-color: var(--f-card);
+  color: var(--f-fg);
+}
+
+.input:focus,
+.input:focus-within {
+  border-color: var(--f-accent);
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--f-accent) 20%, transparent);
+}
+
+.badge {
+  height: auto;
+  padding: 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.6;
+  letter-spacing: 0.01em;
+  text-transform: none;
+}
+
+/* A running badge carries a pulsing dot, as in the monitor. */
+.badge:where([data-status="running"])::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  margin-inline-end: 4px;
+  border-radius: 50%;
+  background: currentcolor;
+  animation: pulse 1.6s ease-in-out infinite;
+}
+
+.badge:where([data-status="canceled"]) {
+  opacity: 0.65;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .badge::before {
+    animation: none;
+  }
+}
+
+.alert {
+  padding: 10px 14px;
+}
+
+.alert-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.th {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--f-line);
+  background: var(--f-sunk);
+  color: var(--f-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-align: start;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.td {
+  padding: 9px 12px;
+  font-size: 13px;
+  vertical-align: top;
+}
+
+.tr:where(tbody > *) + .tr:where(tbody > *) {
+  border-top: 1px solid var(--f-line);
+}
+
+.code {
+  padding: 0 4px;
+  border: 1px solid var(--f-line);
+  border-radius: 4px;
+  background: var(--f-sunk);
+  color: var(--f-fg);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.code:where([data-block]) {
+  padding: 12px 14px;
+  border-radius: var(--f-radius);
+  background: var(--f-card);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+:global([data-mantine-color-scheme]) .skeleton[data-visible]::after {
+  background-color: var(--f-sunk);
+}

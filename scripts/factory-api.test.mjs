@@ -1,0 +1,394 @@
+import assert from 'node:assert/strict'
+import { execFileSync, spawn } from 'node:child_process'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { request } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+import * as api from '../dist/core/api.js'
+import { createWebBoard, resolveTokenFile } from '../dist/core/web.js'
+
+const { API_VERSION, EventBuffer, diffApi, snapshotOf } = api
+const TOKEN = 'secret-token-0123456789'
+const RUN = 'run-20261219000000-abcdef'
+const FACTORY_CLI = fileURLToPath(new URL('../dist/cli/factory.js', import.meta.url))
+
+const issueRecord = (id) => ({ id, title: `Title ${id}`, status: 'in_progress', labels: ['factory:building'] })
+const beads = {
+  show: async (_dir, id) => {
+    if (id === 'nope-1') throw new Error('no issue')
+    return issueRecord(id)
+  },
+  children: async () => [],
+  swarm: async () => ({ ready_fronts: [] }),
+  ready: async () => [],
+  isReady: async () => true,
+  claim: async () => {},
+  claimAs: async () => {},
+  addLabel: async () => {},
+  removeLabel: async () => {},
+  close: async () => {},
+  reopen: async () => {},
+}
+
+function fixture() {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-api-'))
+  execFileSync('git', ['init', '-q', dir])
+  const state = join(dir, '.git', 'factory')
+  mkdirSync(join(state, 'runs'), { recursive: true })
+  mkdirSync(join(state, 'auto'), { recursive: true })
+  const events = [
+    { at: '2026-12-19T09:00:00.000Z', issue: 'app-1', session: 's', agent: 'a', phase: 'triage', outcome: 'advance', to: 'planning', reason: 'ok' },
+    { at: '2026-12-19T10:00:00.000Z', issue: 'app-2', session: 's', agent: 'a', phase: 'planning', outcome: 'advance', to: 'building', reason: 'ok' },
+  ]
+  writeFileSync(join(state, 'events.jsonl'), events.map((event) => JSON.stringify(event)).join('\n') + '\n')
+  const runs = [1, 2, 3].map((n) => ({ id: `run-2026121900000${n}-abcdef`, issue: n === 3 ? 'app-2' : 'app-1', phase: 'building', runner: 'x', startedAt: `2026-12-19T0${n}:00:00.000Z`, endedAt: `2026-12-19T0${n}:05:00.000Z`, exit: 0, timedOut: false, result: 'moved', log: 'l' }))
+  writeFileSync(join(state, 'runs.jsonl'), runs.map((run) => JSON.stringify(run)).join('\n') + '\n')
+  writeFileSync(join(state, 'runs', `${RUN}.log`), 'hello log\n')
+  writeFileSync(join(state, 'approvals.json'), '[]')
+  const child = { issue: 'app-1', title: 'T', worktree: join(dir, 'wt'), branch: 'b', base: 'abc', slot: 1, claims: [], exclusive: false, mergeAttempts: 0, startedAt: '2026-12-19T09:00:00.000Z' }
+  writeFileSync(join(state, 'auto', 'epic-1.json'), JSON.stringify({ epic: 'epic-1', title: 'Epic', branch: 'factory/epic-1', base: 'abc', baseRef: 'main', approvedBy: 'p', approvedAt: '2026-12-19T09:00:00.000Z', status: 'running', integration: 'i', planned: ['app-1'], children: { 'app-1': child } }))
+  return { dir, state, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+}
+
+async function serve(dir, options = {}) {
+  const web = createWebBoard(dir, { port: 0, token: TOKEN, pollSeconds: 0.05, overrides: { beads }, ...options })
+  await web.listen()
+  return { web, port: Number(new URL(web.url).port) }
+}
+
+function get(port, { path = '/', host = `127.0.0.1:${port}`, headers = {} } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, headers: { host, ...headers } }, (res) => {
+      let body = ''
+      res.on('data', (chunk) => { body += chunk })
+      res.on('end', () => resolve({ status: res.statusCode, body, headers: res.headers, json: () => JSON.parse(body) }))
+    })
+    req.on('error', reject)
+    req.end()
+  })
+}
+
+const bearer = { authorization: `Bearer ${TOKEN}` }
+
+/** Opens an SSE stream; `messages` fills with parsed { id, event, data }; `raw` keeps all text. */
+function sse(port, { path = `/api/v1/stream?token=${TOKEN}`, headers = {} } = {}) {
+  const messages = []
+  const state = { raw: '', messages, waiters: [] }
+  const req = request({ host: '127.0.0.1', port, path, headers: { host: `127.0.0.1:${port}`, ...headers } })
+  req.on('response', (res) => {
+    state.status = res.statusCode
+    res.setEncoding('utf8')
+    res.on('data', (chunk) => {
+      state.raw += chunk
+      for (const block of state.raw.split('\n\n').slice(0, -1)) {
+        const message = {}
+        for (const line of block.split('\n')) {
+          const match = /^(\w+): ?(.*)$/.exec(line)
+          if (match) message[match[1]] = match[2]
+        }
+        if (message.event) messages.some((item) => item.raw === block) || messages.push({ raw: block, id: Number(message.id), event: message.event, data: message.data ? JSON.parse(message.data) : undefined })
+      }
+      for (const waiter of state.waiters) waiter()
+    })
+  })
+  req.on('error', () => {})
+  req.end()
+  state.close = () => req.destroy()
+  state.until = (predicate, ms = 5000) =>
+    new Promise((resolve, reject) => {
+      const check = () => {
+        const hit = messages.find(predicate)
+        if (hit) resolve(hit)
+        return hit
+      }
+      if (check()) return
+      const timer = setTimeout(() => reject(new Error(`timed out; saw ${JSON.stringify(messages.map((item) => item.event))}`)), ms)
+      state.waiters.push(() => check() && clearTimeout(timer))
+    })
+  return state
+}
+
+test('v1 routes take a Bearer or query token, and keep the host check', async () => {
+  const { dir, cleanup } = fixture()
+  const { web, port } = await serve(dir)
+  try {
+    assert.equal((await get(port, { path: '/api/v1/health', headers: bearer })).status, 200)
+    assert.equal((await get(port, { path: `/api/v1/health?token=${TOKEN}` })).status, 200)
+    for (const headers of [{}, { authorization: 'Bearer wrong' }, { authorization: `Basic ${TOKEN}` }]) {
+      const denied = await get(port, { path: '/api/v1/health', headers })
+      assert.equal(denied.status, 403)
+      assert.match(denied.headers['content-type'], /application\/json/)
+      assert.equal(typeof denied.json().error, 'string')
+    }
+    assert.equal((await get(port, { path: '/api/v1/health?token=wrong' })).status, 403)
+    const forged = await get(port, { path: '/api/v1/health', host: 'evil.example', headers: bearer })
+    assert.equal(forged.status, 403)
+    assert.match(forged.body, /Forbidden host/)
+    assert.equal((await get(port, { path: '/api/v1/health', headers: bearer })).headers['cache-control'], 'no-store')
+    // The old routes keep working.
+    assert.equal((await get(port, { path: `/api/board?token=${TOKEN}` })).status, 200)
+    assert.equal((await get(port, { path: '/api/board' })).status, 403)
+  } finally {
+    web.server.close()
+    cleanup()
+  }
+})
+
+test('each v1 read route answers with its shape', async () => {
+  const { dir, cleanup } = fixture()
+  const { web, port } = await serve(dir)
+  const read = async (path) => {
+    const res = await get(port, { path, headers: bearer })
+    return { status: res.status, type: res.headers['content-type'], json: res.body && res.headers['content-type']?.includes('json') ? res.json() : undefined, body: res.body }
+  }
+  try {
+    const health = await read('/api/v1/health')
+    assert.equal(health.json.version, API_VERSION)
+    assert.equal(health.json.factory, JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version)
+    assert.equal(health.json.stateDir, true)
+    assert.ok(Number.isFinite(Date.parse(health.json.time)))
+
+    const board = await read('/api/v1/board')
+    assert.equal(board.status, 200)
+    assert.deepEqual(Object.keys(board.json).sort(), ['approvals', 'columns', 'problems', 'runs'])
+
+    assert.deepEqual((await read('/api/v1/runs/active')).json, [])
+
+    const runs = (await read('/api/v1/runs')).json
+    assert.deepEqual(runs.map((run) => run.id), ['run-20261219000003-abcdef', 'run-20261219000002-abcdef', 'run-20261219000001-abcdef'], 'newest first')
+    assert.equal((await read('/api/v1/runs?limit=2')).json.length, 2)
+    assert.equal((await read('/api/v1/runs?limit=9999')).json.length, 3, 'a large limit is capped, not refused')
+    assert.deepEqual((await read('/api/v1/runs?issue=app-2')).json.map((run) => run.issue), ['app-2'])
+    assert.equal((await read('/api/v1/runs?limit=0')).status, 400)
+    assert.equal((await read('/api/v1/runs?issue=bad%20id')).status, 400)
+
+    const log = await read(`/api/v1/runs/${RUN}/log`)
+    assert.equal(log.status, 200)
+    assert.match(log.type, /text\/plain/)
+    assert.equal(log.body, 'hello log\n')
+    assert.equal((await read('/api/v1/runs/run-20261219000000-ffffff/log')).status, 404)
+    assert.equal((await read('/api/v1/runs/not-a-run/log')).status, 400)
+
+    const epics = (await read('/api/v1/epics')).json
+    assert.equal(epics.length, 1)
+    assert.equal(epics[0].state.epic, 'epic-1')
+    assert.equal(epics[0].started, 1)
+    const epic = await read('/api/v1/epics/epic-1')
+    assert.equal(epic.status, 200)
+    assert.equal(epic.json.epic, 'epic-1')
+    assert.ok(Array.isArray(epic.json.rows))
+    const missing = await read('/api/v1/epics/nope-1')
+    assert.equal(missing.status, 404)
+    assert.match(missing.type, /application\/json/)
+    assert.equal(typeof missing.json.error, 'string')
+    assert.equal((await read('/api/v1/epics/bad%20id')).status, 400)
+
+    const issue = (await read('/api/v1/issues/app-1')).json
+    assert.equal(issue.id, 'app-1')
+    assert.equal(issue.issue.title, 'Title app-1')
+    assert.ok(Array.isArray(issue.events) && Array.isArray(issue.runs))
+    assert.equal((await read('/api/v1/issues/nope-1')).status, 404)
+
+    assert.equal((await read('/api/v1/events')).json.length, 2)
+    assert.deepEqual((await read('/api/v1/events?issue=app-2')).json.map((event) => event.issue), ['app-2'])
+    assert.deepEqual((await read('/api/v1/events?since=2026-12-19T09:30:00Z')).json.map((event) => event.issue), ['app-2'])
+    assert.equal((await read('/api/v1/events?limit=1')).json[0].issue, 'app-2')
+    assert.equal((await read('/api/v1/events?since=yesterday')).status, 400)
+
+    assert.equal((await read('/api/v1/nothing')).status, 404)
+    assert.match((await read('/api/v1/nothing')).type, /application\/json/)
+  } finally {
+    web.server.close()
+    cleanup()
+  }
+})
+
+const activeRun = (extra = {}) => ({ id: RUN, issue: 'app-1', phase: 'building', startedAt: '2026-12-19T10:00:00.000Z', log: 'l', workdir: 'w', pid: 1, idleSeconds: 0, elapsedSeconds: 0, stuck: undefined, activity: undefined, ...extra })
+const approval = (status = 'pending') => ({ id: 'app-1.advance.abc', status, requestedAt: 'now', actor: {}, extra: {}, report: { issue: 'app-1', phase: 'planning', outcome: 'advance', to: 'building' } })
+const activity = (updatedAt) => ({ run: RUN, updatedAt, state: 'working', steps: 1, tools: 1, toolErrors: 0 })
+const input = (extra = {}) => ({ events: [], approvals: [], active: [], runs: [], epics: [], ...extra })
+const names = (result) => result.events.map((item) => item.event)
+
+test('diffApi baselines first, then yields each event type once', () => {
+  const baseline = diffApi(undefined, input({ events: [{ issue: 'old', to: 'done' }] }))
+  assert.deepEqual(baseline.events, [], 'the first read only baselines')
+
+  // phase.moved: only moves, not pending approvals or rejections
+  const events = [
+    { issue: 'old', to: 'done' },
+    { at: 'a', issue: 'app-1', session: 's', agent: 'ag', phase: 'planning', outcome: 'advance', to: 'building', reason: 'r', approvedBy: 'me' },
+    { at: 'b', issue: 'app-1', phase: 'planning', outcome: 'advance', to: 'building', approval: 'x', status: 'pending' },
+    { at: 'c', issue: 'app-1', phase: 'planning', outcome: 'advance', approval: 'x', status: 'rejected' },
+  ]
+  const moved = diffApi(baseline.next, input({ events }))
+  assert.deepEqual(names(moved), ['phase.moved'])
+  assert.deepEqual(moved.events[0].data, { issue: 'app-1', from: 'planning', to: 'building', outcome: 'advance', reason: 'r', at: 'a', session: 's', agent: 'ag', source: undefined, approvedBy: 'me' })
+  assert.deepEqual(diffApi(moved.next, input({ events })).events, [], 'the same read again is quiet')
+
+  // approvals
+  const empty = snapshotOf(input())
+  const requested = diffApi(empty, input({ approvals: [approval()] }))
+  assert.deepEqual(names(requested), ['approval.requested'])
+  const decided = diffApi(requested.next, input({ approvals: [approval('approved')] }))
+  assert.deepEqual(names(decided), ['approval.decided'])
+  assert.equal(decided.events[0].data.status, 'approved')
+  assert.deepEqual(diffApi(decided.next, input({ approvals: [approval('approved')] })).events, [])
+
+  // runs: started, activity (once per change), stuck (once per reason), ended
+  const started = diffApi(empty, input({ active: [activeRun()] }))
+  assert.deepEqual(names(started), ['run.started'])
+  assert.equal(started.events[0].data.id, RUN)
+  assert.equal('idleSeconds' in started.events[0].data, false, 'run.started carries the ActiveRun only')
+  const busy = diffApi(started.next, input({ active: [activeRun({ activity: activity('t1'), stuck: 'slow' })] }))
+  assert.deepEqual(names(busy), ['run.activity', 'run.stuck'])
+  assert.equal(busy.events[1].data.reason, 'slow')
+  assert.deepEqual(diffApi(busy.next, input({ active: [activeRun({ activity: activity('t1'), stuck: 'slow' })] })).events, [], 'unchanged activity and reason stay quiet')
+  const moreBusy = diffApi(busy.next, input({ active: [activeRun({ activity: activity('t2'), stuck: 'slower' })] }))
+  assert.deepEqual(names(moreBusy), ['run.activity', 'run.stuck'])
+  const record = { id: RUN, issue: 'app-1', result: 'moved' }
+  const ended = diffApi(moreBusy.next, input({ runs: [record] }))
+  assert.deepEqual(names(ended), ['run.ended'])
+  assert.deepEqual(ended.events[0].data, { run: RUN, issue: 'app-1', record })
+  assert.deepEqual(diffApi(moreBusy.next, input()).events[0].data, { run: RUN, issue: 'app-1', record: undefined }, 'no record yet: the run id and issue')
+
+  // epic.child
+  const child = { issue: 'app-1', title: 'T' }
+  const state = (c) => ({ epic: 'epic-1', children: { 'app-1': c } })
+  const added = diffApi(empty, input({ epics: [state(child)] }))
+  assert.deepEqual(names(added), ['epic.child'])
+  assert.deepEqual(added.events[0].data, { epic: 'epic-1', issue: 'app-1', child })
+  assert.deepEqual(diffApi(added.next, input({ epics: [state(child)] })).events, [])
+  assert.deepEqual(names(diffApi(added.next, input({ epics: [state({ ...child, merged: 'sha' })] }))), ['epic.child'])
+})
+
+test('the event buffer numbers events, replays after an id, and asks for a resync past its end', () => {
+  const buffer = new EventBuffer(3)
+  assert.deepEqual(buffer.since(0), { kind: 'events', events: [] })
+  const first = buffer.push([{ event: 'run.stuck', data: { run: 'r', issue: 'i', reason: 'a' } }, { event: 'run.stuck', data: { run: 'r', issue: 'i', reason: 'b' } }])
+  assert.deepEqual(first.map((item) => item.id), [1, 2])
+  buffer.push([{ event: 'run.stuck', data: { run: 'r', issue: 'i', reason: 'c' } }, { event: 'run.stuck', data: { run: 'r', issue: 'i', reason: 'd' } }])
+  assert.equal(buffer.lastId, 4)
+  // capacity 3 keeps ids 2..4
+  assert.deepEqual(buffer.since(3).events?.map((item) => item.id), [4])
+  assert.deepEqual(buffer.since(1).events?.map((item) => item.id), [2, 3, 4], 'id 1 is the one just before the oldest kept')
+  assert.deepEqual(buffer.since(4), { kind: 'events', events: [] })
+  assert.deepEqual(buffer.since(0), { kind: 'resync' }, 'id 0 fell out of the buffer')
+  assert.deepEqual(buffer.since(99), { kind: 'resync' }, 'an id from a longer-lived process')
+  assert.equal(api.parseLastEventId('12'), 12)
+  assert.equal(api.parseLastEventId('x'), undefined)
+  assert.equal(api.parseLastEventId(undefined), undefined)
+  assert.match(api.formatSse({ id: 7, event: 'run.stuck', data: { run: 'r', issue: 'i', reason: 'a' } }), /^id: 7\nevent: run\.stuck\ndata: \{.*\}\n\n$/)
+})
+
+test('/api/v1/stream sends typed events, replays after Last-Event-ID, and resyncs a stale id', async () => {
+  const { dir, state, cleanup } = fixture()
+  const { web, port } = await serve(dir)
+  const streams = []
+  const open = (options) => {
+    const stream = sse(port, options)
+    streams.push(stream)
+    return stream
+  }
+  try {
+    const live = open()
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    assert.equal(live.status, 200)
+    assert.match(live.raw, /^retry: 3000\n\n/)
+    assert.deepEqual(live.messages, [], 'a client with no id gets nothing extra')
+
+    appendFileSync(join(state, 'events.jsonl'), JSON.stringify({ at: '2026-12-19T11:00:00.000Z', issue: 'app-3', session: 's', agent: 'a', phase: 'building', outcome: 'advance', to: 'review', reason: 'done' }) + '\n')
+    const moved = await live.until((message) => message.event === 'phase.moved')
+    assert.equal(moved.id, 1)
+    assert.equal(moved.data.issue, 'app-3')
+    assert.equal(moved.data.to, 'review')
+
+    writeFileSync(join(state, 'approvals.json'), JSON.stringify([approval()]))
+    const requested = await live.until((message) => message.event === 'approval.requested')
+    assert.equal(requested.id, 2)
+    assert.equal(requested.data.id, 'app-1.advance.abc')
+
+    // Reconnect having seen id 1: the missed approval is replayed, the move is not.
+    const replay = open({ headers: { 'last-event-id': '1' } })
+    await replay.until((message) => message.event === 'approval.requested')
+    assert.deepEqual(replay.messages.map((message) => message.event), ['approval.requested'])
+    const viaQuery = open({ path: `/api/v1/stream?token=${TOKEN}&lastEventId=0` })
+    await viaQuery.until((message) => message.event === 'approval.requested')
+    assert.deepEqual(viaQuery.messages.map((message) => message.event), ['phase.moved', 'approval.requested'])
+
+    // Newer than anything this process sent (a restarted server): resync.
+    const stale = open({ headers: { 'last-event-id': '9999' } })
+    const resync = await stale.until((message) => message.event === 'resync')
+    assert.deepEqual(resync.data, {})
+
+    // The old stream still gets new events too.
+    writeFileSync(join(state, 'approvals.json'), JSON.stringify([approval('approved')]))
+    const decided = await live.until((message) => message.event === 'approval.decided')
+    assert.equal(decided.id, 3)
+    assert.equal(decided.data.status, 'approved')
+
+    // Bearer works on the stream; a bad token is refused before any stream starts.
+    const authed = open({ path: '/api/v1/stream', headers: bearer })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(authed.status, 200)
+    const refused = open({ path: '/api/v1/stream' })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(refused.status, 403)
+
+    // The old stream keeps working.
+    const old = open({ path: `/api/stream?token=${TOKEN}` })
+    await new Promise((resolve) => setTimeout(resolve, 100))
+    assert.equal(old.status, 200)
+  } finally {
+    for (const stream of streams) stream.close()
+    web.server.close()
+    cleanup()
+  }
+})
+
+test('--token-file reuses a stored token and creates one with mode 0600', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory-token-'))
+  try {
+    const file = join(dir, 'nested', 'console.token')
+    const made = resolveTokenFile(file)
+    assert.equal(made.created, true)
+    assert.match(made.token, /^[A-Za-z0-9_-]{24}$/)
+    assert.equal(readFileSync(file, 'utf8').trim(), made.token)
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
+    const again = resolveTokenFile(file)
+    assert.deepEqual(again, { token: made.token, created: false })
+    writeFileSync(file, 'short\n')
+    const replaced = resolveTokenFile(file)
+    assert.equal(replaced.created, true, 'a file with a malformed token is replaced')
+    assert.notEqual(replaced.token, 'short')
+    if (process.platform !== 'win32') assert.equal(statSync(file).mode & 0o777, 0o600)
+
+    // The CLI: the board answers to the stored token, and the output names the path without printing the token on that line.
+    const repo = join(dir, 'repo')
+    execFileSync('git', ['init', '-q', repo])
+    const child = spawn(process.execPath, [FACTORY_CLI, 'serve', '--dir', repo, '--port', '0', '--token-file', file], { env: { ...process.env, FACTORY_RUN: '' }, stdio: ['ignore', 'pipe', 'pipe'] })
+    try {
+      const out = await new Promise((resolve, reject) => {
+        let text = ''
+        const timer = setTimeout(() => reject(new Error(`no output: ${text}`)), 8000)
+        child.stdout.on('data', (chunk) => {
+          text += chunk
+          if (text.includes('Token file:')) {
+            clearTimeout(timer)
+            resolve(text)
+          }
+        })
+        child.on('exit', () => reject(new Error(`exited: ${text}`)))
+      })
+      assert.match(out, /Token file: .*console\.token \(reused\)/)
+      assert.doesNotMatch(out.split('\n').find((line) => line.startsWith('Token file:')), new RegExp(replaced.token), 'the token file line does not print the token')
+      const port = Number(/127\.0\.0\.1:(\d+)/.exec(out)?.[1])
+      assert.equal((await get(port, { path: '/api/v1/health', headers: { authorization: `Bearer ${replaced.token}` } })).status, 200)
+    } finally {
+      child.kill()
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
