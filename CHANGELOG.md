@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.12.0
+
+### Changed
+
+- `npm run opencode:sync` compiles the plugin, refreshes OpenCode config assets (`scripts/install-opencode.mjs`), and builds the console for production use with a local clone.
+- `npm run console` serves the production Next.js build (`next start` on port 4202). Use `npm run console:dev` for `next dev`.
+- `collectBoard` loads Beads issues in parallel and reuses cached `bd show` answers for a few seconds, so `factory status`, the daemon, and the web board stay responsive when many issues are on the board. `factory serve` shares that cache with epic and issue pages. Repeated reads of `events.jsonl` reuse the parsed log until the file changes.
+
 ## 0.11.0
 
 ### Added

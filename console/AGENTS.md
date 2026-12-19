@@ -17,6 +17,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - Every string goes through next-intl. Add keys to `messages/en.json` and `messages/vi.json` together.
 - Status colours live in `lib/factory/status.ts`. Do not pick badge colours in components.
 - Phase 1 is read-only: no approve or reject buttons.
+- Run the console in production when using OpenCode: `npm run console` or `npm run console:start` after `npm run console:build`. Use `npm run console:dev` only while editing this app.
 - Run `npm run console:check` from the repository root before you finish.
 - Keep TypeScript at 5. The repository root uses 7.
 

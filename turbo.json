@@ -16,6 +16,12 @@
         "!.next/cache/**"
       ]
     },
+    "start": {
+      "dependsOn": ["build"],
+      "cache": false,
+      "persistent": true,
+      "env": ["NODE_ENV", "FACTORY_URL", "FACTORY_TOKEN_FILE", "FACTORY_TOKEN"]
+    },
     "check": {},
     "test": {}
   }

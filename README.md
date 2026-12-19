@@ -140,7 +140,8 @@ Limits: the runner runs with your user permissions. The OpenCode phase agents' p
 ```bash
 node dist/cli/factory.js serve --token-file .git/factory/serve.token   # or: factory serve ...
 npm install
-npm run console    # http://localhost:4202
+npm run opencode:sync   # compile, refresh OpenCode assets, build console (local clone)
+npm run console         # production next start, http://localhost:4202
 ```
 
 The console proxies the API on the server, so the token never reaches the browser. It cannot approve or reject yet. See [console/README.md](console/README.md).

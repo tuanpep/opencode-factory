@@ -97,6 +97,28 @@ export function runBeads(directory, args) {
         throw new Error('Beads returned invalid JSON; check issue ownership before retrying.');
     }
 }
+/** Reuses `show` answers for a few seconds; cleared on process restart. Writes are not cached here. */
+export function cachedBeadsShow(show, ttlMs = 3000, now = Date.now) {
+    const cache = new Map();
+    return (directory, key) => {
+        const cacheKey = `${directory}\0${key}`;
+        const hit = cache.get(cacheKey);
+        if (hit && now() - hit.at < ttlMs)
+            return hit.value;
+        const value = show(directory, key);
+        const remember = (resolved) => {
+            cache.set(cacheKey, { at: now(), value: resolved });
+            return resolved;
+        };
+        if (value instanceof Promise) {
+            return value.then(remember, (error) => {
+                cache.delete(cacheKey);
+                throw error;
+            });
+        }
+        return remember(value);
+    };
+}
 export function readBeadsIssue(directory, key) {
     const data = runBeads(directory, ['show', key, '--json', '--readonly', '--sandbox']);
     const issues = Array.isArray(data) ? data : [data];
@@ -104,6 +126,7 @@ export function readBeadsIssue(directory, key) {
         throw new Error('Beads did not return exactly one issue.');
     return issues[0];
 }
+export const boardBeadsShow = cachedBeadsShow(readBeadsIssue);
 export function isBeadsIssueReady(directory, key) {
     const issues = runBeads(directory, ['ready', '--json', '--readonly', '--sandbox', '--limit', '0']);
     if (!Array.isArray(issues))

@@ -76,13 +76,23 @@ Use a clone only while changing this repository. The plugin is TypeScript in `sr
 npm install
 ```
 
-After each change to `src/`, run `npm run compile` so `dist/` matches; `npm run check` fails until it does. Then put the clone's absolute path in `plugins` in place of the Git package, and restart:
+After each change to `src/`, run `npm run compile` so `dist/` matches; `npm run check` fails until it does. Then put the clone's absolute path in `plugins` in place of the Git package:
 
 ```json
-"plugins": ["C:/absolute/path/to/opencode-factory"]
+"plugins": ["/absolute/path/to/opencode-factory"]
 ```
 
 A Git package and a local path for the same plugin must not both be present. After the change is released, switch the entry back to `github:tuanpep/opencode-factory` and run step 2.
+
+**Production stack with OpenCode (local clone):** use compiled `dist/`, refreshed config assets, and the production console, not `next dev`.
+
+```bash
+npm run opencode:sync
+opencode service restart
+opencode reload
+```
+
+In the repository you are watching: `factory serve --token-file .git/factory/serve.token`. In this clone: `npm run console` (or `npm run console:start` after a build). Open http://localhost:4202. Use `npm run console:dev` only while editing the console workspace.
 
 ## 4. Leave these settings alone
 

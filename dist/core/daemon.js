@@ -1,40 +1,45 @@
 import { pendingApprovals } from './approvals.js';
 import { autoManagedIssues } from './auto.js';
-import { readBeadsIssue } from './beads.js';
+import { boardBeadsShow } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.js';
 import { readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
-export async function collectBoard(directory, { show = readBeadsIssue, events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
+export async function collectBoard(directory, { show = boardBeadsShow, events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
     const ids = [...new Set(events.map((event) => event.issue).filter((id) => typeof id === 'string'))];
     const approvals = pendingApprovals(directory);
     const columns = Object.fromEntries(PHASES.map((phase) => [phase, []]));
     const problems = [];
-    for (const id of ids) {
-        let issue;
-        let phase;
+    const cards = await Promise.all(ids.map(async (id) => {
         try {
-            issue = await show(directory, id);
-            phase = currentPhase(issue.labels)?.phase;
+            const issue = await show(directory, id);
+            const phase = currentPhase(issue.labels)?.phase;
+            if (!isPhase(phase))
+                return undefined;
+            const issueEvents = events.filter((event) => event.issue === id);
+            const issueRuns = runs.filter((run) => run.issue === id);
+            return {
+                phase,
+                card: {
+                    id, title: issue.title ?? '', status: issue.status, phase,
+                    labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
+                    approvals: approvals.filter((approval) => approval.report.issue === id),
+                    attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events, runs }) : 0,
+                    lastEvent: issueEvents.at(-1),
+                    lastRun: issueRuns.at(-1),
+                },
+            };
         }
         catch (error) {
             problems.push({ id, error: errorMessage(error) });
-            continue;
+            return undefined;
         }
-        if (!isPhase(phase))
-            continue;
-        const issueEvents = events.filter((event) => event.issue === id);
-        const issueRuns = runs.filter((run) => run.issue === id);
-        columns[phase].push({
-            id, title: issue.title ?? '', status: issue.status, phase,
-            labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
-            approvals: approvals.filter((approval) => approval.report.issue === id),
-            attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events, runs }) : 0,
-            lastEvent: issueEvents.at(-1),
-            lastRun: issueRuns.at(-1),
-        });
+    }));
+    for (const entry of cards) {
+        if (entry)
+            columns[entry.phase].push(entry.card);
     }
     return { columns, approvals, problems, runs: runs.slice(-20).reverse() };
 }

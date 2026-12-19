@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { factoryStatePath } from './state.ts'
-import { errorCode, type BeadsClient, type BeadsIssue } from './types.ts'
+import { errorCode, type BeadsClient, type BeadsIssue, type MaybePromise } from './types.ts'
 
 export const issuePattern = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}(?:\.[a-zA-Z0-9_-]+)*$/
 
@@ -95,12 +95,36 @@ export function runBeads(directory: string, args: string[]): unknown {
   }
 }
 
+/** Reuses `show` answers for a few seconds; cleared on process restart. Writes are not cached here. */
+export function cachedBeadsShow(show: BeadsClient['show'], ttlMs = 3000, now: () => number = Date.now): BeadsClient['show'] {
+  const cache = new Map<string, { at: number; value: BeadsIssue }>()
+  return (directory: string, key: string): MaybePromise<BeadsIssue> => {
+    const cacheKey = `${directory}\0${key}`
+    const hit = cache.get(cacheKey)
+    if (hit && now() - hit.at < ttlMs) return hit.value
+    const value = show(directory, key)
+    const remember = (resolved: BeadsIssue) => {
+      cache.set(cacheKey, { at: now(), value: resolved })
+      return resolved
+    }
+    if (value instanceof Promise) {
+      return value.then(remember, (error) => {
+        cache.delete(cacheKey)
+        throw error
+      })
+    }
+    return remember(value)
+  }
+}
+
 export function readBeadsIssue(directory: string, key: string): BeadsIssue {
   const data = runBeads(directory, ['show', key, '--json', '--readonly', '--sandbox'])
   const issues = Array.isArray(data) ? data : [data]
   if (issues.length !== 1) throw new Error('Beads did not return exactly one issue.')
   return issues[0] as BeadsIssue
 }
+
+export const boardBeadsShow = cachedBeadsShow(readBeadsIssue)
 
 export function isBeadsIssueReady(directory: string, key: string): boolean {
   const issues = runBeads(directory, ['ready', '--json', '--readonly', '--sandbox', '--limit', '0'])

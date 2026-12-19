@@ -10,9 +10,12 @@ It is a Next.js app in the `console/` npm workspace of opencode-factory. It read
 # 1. In the repository you want to watch
 factory serve --token-file .git/factory/serve.token
 
-# 2. In the opencode-factory repository
+# 2. In the opencode-factory repository (production; no next dev)
 npm install
-npm run console
+npm run opencode:sync    # compile plugin dist, refresh OpenCode assets, build console
+npm run console          # next start on 4202 (builds first via turbo)
+# npm run console:start  # same server if you already ran console:build
+# npm run console:dev    # hot reload only while editing the console
 ```
 
 Open http://localhost:4202. The console reads the token from `.git/factory/serve.token`. It reads the file on every request, so a restarted `factory serve` needs no console restart.
@@ -62,6 +65,6 @@ npm run console:check   # format, lint, stylelint, types, unit tests
 npm run console:build
 ```
 
-From `console/`: `npm run test:run`, `npm run test:e2e` (Playwright smoke test, starts the dev server).
+From `console/`: `npm run test:run`, `npm run test:e2e` (Playwright smoke test, production build and `next start`).
 
 The root uses TypeScript 7. The console pins TypeScript 5, and `eslint.config.mjs` points typescript-eslint at it.

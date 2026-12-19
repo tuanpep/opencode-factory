@@ -1,4 +1,4 @@
-import { type BeadsClient, type BeadsIssue } from './types.ts';
+import { type BeadsClient, type BeadsIssue, type MaybePromise } from './types.ts';
 export declare const issuePattern: RegExp;
 /** True for a string that can name a Beads issue. */
 export declare function isIssueID(value: unknown): value is string;
@@ -12,7 +12,10 @@ export declare function beadsVersionWarning(output: string | undefined): string 
 /** Runs `bd --version` and returns its output, or undefined when bd is missing or fails. */
 export declare function readBeadsVersion(directory: string): string | undefined;
 export declare function runBeads(directory: string, args: string[]): unknown;
+/** Reuses `show` answers for a few seconds; cleared on process restart. Writes are not cached here. */
+export declare function cachedBeadsShow(show: BeadsClient['show'], ttlMs?: number, now?: () => number): BeadsClient['show'];
 export declare function readBeadsIssue(directory: string, key: string): BeadsIssue;
+export declare const boardBeadsShow: (directory: string, key: string) => MaybePromise<BeadsIssue>;
 export declare function isBeadsIssueReady(directory: string, key: string): boolean;
 export declare function claimBeadsIssue(directory: string, key: string, sessionID: string): void;
 export declare function claimBeadsIssueAs(directory: string, key: string, actor: string): void;

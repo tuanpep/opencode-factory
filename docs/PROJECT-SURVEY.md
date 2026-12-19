@@ -2,8 +2,8 @@
 
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
-- Surveyed at: v0.11.0 (2026-12-19)
-- Check: `npm run check` passes (152 tests: 149 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
+- Surveyed at: v0.12.0 (2026-12-19)
+- Check: `npm run check` passes (155 tests: 152 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
 - Last verified against the code: 2026-12-19 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
@@ -147,6 +147,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-harness.test.mjs` | 8 | Harness library core and OpenCode tools |
 | `factory-repro.test.mjs` | 7 | Repro and fix stations, receipts |
 | `bench-analyze.test.mjs` | 6 | Benchmark report builder |
+| `collect-board-perf.test.mjs` | 3 | Parallel board collect, Beads show cache, events log cache |
 | `check-host.test.mjs` | 8 | Local host inspection, `plugin.use` policy matching, Beads version |
 | `factory-triage.test.mjs`, `verify-replay.test.mjs` | 2 each | Triage session, verify and replay |
 | `opencode-smoke.test.mjs` | 2 | Real OpenCode 2.4.4+ host with a fake model (opt-in: `FACTORY_TEST_OPENCODE=1`): plugin load and injection, then `factory run` through phase sessions with real `bd`, checking denied edits and both run activity files. CI job `opencode-host` |
@@ -166,6 +167,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 - **v0.9.0 (12-18):** epic automation, live web board, full auto, WSL reachability.
 - **v0.9.1 (12-19):** full-auto gap fixes (stale holds, closed children, board approvals).
 - **v0.10.0 (12-19):** Harness² evidence rules in the harness library (`d24f0fc`). Host compatibility for OpenCode 2.5 to 2.6: `plugin.use` policy check, Beads version check, subagent spawn-deny test, and the real-host smoke test. The OpenCode session runner: hidden phase agents with enforced permissions, tool-based outcomes, JSON event logs, and the `opencode-host` CI job. Live run activity from the run stream and from host events inside the run. A versioned read-only web API under `/api/v1` with a typed SSE stream, `opencode-factory/api` types, and `factory serve --token-file`. The Factory Console, a read-only Next.js monitoring app in the `console/` workspace.
+- **v0.12.0 (12-19):** Faster board collection (parallel Beads reads, short-lived show cache, cached `events.jsonl` reads). Production console and `opencode:sync` for local OpenCode clones.
 - **v0.11.0 (12-19):** Epic shipping through `gh` (`ship` in `factory.json`, `epic.ship` on the API stream). One `factory auto` command for build, merge, ship, held-child release, and resume; aliases kept for scripts.
 
 ## Known gaps and open risks

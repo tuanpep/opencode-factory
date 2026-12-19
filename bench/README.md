@@ -6,6 +6,7 @@ Measures where the time goes when OpenCode with this plugin does a real task. It
 
 ```bash
 npm run bench:startup                       # offline: plugin setup cost and system text per agent, no model
+npm run bench:board                         # offline: collectBoard with simulated slow bd show (parallelism)
 npm run bench -- --list                     # list the scenarios
 npm run bench -- --scenario bug-cart        # one scenario with the factory agent
 npm run bench -- --agent factory,code       # every scenario, factory against the direct code agent

@@ -175,6 +175,7 @@ export const epic: EpicResponse = {
   waves: 2,
   preview: undefined,
   unapproved: [],
+  shippingPending: false,
   problems: ["Child bd-102 has no plan"],
   rows: [
     {

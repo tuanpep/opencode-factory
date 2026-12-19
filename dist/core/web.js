@@ -128,6 +128,7 @@ function listenOn(server, port, address) {
 const BY = 'person (web board)';
 export function createWebBoard(directory, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} } = {}) {
     const beads = cachedBeads(overrides.beads ?? realAutoBeads);
+    const loadBoard = overrides.collectBoard ?? ((dir) => collectBoard(dir, { show: beads.show }));
     const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) };
     const streams = new Set();
     let root;
@@ -168,7 +169,7 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                 if (!sameToken(url.searchParams.get('token'), token))
                     return send(403, 'Open the address that `factory serve` printed.', 'text/plain');
                 if (url.pathname === '/' || url.pathname === '/api/board') {
-                    const board = await (overrides.collectBoard ?? collectBoard)(directory);
+                    const board = await loadBoard(directory);
                     if (url.pathname === '/api/board')
                         return send(200, JSON.stringify(board), 'application/json');
                     const queued = mergeQueueIssues(directory);
@@ -298,7 +299,7 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                 case 'board':
                     if (parts.length !== 1)
                         break;
-                    return json(200, await (overrides.collectBoard ?? collectBoard)(directory));
+                    return json(200, await loadBoard(directory));
                 case 'stream':
                     if (parts.length !== 1)
                         break;
