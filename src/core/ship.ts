@@ -31,6 +31,13 @@ export interface ShipState {
   failing?: FailingCheck[]
   /** The pull request conflicted with its base at the last read. */
   conflict?: boolean
+  /** The pull request was behind its base at the last read; GitHub merges it only once it is brought up to date. */
+  behind?: boolean
+  /**
+   * The base merged into the epic branch without a conflict, but `integrate` failed on the result: the output tail.
+   * Full auto fixes it in a fix round, like a conflict.
+   */
+  baseCheck?: string
   /** The pull request's head commit at the last read; a fix round runs only when it is the commit Factory pushed. */
   head?: string
   /** Fix rounds full auto has started for this pull request; `ship.fixAttempts` bounds them. */
@@ -118,12 +125,17 @@ export interface ShipInput {
   gh?: Gh
   git?: GitNet
   now?: Clock
+  /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
+  settleMs?: number
 }
 
 const SHA = /^[0-9a-f]{40}$/
 const tail = (result: GhResult) => (result.stderr || result.stdout).trim().slice(-400)
-// GitHub's answer when auto-merge is asked for on a pull request that has nothing left to wait for.
-const CLEAN_STATUS = /clean status|is in clean|pull request is already mergeable/i
+// GitHub's answers when auto-merge is asked for and there is nothing to wait for: the pull request is already clean,
+// or the base branch has no protection at all.
+const NOTHING_TO_WAIT_FOR = /clean status|is in clean|pull request is already mergeable|protected branch rules not configured/i
+// GitHub works out mergeability after the fact, so a new pull request reads UNKNOWN for a few seconds.
+const SETTLE_READS = 3
 
 export const shipDone = (ship: ShipState | undefined): boolean => ship?.status === 'merged' || ship?.status === 'closed'
 
@@ -199,31 +211,51 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
       }
     }
     let merge = await gh(['pr', 'merge', String(state.pr.number), '--auto', `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel })
-    // With nothing required, GitHub may refuse auto-merge on a pull request that can merge now ("clean status").
+    // With nothing required, GitHub may refuse auto-merge ("clean status", or an unprotected base branch).
     // requireChecks: false accepts merging without checks, so merge it directly, still pinned to the pushed commit.
-    if (merge.exit !== 0 && !config.requireChecks && CLEAN_STATUS.test(`${merge.stderr}\n${merge.stdout}`)) {
+    if (merge.exit !== 0 && !config.requireChecks && NOTHING_TO_WAIT_FOR.test(`${merge.stderr}\n${merge.stdout}`)) {
       merge = await gh(['pr', 'merge', String(state.pr.number), `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel })
       if (merge.exit === 0) event(input, 'pr-merge-direct', `Merged #${state.pr.number} (${config.autoMerge}) directly: ${input.baseRef} requires nothing, and requireChecks is off.`, { url: state.pr.url, pr: state.pr.number })
     }
-    if (merge.exit !== 0) return fail(`Auto-merge did not turn on for #${state.pr.number}: ${tail(merge)}`, 'ship-waiting')
+    if (merge.exit !== 0) {
+      const note = `Auto-merge did not turn on for #${state.pr.number}: ${tail(merge)}`
+      // Still read the pull request: a conflict or a failing check is what full auto can fix. Earlier findings are
+      // dropped first, so a failed read cannot pass them off as current.
+      const seen = await refreshShip({ ...input, previous: { ...state, checks: undefined, failing: undefined, conflict: undefined } }, true)
+      if (shipDone(seen) || seen.conflict || seen.checks === 'failing') return seen
+      if (state.note !== note) event(input, 'ship-waiting', note, { url: state.pr.url })
+      return { ...seen, status: 'waiting', note }
+    }
     state.autoMerge = config.autoMerge
     state.note = undefined
     event(input, 'auto-merge-on', `Auto-merge (${config.autoMerge}) is on for #${state.pr.number}; GitHub merges it once ${input.baseRef}'s requirements pass.`, { url: state.pr.url, pr: state.pr.number })
   }
 
-  return refreshShip({ ...input, previous: state })
+  // Nothing watches a pull request without auto-merge, so this read has to settle.
+  return refreshShip({ ...input, previous: state }, !state.autoMerge)
 }
 
-/** Reads the pull request and records what changed. On merge, cleans up the epic branch if the config says so. */
-export async function refreshShip(input: ShipInput): Promise<ShipState> {
+/**
+ * Reads the pull request and records what changed. On merge, cleans up the epic branch if the config says so. With
+ * `settle`, reads a few more times while GitHub still reports the mergeability of an open pull request as unknown.
+ */
+export async function refreshShip(input: ShipInput, settle = false): Promise<ShipState> {
   const gh = input.gh ?? realGh
   const git = input.git ?? realGitNet
   const now = input.now ?? (() => new Date())
   const previous = input.previous
   if (!previous?.pr || shipDone(previous)) return previous ?? { status: 'failed', remote: input.config.remote, branch: input.branch, base: input.baseRef, updatedAt: now().toISOString(), note: 'Nothing shipped yet.' }
   const state: ShipState = { ...previous, updatedAt: now().toISOString() }
-  const view = await gh(['pr', 'view', String(previous.pr.number), '--json', 'state,mergedAt,mergeCommit,autoMergeRequest,statusCheckRollup,mergeable,headRefOid,url'], { cwd: input.toplevel })
-  const data = view.exit === 0 ? parseJson(view.stdout) : undefined
+  const number = String(previous.pr.number)
+  const read = async () => {
+    const view = await gh(['pr', 'view', number, '--json', 'state,mergedAt,mergeCommit,autoMergeRequest,statusCheckRollup,mergeable,mergeStateStatus,headRefOid,url'], { cwd: input.toplevel })
+    return { view, data: view.exit === 0 ? parseJson(view.stdout) : undefined }
+  }
+  let { view, data } = await read()
+  for (let left = settle ? SETTLE_READS : 0; left > 0 && isRecord(data) && data.state === 'OPEN' && data.mergeable === 'UNKNOWN'; left--) {
+    await new Promise((resolve) => setTimeout(resolve, input.settleMs ?? 2000))
+    ;({ view, data } = await read())
+  }
   if (!isRecord(data)) {
     const note = `gh could not read #${previous.pr.number}: ${tail(view)}`
     return { ...state, note }
@@ -233,6 +265,8 @@ export async function refreshShip(input: ShipInput): Promise<ShipState> {
   const failing = failingChecks(data.statusCheckRollup)
   state.failing = failing.length ? failing : undefined
   state.conflict = data.mergeable === 'CONFLICTING' ? true : undefined
+  // BEHIND: the base requires up-to-date branches, so GitHub waits (auto-merge included) until the branch is updated.
+  state.behind = data.mergeStateStatus === 'BEHIND' && !state.conflict ? true : undefined
   if (data.state === 'MERGED') {
     state.status = 'merged'
     state.note = undefined
@@ -265,11 +299,23 @@ export async function refreshShip(input: ShipInput): Promise<ShipState> {
     state.note = note
     return state
   }
+  if (state.behind) {
+    state.status = 'waiting'
+    const note = `#${previous.pr.number} is behind ${previous.base}, which requires up-to-date branches. Factory merges ${previous.base} into ${previous.branch} and pushes again.`
+    if (note !== previous.note) event(input, 'ship-behind', note, { url: previous.pr.url, pr: previous.pr.number })
+    state.note = note
+    return state
+  }
   if (state.autoMerge) {
     state.status = 'auto-merge'
     state.note = undefined
-  } else if (previous.status === 'waiting' && previous.note) state.status = 'waiting'
-  else state.status = 'open'
+  } else if (previous.status === 'waiting' && previous.note && !previous.behind && !previous.conflict && previous.checks !== 'failing') {
+    // A wait from a refused step (auto-merge off, a gate) keeps its note; a wait this read no longer sees clears.
+    state.status = 'waiting'
+  } else {
+    state.status = 'open'
+    state.note = undefined
+  }
   return state
 }
 
@@ -306,9 +352,12 @@ function failingChecks(rollup: unknown): FailingCheck[] {
     })
 }
 
-/** True when the pull request needs a fix round: a failing check or a conflict on the commit Factory pushed. */
+/**
+ * True when the pull request needs a fix round: a failing check, a conflict, or a base merge that fails `integrate`,
+ * on the commit Factory pushed.
+ */
 export function shipNeedsFix(ship: ShipState | undefined): boolean {
-  if (!ship?.pr || ship.status !== 'waiting' || (ship.checks !== 'failing' && !ship.conflict)) return false
+  if (!ship?.pr || ship.status !== 'waiting' || (ship.checks !== 'failing' && !ship.conflict && !ship.baseCheck)) return false
   return !ship.head || !ship.pushed || ship.head === ship.pushed
 }
 

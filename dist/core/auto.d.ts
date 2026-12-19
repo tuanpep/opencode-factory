@@ -61,11 +61,31 @@ export interface AutoState {
 }
 export interface ShipFix {
     issue: string;
-    kind: 'checks' | 'conflict';
+    kind: 'checks' | 'conflict' | 'base-check';
     round: number;
     /** The pull request's base branch, fetched; a conflict fix starts with it merged into the child's worktree. */
     baseCommit?: string;
 }
+/** What bringing the epic branch up to date with the pull request's base found. */
+export type BaseSync = {
+    kind: 'current';
+    base: string;
+} | {
+    kind: 'merged';
+    base: string;
+    commit: string;
+} | {
+    kind: 'conflict';
+    base: string;
+    files: string[];
+} | {
+    kind: 'check-failed';
+    base: string;
+    output: string;
+} | {
+    kind: 'skipped';
+    reason: string;
+};
 export interface AutoBeads extends BeadsClient {
     children(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
     ready(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
@@ -176,6 +196,23 @@ export declare function shipAuto(directory: string, epic: string, { intervalSeco
     text: string;
     fixing?: boolean;
 }>;
+interface SyncDeps {
+    directory: string;
+    toplevel: string;
+    state: AutoState;
+    config: FactoryConfig;
+    git: GitNet;
+    runCommand: typeof runCommand;
+    now: Clock;
+    log: Log;
+}
+/**
+ * Brings the epic branch up to date with the pull request's base before a push: fetch the base, and when the epic
+ * branch lacks it, merge it in the integration worktree, run `setup` and `integrate` on the result, and move the epic
+ * branch with compare-and-swap. A clean merge that passes ships without an agent; a conflict or a failing check goes
+ * to a fix round. Factory never pushes or moves the base itself.
+ */
+export declare function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log }: SyncDeps): Promise<BaseSync>;
 export interface ContinueEpicAutoOptions extends AutoDeps {
     intervalSeconds?: number;
     signal?: AbortSignal;
@@ -211,3 +248,4 @@ export declare function sendBackWithNote(directory: string, issueID: string, not
     by?: string;
     beads?: AutoBeads;
 }): Promise<string>;
+export {};

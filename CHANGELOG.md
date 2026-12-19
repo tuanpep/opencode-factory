@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.14.2
+
+### Fixed
+
+- Epic pull requests no longer conflict just because the base moved while the epic built. Before every push, Factory fetches the base and, when the epic branch lacks it, merges it in the integration worktree, runs `setup` and `integrate` on the result, and moves `factory/<epic>`. A clean merge that passes ships without an agent and spends no fix round. A conflict, or a merge that fails `integrate`, waits for a person, or under `autoApprove` becomes a fix round (the agent starts from the merge). Factory still never pushes the base.
+- A pull request GitHub holds because it is behind a base that requires up-to-date branches (`mergeStateStatus` `BEHIND`) is brought up to date and pushed again. Before, it showed "auto-merge on" until `watchMinutes` ran out and never merged.
+- A pull request that was waiting because of a conflict or a failing check goes back to open once GitHub no longer reports the problem. Before, it kept its stale note.
+- A child whose commits change no file compared with the epic branch, such as a fix round whose base merge nets out, still lands. Before, the merge queue called it "no change" and dropped the base merge.
+
+- With `"requireChecks": false`, a pull request into a branch with no protection is merged directly (still pinned to the pushed commit). Before, GitHub refused auto-merge ("Protected branch rules not configured") and the pull request stayed open. Nothing on such a branch holds the merge for CI.
+- When auto-merge or the direct merge is refused, Factory still reads the pull request, so a conflict or a failing check is recorded and full auto can start a fix round. Right after a pull request is opened, Factory reads again for a few seconds while GitHub has not yet said whether it conflicts.
+
 ## 0.14.1
 
 ### Fixed

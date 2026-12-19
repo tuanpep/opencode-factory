@@ -8,7 +8,7 @@ import { test } from 'node:test'
 import { autoManagedIssues, continueEpicAutoAfterBuild, openBlockers, parseClaims, previewEpic, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
 import { pendingApprovals } from '../dist/core/approvals.js'
 import { diffApi } from '../dist/core/api.js'
-import { checkState } from '../dist/core/ship.js'
+import { checkState, shipNeedsFix } from '../dist/core/ship.js'
 import { decideApproval, moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { readFactoryEvents } from '../dist/core/state.js'
@@ -815,7 +815,7 @@ test('the live stream announces state changes and the log stream tails a run log
 // ---- ship -------------------------------------------------------------------------------------------------------
 
 // A stand-in `gh`: answers each call the ship step makes and records it.
-function fakeGh({ required = true, views = [], mergeFails = false, logs = '', cleanStatus = false } = {}) {
+function fakeGh({ required = true, views = [], mergeFails = false, logs = '', cleanStatus = false, unprotected = false, mergeError = '', onView } = {}) {
   const calls = []
   let viewed = 0
   const ok = (stdout) => ({ exit: 0, stdout, stderr: '' })
@@ -827,8 +827,13 @@ function fakeGh({ required = true, views = [], mergeFails = false, logs = '', cl
     if (args[0] === 'api' && args[1].includes('/rules/branches/')) return ok(required ? '[{"type":"required_status_checks"}]' : '[]')
     if (args[0] === 'api') return ok('{"name":"main","protected":false}')
     if (key === 'pr merge' && cleanStatus && args.includes('--auto')) return { exit: 1, stdout: '', stderr: 'GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)' }
+    if (key === 'pr merge' && unprotected && args.includes('--auto')) return { exit: 1, stdout: '', stderr: 'GraphQL: Pull request Protected branch rules not configured for this branch (enablePullRequestAutoMerge)' }
+    if (key === 'pr merge' && mergeError) return { exit: 1, stdout: '', stderr: mergeError }
     if (key === 'pr merge') return mergeFails ? { exit: 1, stdout: '', stderr: 'auto-merge is not allowed for this repository' } : ok('')
-    if (key === 'pr view') return ok(JSON.stringify(views[Math.min(viewed++, views.length - 1)]))
+    if (key === 'pr view') {
+      onView?.(viewed)
+      return ok(JSON.stringify(views[Math.min(viewed++, views.length - 1)]) ?? '')
+    }
     if (key === 'run view') return ok(logs)
     return { exit: 1, stdout: '', stderr: `unexpected gh ${args.join(' ')}` }
   }
@@ -921,6 +926,56 @@ test('with requireChecks off, a pull request GitHub calls clean is merged direct
     assert.equal(merges[1].includes('--auto'), false)
     assert.deepEqual(merges[1].slice(3), ['--squash', '--match-head-commit', summary.state.ship.pushed])
     assert.equal(beads.db.get('ep').status, 'closed')
+  } finally {
+    cleanup()
+  }
+})
+
+test('with requireChecks off, a base branch without protection is merged directly, pinned to the pushed commit', async () => {
+  const { beads, fake, summary, lines, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash', requireChecks: false } }, { required: false, unprotected: true, views: [mergedView] })
+  try {
+    assert.equal(summary.state.ship.status, 'merged', lines.join('\n'))
+    const merges = fake.calls.filter((args) => args[1] === 'merge')
+    assert.equal(merges.length, 2)
+    assert.deepEqual(merges[1].slice(3), ['--squash', '--match-head-commit', summary.state.ship.pushed])
+    assert.equal(beads.db.get('ep').status, 'closed')
+  } finally {
+    cleanup()
+  }
+})
+
+test('with requireChecks on, a refused auto-merge is never merged directly', async () => {
+  const { fake, summary, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { unprotected: true, views: [openView] })
+  try {
+    assert.equal(summary.state.ship.status, 'waiting')
+    assert.match(summary.state.ship.note, /Protected branch rules not configured/, 'the failure note stays when the pull request shows nothing else')
+    assert.equal(fake.calls.filter((args) => args[1] === 'merge').length, 1)
+  } finally {
+    cleanup()
+  }
+})
+
+test('a refused merge still records a conflict, once GitHub has worked out mergeability', async () => {
+  const views = [{ ...conflictView, mergeable: 'UNKNOWN' }, conflictView]
+  const { directory, summary, lines, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash', requireChecks: false } }, { unprotected: true, mergeError: 'Pull request is not mergeable', views })
+  try {
+    const ship = summary.state.ship
+    assert.equal(ship.status, 'waiting', lines.join('\n'))
+    assert.equal(ship.conflict, true)
+    assert.match(ship.note, /it conflicts with main/)
+    assert.equal(shipNeedsFix(ship), true)
+    assert.deepEqual(shipEvents(directory), ['ship-pushed', 'pr-opened', 'ship-waiting'])
+  } finally {
+    cleanup()
+  }
+})
+
+test('full auto starts a fix round when the merge is refused and checks fail', async () => {
+  const edit = (workdir, issue) => writeFileSync(join(workdir, issue === 'ep.1' ? 'a.txt' : `${issue}.txt`), `${issue}\n`)
+  const { beads, summary, lines, cleanup } = await finishedEpic(fullAuto({ fixAttempts: 1 }), { mergeFails: true, views: [failingView] }, { edit })
+  try {
+    assert.equal(summary.state.ship.fixRounds, 1, lines.join('\n'))
+    assert.match(beads.db.get('ep.2').title, /Fix failing checks on #7: lint/)
   } finally {
     cleanup()
   }
@@ -1078,6 +1133,102 @@ test('without autoApprove a failing check waits for a person and starts no fix r
     assert.equal(summary.state.ship.status, 'waiting')
     assert.equal(beads.db.has('ep.2'), false)
     assert.equal(shipEvents(directory).includes('ship-fix'), false)
+  } finally {
+    cleanup()
+  }
+})
+
+// The base moves on the remote while the epic builds: `file` lands on main through another branch.
+function landOnMain(env, file, text) {
+  const { directory, git } = env
+  git('checkout', '-q', '-b', 'other')
+  if (git('ls-remote', 'origin', 'refs/heads/main')) {
+    git('fetch', '-q', 'origin', 'main')
+    git('reset', '-q', '--hard', 'FETCH_HEAD')
+  }
+  writeFileSync(join(directory, file), text)
+  git('add', '-A')
+  git('commit', '-q', '-m', `main: ${file}`)
+  git('push', '-q', 'origin', 'other:main')
+  const tip = git('rev-parse', 'HEAD')
+  git('checkout', '-q', 'main')
+  git('branch', '-q', '-D', 'other')
+  return tip
+}
+const pushes = (directory) => readFactoryEvents(directory).filter((event) => event.outcome === 'ship-pushed').map((event) => event.commit)
+
+test('a base that moved without a conflict is merged into the epic branch before the push, with no agent', async () => {
+  let mainTip
+  const before = (env) => (mainTip = landOnMain(env, 'b.txt', 'main\n'))
+  const { directory, git, beads, summary, lines, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { views: [openView, mergedView] }, { before })
+  try {
+    assert.equal(summary.state.ship.status, 'merged', lines.join('\n'))
+    const [pushed, ...more] = pushes(directory)
+    assert.equal(more.length, 0, 'one push: the branch already carries the base')
+    git('merge-base', '--is-ancestor', mainTip, pushed)
+    assert.equal(git('show', `${pushed}:a.txt`), 'a', 'the epic change holds')
+    assert.equal(git('show', `${pushed}:b.txt`), 'main', 'the base change holds')
+    assert.deepEqual(shipEvents(directory), ['ship-base-merged', 'ship-pushed', 'pr-opened', 'auto-merge-on', 'pr-merged'])
+    assert.equal(beads.db.has('ep.2'), false, 'no fix round')
+  } finally {
+    cleanup()
+  }
+})
+
+test('a pull request that falls behind its base during the watch is brought up to date and pushed again', async () => {
+  let env
+  let mainTip
+  const behindView = { ...openView, mergeStateStatus: 'BEHIND' }
+  const onView = (index) => {
+    if (index === 0) mainTip = landOnMain(env, 'c.txt', 'later\n')
+  }
+  const { directory, git, summary, lines, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { views: [behindView, openView, mergedView], onView }, { before: (value) => (env = value) })
+  try {
+    assert.equal(summary.state.ship.status, 'merged', lines.join('\n'))
+    const all = pushes(directory)
+    assert.equal(all.length, 2, lines.join('\n'))
+    git('merge-base', '--is-ancestor', mainTip, all[1])
+    assert.deepEqual(shipEvents(directory), ['ship-pushed', 'pr-opened', 'auto-merge-on', 'ship-behind', 'ship-base-merged', 'ship-pushed', 'pr-merged'])
+  } finally {
+    cleanup()
+  }
+})
+
+test('a conflict with the base found before the push waits for a person without autoApprove, even when GitHub has not seen it yet', async () => {
+  const before = (env) => landOnMain(env, 'a.txt', 'main\n')
+  const { directory, beads, summary, lines, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { views: [openView] }, { before })
+  try {
+    const ship = summary.state.ship
+    assert.equal(ship.status, 'waiting', lines.join('\n'))
+    assert.equal(ship.conflict, true)
+    assert.match(ship.note, /conflicts with main in: a\.txt/)
+    assert.equal(shipNeedsFix(ship), true)
+    assert.equal(beads.db.has('ep.2'), false, 'no fix round without autoApprove')
+    assert.ok(shipEvents(directory).includes('ship-base-conflict'))
+  } finally {
+    cleanup()
+  }
+})
+
+test('full auto fixes a base that merges cleanly but fails the integrate check, then pushes', async () => {
+  let mainTip
+  const before = (env) => (mainTip = landOnMain(env, 'broken.txt', 'x\n'))
+  const edit = (workdir, issue) => {
+    if (issue === 'ep.1') return writeFileSync(join(workdir, 'a.txt'), 'a\n')
+    rmSync(join(workdir, 'broken.txt'))
+  }
+  const { directory, git, beads, summary, lines, cleanup } = await finishedEpic(fullAuto(), { views: [openView, mergedView] }, { edit, before })
+  try {
+    assert.equal(summary.state.ship.status, 'merged', lines.join('\n'))
+    const fix = beads.db.get('ep.2')
+    assert.match(fix.title, /Make factory\/ep pass with main merged in/)
+    assert.match(fix.description, /broken/, 'the integrate output reaches the fix')
+    assert.equal(summary.state.ship.fixRounds, 1)
+    const last = pushes(directory).at(-1)
+    git('merge-base', '--is-ancestor', mainTip, last)
+    const outcomes = shipEvents(directory)
+    assert.equal(outcomes[0], 'ship-base-check-failed')
+    assert.ok(outcomes.includes('ship-fix'))
   } finally {
     cleanup()
   }

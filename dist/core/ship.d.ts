@@ -25,6 +25,13 @@ export interface ShipState {
     failing?: FailingCheck[];
     /** The pull request conflicted with its base at the last read. */
     conflict?: boolean;
+    /** The pull request was behind its base at the last read; GitHub merges it only once it is brought up to date. */
+    behind?: boolean;
+    /**
+     * The base merged into the epic branch without a conflict, but `integrate` failed on the result: the output tail.
+     * Full auto fixes it in a fix round, like a conflict.
+     */
+    baseCheck?: string;
     /** The pull request's head commit at the last read; a fix round runs only when it is the commit Factory pushed. */
     head?: string;
     /** Fix rounds full auto has started for this pull request; `ship.fixAttempts` bounds them. */
@@ -70,6 +77,8 @@ export interface ShipInput {
     gh?: Gh;
     git?: GitNet;
     now?: Clock;
+    /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
+    settleMs?: number;
 }
 export declare const shipDone: (ship: ShipState | undefined) => boolean;
 /**
@@ -78,11 +87,17 @@ export declare const shipDone: (ship: ShipState | undefined) => boolean;
  * stands. Every step is safe to repeat.
  */
 export declare function shipEpic(input: ShipInput): Promise<ShipState>;
-/** Reads the pull request and records what changed. On merge, cleans up the epic branch if the config says so. */
-export declare function refreshShip(input: ShipInput): Promise<ShipState>;
+/**
+ * Reads the pull request and records what changed. On merge, cleans up the epic branch if the config says so. With
+ * `settle`, reads a few more times while GitHub still reports the mergeability of an open pull request as unknown.
+ */
+export declare function refreshShip(input: ShipInput, settle?: boolean): Promise<ShipState>;
 /** The combined state of a pull request's checks, from `statusCheckRollup`. */
 export declare function checkState(rollup: unknown): CheckState;
-/** True when the pull request needs a fix round: a failing check or a conflict on the commit Factory pushed. */
+/**
+ * True when the pull request needs a fix round: a failing check, a conflict, or a base merge that fails `integrate`,
+ * on the commit Factory pushed.
+ */
 export declare function shipNeedsFix(ship: ShipState | undefined): boolean;
 /**
  * The tail of the failed steps' logs for failing GitHub Actions checks, through `gh run view --log-failed`, at most
