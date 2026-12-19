@@ -1,11 +1,20 @@
 "use client";
 
-import { Alert, Button, Paper, Skeleton, Stack, Text } from "@mantine/core";
+import {
+  Alert,
+  Badge,
+  Button,
+  Paper,
+  Skeleton,
+  Stack,
+  Text,
+} from "@mantine/core";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { FactoryError } from "@/lib/factory/client";
+import { useStale } from "@/lib/factory/live";
 
 export function ErrorNotice({
   error,
@@ -77,7 +86,23 @@ export function Empty({ children }: { children: ReactNode }) {
   );
 }
 
-/** Loading, error, and data states for one query. */
+/** Small marker for a panel whose live updates have been down for over 30 seconds. */
+export function StaleMarker() {
+  const t = useTranslations("Live");
+  return (
+    <Badge
+      variant="outline"
+      color="orange"
+      size="sm"
+      role="status"
+      data-testid="stale-marker"
+    >
+      {t("stale")}
+    </Badge>
+  );
+}
+
+/** Loading, error, and data states for one query. A stale marker shows while the event stream is down. */
 export function QueryBoundary<T>({
   query,
   children,
@@ -90,5 +115,16 @@ export function QueryBoundary<T>({
     return (
       <ErrorNotice error={query.error} onRetry={() => void query.refetch()} />
     );
-  return <>{children(query.data)}</>;
+  return <StaleAware>{children(query.data)}</StaleAware>;
+}
+
+function StaleAware({ children }: { children: ReactNode }) {
+  const stale = useStale();
+  if (!stale) return <>{children}</>;
+  return (
+    <Stack gap="xs">
+      <StaleMarker />
+      {children}
+    </Stack>
+  );
 }

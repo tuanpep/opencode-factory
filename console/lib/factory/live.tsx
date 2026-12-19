@@ -10,27 +10,65 @@ import {
   createContext,
   useContext,
   useEffect,
+  useMemo,
   useReducer,
   useRef,
+  useState,
   type ReactNode,
 } from "react";
 
 import { BASE } from "./client";
 import {
   EVENT_NAMES,
-  initialConnection,
-  nextConnection,
+  initialStream,
+  isStale,
+  nextStream,
   patchActivity,
   planEvent,
+  pushEntry,
   retryDelayMs,
+  STALE_AFTER_MS,
   type Connection,
+  type StreamEntry,
 } from "./events";
 import { keys } from "./keys";
 
-const LiveContext = createContext<Connection>("connecting");
+export interface StreamContextValue {
+  status: Connection;
+  /** Epoch milliseconds of the last stream event, if any arrived. */
+  lastEventAt: number | undefined;
+  /** Epoch milliseconds the stream went down, while it is down. */
+  downSince: number | undefined;
+  /** The newest stream events, oldest first, capped at `EVENT_BUFFER_SIZE`. */
+  events: readonly StreamEntry[];
+}
+
+const LiveContext = createContext<StreamContextValue>({
+  status: "connecting",
+  lastEventAt: undefined,
+  downSince: undefined,
+  events: [],
+});
+
+export function useStream(): StreamContextValue {
+  return useContext(LiveContext);
+}
 
 export function useConnection(): Connection {
-  return useContext(LiveContext);
+  return useStream().status;
+}
+
+/** True while the stream has been down for more than 30 seconds: data on screen may be out of date. */
+export function useStale(): boolean {
+  const { downSince } = useStream();
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (downSince === undefined) return;
+    const wait = downSince + STALE_AFTER_MS - Date.now();
+    const timer = setTimeout(() => setNow(Date.now()), Math.max(0, wait) + 1);
+    return () => clearTimeout(timer);
+  }, [downSince]);
+  return isStale({ downSince }, now);
 }
 
 /** Applies one stream event to the query cache. */
@@ -53,7 +91,8 @@ export function applyEvent<K extends ApiEventName>(
 /** One shared EventSource to the proxied stream. It reconnects with `lastEventId` and refetches everything after a gap. */
 export function LiveProvider({ children }: { children: ReactNode }) {
   const client = useQueryClient();
-  const [state, dispatch] = useReducer(nextConnection, initialConnection);
+  const [state, dispatch] = useReducer(nextStream, initialStream);
+  const [events, setEvents] = useState<readonly StreamEntry[]>([]);
   const lastId = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -72,7 +111,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
       source = next;
       next.onopen = () => {
         failures = 0;
-        dispatch({ type: "open" });
+        dispatch({ type: "open", at: Date.now() });
         // Events may have fired while the link was down.
         if (reconnected)
           void client.invalidateQueries({ queryKey: keys.root() });
@@ -87,6 +126,16 @@ export function LiveProvider({ children }: { children: ReactNode }) {
           } catch {
             return;
           }
+          const at = Date.now();
+          dispatch({ type: "event", at });
+          setEvents((buffer) =>
+            pushEntry(buffer, {
+              id: event.lastEventId || undefined,
+              event: name,
+              data,
+              at,
+            }),
+          );
           applyEvent(client, name, data as never);
         });
       }
@@ -95,9 +144,9 @@ export function LiveProvider({ children }: { children: ReactNode }) {
         next.close();
         failures += 1;
         reconnected = true;
-        dispatch({ type: "error" });
+        dispatch({ type: "error", at: Date.now() });
         timer = setTimeout(() => {
-          dispatch({ type: "retry" });
+          dispatch({ type: "retry", at: Date.now() });
           connect();
         }, retryDelayMs(failures));
       };
@@ -111,7 +160,15 @@ export function LiveProvider({ children }: { children: ReactNode }) {
     };
   }, [client]);
 
-  return (
-    <LiveContext.Provider value={state.status}>{children}</LiveContext.Provider>
+  const value = useMemo<StreamContextValue>(
+    () => ({
+      status: state.status,
+      lastEventAt: state.lastEventAt,
+      downSince: state.downSince,
+      events,
+    }),
+    [state.status, state.lastEventAt, state.downSince, events],
   );
+
+  return <LiveContext.Provider value={value}>{children}</LiveContext.Provider>;
 }

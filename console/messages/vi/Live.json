@@ -2,5 +2,6 @@
   "live": "Trực tiếp",
   "connecting": "Đang kết nối",
   "reconnecting": "Đang kết nối lại",
-  "unreachable": "Không kết nối được factory serve"
+  "unreachable": "Không kết nối được factory serve",
+  "stale": "Dữ liệu cũ: mất cập nhật trực tiếp"
 }

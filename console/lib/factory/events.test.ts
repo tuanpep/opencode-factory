@@ -5,11 +5,18 @@ import { describe, expect, it } from "vitest";
 import { activeRuns, approval } from "@/test-utils/fixtures";
 
 import {
+  EVENT_BUFFER_SIZE,
   initialConnection,
+  initialStream,
+  isStale,
   nextConnection,
+  nextStream,
   patchActivity,
   planEvent,
+  pushEntry,
   retryDelayMs,
+  STALE_AFTER_MS,
+  type StreamEntry,
 } from "./events";
 import { keys } from "./keys";
 import { applyEvent } from "./live";
@@ -139,5 +146,59 @@ describe("connection state", () => {
     expect([1, 2, 3, 4, 5, 9].map(retryDelayMs)).toEqual([
       1000, 2000, 4000, 8000, 15000, 15000,
     ]);
+  });
+});
+
+describe("stream state", () => {
+  it("is stale only after the stream has been down for 30 seconds", () => {
+    const down = nextStream(initialStream, { type: "error", at: 1_000 });
+    expect(down.downSince).toBe(1_000);
+    expect(isStale(down, 1_000 + STALE_AFTER_MS - 1)).toBe(false);
+    expect(isStale(down, 1_000 + STALE_AFTER_MS)).toBe(true);
+    expect(isStale(initialStream, 10 ** 12)).toBe(false);
+  });
+
+  it("keeps the first failure time across retries and later failures", () => {
+    let state = nextStream(initialStream, { type: "error", at: 1_000 });
+    state = nextStream(state, { type: "retry", at: 2_000 });
+    state = nextStream(state, { type: "error", at: 3_000 });
+    expect(state.downSince).toBe(1_000);
+  });
+
+  it("clears the stale mark when the stream opens again", () => {
+    let state = nextStream(initialStream, { type: "error", at: 1_000 });
+    state = nextStream(state, { type: "open", at: 60_000 });
+    expect(state.status).toBe("live");
+    expect(state.downSince).toBeUndefined();
+    expect(isStale(state, 10 ** 12)).toBe(false);
+  });
+
+  it("records the time of the last event", () => {
+    const state = nextStream(initialStream, { type: "event", at: 5 });
+    expect(state.lastEventAt).toBe(5);
+  });
+});
+
+describe("event ring buffer", () => {
+  const entry = (n: number): StreamEntry => ({
+    id: String(n),
+    event: "phase.moved",
+    data: { n },
+    at: n,
+  });
+
+  it("holds the newest 500 events, oldest first", () => {
+    let buffer: StreamEntry[] = [];
+    for (let n = 1; n <= EVENT_BUFFER_SIZE + 25; n++)
+      buffer = pushEntry(buffer, entry(n));
+    expect(buffer).toHaveLength(500);
+    expect(buffer[0]?.id).toBe("26");
+    expect(buffer.at(-1)?.id).toBe("525");
+  });
+
+  it("does not change the buffer it was given", () => {
+    const before = [entry(1)];
+    pushEntry(before, entry(2));
+    expect(before).toHaveLength(1);
   });
 });

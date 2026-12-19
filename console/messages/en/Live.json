@@ -2,5 +2,6 @@
   "live": "Live",
   "connecting": "Connecting",
   "reconnecting": "Reconnecting",
-  "unreachable": "factory serve not reachable"
+  "unreachable": "factory serve not reachable",
+  "stale": "Stale: live updates are down"
 }

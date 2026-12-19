@@ -136,3 +136,73 @@ export function nextConnection(
 export function retryDelayMs(failures: number): number {
   return Math.min(15_000, 1000 * 2 ** Math.max(0, failures - 1));
 }
+
+/** The stream must be down this long before panels mark their data stale. */
+export const STALE_AFTER_MS = 30_000;
+
+/** How many stream events the client keeps for the Activity screen and sparklines. */
+export const EVENT_BUFFER_SIZE = 500;
+
+/** Connection state plus when the link went down and when an event last arrived (epoch milliseconds). */
+export interface StreamState extends ConnectionState {
+  downSince: number | undefined;
+  lastEventAt: number | undefined;
+}
+
+export const initialStream: StreamState = {
+  ...initialConnection,
+  downSince: undefined,
+  lastEventAt: undefined,
+};
+
+export type StreamSignal =
+  (ConnectionSignal & { at: number }) | { type: "event"; at: number };
+
+export function nextStream(
+  state: StreamState,
+  signal: StreamSignal,
+): StreamState {
+  if (signal.type === "event") return { ...state, lastEventAt: signal.at };
+  const connection = nextConnection(state, signal);
+  switch (signal.type) {
+    case "open":
+      return { ...state, ...connection, downSince: undefined };
+    case "error":
+      return {
+        ...state,
+        ...connection,
+        downSince: state.downSince ?? signal.at,
+      };
+    case "retry":
+      return { ...state, ...connection };
+  }
+}
+
+/** True once the stream has been down for more than `STALE_AFTER_MS`. A link that never opened counts from its first failure. */
+export function isStale(
+  state: Pick<StreamState, "downSince">,
+  now: number,
+): boolean {
+  return (
+    state.downSince !== undefined && now - state.downSince >= STALE_AFTER_MS
+  );
+}
+
+/** One stream event as the client saw it. */
+export interface StreamEntry {
+  id: string | undefined;
+  event: ApiEventName;
+  data: unknown;
+  /** Epoch milliseconds the client received it. */
+  at: number;
+}
+
+/** Appends an entry and keeps only the newest `max`. Returns a new array. */
+export function pushEntry(
+  buffer: readonly StreamEntry[],
+  entry: StreamEntry,
+  max: number = EVENT_BUFFER_SIZE,
+): StreamEntry[] {
+  const next = [...buffer, entry];
+  return next.length > max ? next.slice(next.length - max) : next;
+}
