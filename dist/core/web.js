@@ -12,6 +12,7 @@ import { DEFAULT_GUARDED_PATHS } from './config.js';
 import { collectBoard } from './daemon.js';
 import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { readRuns } from './runner.js';
+import { readRunTrace } from './trace.js';
 import { readSettings, saveSettings, settingsFromForm } from './settings.js';
 import { readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
@@ -407,6 +408,13 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                             return fail(400, 'limit must be a positive integer.');
                         const list = safeRead(() => readRuns(directory), []).filter((run) => !issueFilter || run.issue === issueFilter);
                         return json(200, list.reverse().slice(0, limit));
+                    }
+                    if (parts.length === 3 && parts[2] === 'trace') {
+                        const run = idOf(parts[1]);
+                        if (!RUN_ID.test(run))
+                            return fail(400, 'Not a run ID.');
+                        const trace = readRunTrace(directory, run);
+                        return trace ? json(200, trace) : fail(404, `No trace for run ${run}.`);
                     }
                     if (parts.length === 3 && parts[2] === 'log') {
                         const run = idOf(parts[1]);

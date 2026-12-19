@@ -12,6 +12,7 @@ import { DEFAULT_GUARDED_PATHS, type FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
 import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
 import { readRuns } from './runner.ts'
+import { readRunTrace } from './trace.ts'
 import { readSettings, saveSettings, settingsFromForm, type SaveSettingsResult } from './settings.ts'
 import { readFactoryEvents } from './state.ts'
 import { errorCode, errorMessage, type Approval, type FactoryEvent, type RunRecord } from './types.ts'
@@ -401,6 +402,12 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
             if (limit === undefined) return fail(400, 'limit must be a positive integer.')
             const list = safeRead(() => readRuns(directory), [] as RunRecord[]).filter((run) => !issueFilter || run.issue === issueFilter)
             return json(200, list.reverse().slice(0, limit))
+          }
+          if (parts.length === 3 && parts[2] === 'trace') {
+            const run = idOf(parts[1])
+            if (!RUN_ID.test(run)) return fail(400, 'Not a run ID.')
+            const trace = readRunTrace(directory, run)
+            return trace ? json(200, trace) : fail(404, `No trace for run ${run}.`)
           }
           if (parts.length === 3 && parts[2] === 'log') {
             const run = idOf(parts[1])

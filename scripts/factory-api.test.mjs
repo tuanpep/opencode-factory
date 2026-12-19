@@ -46,6 +46,7 @@ function fixture() {
   const runs = [1, 2, 3].map((n) => ({ id: `run-2026121900000${n}-abcdef`, issue: n === 3 ? 'app-2' : 'app-1', phase: 'building', runner: 'x', startedAt: `2026-12-19T0${n}:00:00.000Z`, endedAt: `2026-12-19T0${n}:05:00.000Z`, exit: 0, timedOut: false, result: 'moved', log: 'l' }))
   writeFileSync(join(state, 'runs.jsonl'), runs.map((run) => JSON.stringify(run)).join('\n') + '\n')
   writeFileSync(join(state, 'runs', `${RUN}.log`), 'hello log\n')
+  writeFileSync(join(state, 'runs', `${RUN}.events.jsonl`), [{ type: 'step_start', timestamp: 1797705547000 }, { type: 'tool_use', timestamp: 1797705547500, part: { id: 'c1', tool: 'read', state: { status: 'completed', input: { path: 'a' }, output: 'ok' } } }].map((line) => JSON.stringify(line)).join('\n') + '\n')
   writeFileSync(join(state, 'approvals.json'), '[]')
   const child = { issue: 'app-1', title: 'T', worktree: join(dir, 'wt'), branch: 'b', base: 'abc', slot: 1, claims: [], exclusive: false, mergeAttempts: 0, startedAt: '2026-12-19T09:00:00.000Z' }
   writeFileSync(join(state, 'auto', 'epic-1.json'), JSON.stringify({ epic: 'epic-1', title: 'Epic', branch: 'factory/epic-1', base: 'abc', baseRef: 'main', approvedBy: 'p', approvedAt: '2026-12-19T09:00:00.000Z', status: 'running', integration: 'i', planned: ['app-1'], children: { 'app-1': child } }))
@@ -170,6 +171,16 @@ test('each v1 read route answers with its shape', async () => {
     assert.equal(log.body, 'hello log\n')
     assert.equal((await read('/api/v1/runs/run-20261219000000-ffffff/log')).status, 404)
     assert.equal((await read('/api/v1/runs/not-a-run/log')).status, 400)
+
+    const trace = await read(`/api/v1/runs/${RUN}/trace`)
+    assert.equal(trace.status, 200)
+    assert.match(trace.type, /application\/json/)
+    assert.equal(trace.json.run, RUN)
+    assert.deepEqual(trace.json.spans.map((span) => [span.kind, span.name]), [['step', 'step 1'], ['tool', 'read']])
+    assert.equal(trace.json.truncated, false)
+    assert.equal((await read('/api/v1/runs/run-20261219000000-ffffff/trace')).status, 404)
+    assert.match((await read('/api/v1/runs/run-20261219000000-ffffff/trace')).type, /application\/json/)
+    assert.equal((await read('/api/v1/runs/not-a-run/trace')).status, 400)
 
     const epics = (await read('/api/v1/epics')).json
     assert.equal(epics.length, 1)

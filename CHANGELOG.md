@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- API: `GET /api/v1/runs/{id}/trace` returns a run's model steps and tool calls as spans (kind, name, start, end, status, tokens, cost, short input and output previews), capped at 500 spans and 400 characters a preview. A run's current permission wait and provider retry appear as spans too. The type is `RunTraceResponse` in `opencode-factory/api`.
 - Factory Console: theming matches agent-factory Studio (Ant values on Mantine, brand blue, compact 14px text and 32px controls). Status badges use the same palette names.
 - Factory Console: the overview is a workbench (stat tiles, waiting queue, live agents, epic progress, pipeline counts). The board is a kanban of issue cards. The console stays read-only.
 - Factory Console: status badges keep warning for stuck, blocked, and stopped, and error for failures. Live runs pulse. Board cards show the full status label, and a last run no longer repeats “Moved” or a stale “Pending approval”. Epic rows say Finished, Idle, or Stopped.
