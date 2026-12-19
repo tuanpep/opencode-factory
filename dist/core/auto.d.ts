@@ -1,5 +1,6 @@
 import { type SwarmPlan } from './beads.ts';
 import { type FactoryConfig, type ShipConfig } from './config.ts';
+import { type RunSlots } from './slots.ts';
 import { type RunPhaseOptions } from './runner.ts';
 import { type Gh, type GitNet, type ShipState } from './ship.ts';
 import { runCommand } from './stations.ts';
@@ -67,6 +68,8 @@ export interface AutoDeps {
     gh?: Gh;
     /** `git` for push and branch delete in the ship step; tests may pass a fake. */
     gitNet?: GitNet;
+    /** The machine's run slots, shared with every other Factory process; tests pass their own pool. */
+    slots?: RunSlots;
 }
 export declare function readAutoState(directory: string, epic: string): AutoState | undefined;
 export declare function readAutoStates(directory: string): AutoState[];

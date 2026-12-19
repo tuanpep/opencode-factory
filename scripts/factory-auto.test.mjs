@@ -11,6 +11,7 @@ import { checkState } from '../dist/core/ship.js'
 import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { readFactoryEvents } from '../dist/core/state.js'
+import { runSlotsAt } from '../dist/core/slots.js'
 import { claimsOverlap, matchesAny } from '../dist/core/worktree.js'
 
 test('claims parse from Files: lines and overlap conservatively', () => {
@@ -148,6 +149,42 @@ test('an approved epic builds independent children in parallel and lands them on
     assert.ok(approvals.every((event) => /factory auto \(epic ep approved by tester\)/.test(event.approvedBy)))
   } finally {
     cleanup()
+  }
+})
+
+test('epics share the machine run slots: two epics never run more agents than the pool, and a full pool makes an epic wait', async () => {
+  const one = project()
+  const two = project()
+  const slotDir = mkdtempSync(join(tmpdir(), 'factory-slots-'))
+  try {
+    const slots = runSlotsAt(slotDir, 2)
+    const trace = { active: 0, max: 0, order: [] }
+    const config = configFor({ autoConcurrency: 2 })
+    const epics = [one, two].map(({ directory }) => {
+      const beads = memoryBeads(epicIssues([
+        { id: 'ep.1', title: 'A', description: 'Files: a.txt' },
+        { id: 'ep.2', title: 'B', description: 'Files: b.txt' },
+      ]))
+      const runPhase = fakeAgent(beads, (workdir, issue) => writeFileSync(join(workdir, issue === 'ep.1' ? 'a.txt' : 'b.txt'), `${issue}\n`), trace)
+      return { directory, beads, runPhase }
+    })
+    for (const { directory, beads } of epics) await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    // Another process holds every slot when the epics start: they wait instead of stopping.
+    const outside = [slots.tryAcquire('outside 1'), slots.tryAcquire('outside 2')]
+    const lines = []
+    const runs = epics.map(({ directory, beads, runPhase }) => runAuto(directory, 'ep', { beads, config, runPhase, slots, intervalSeconds: 0.05, log: (line) => lines.push(line) }))
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    assert.equal(trace.order.length, 0, 'nothing runs while the pool is full')
+    assert.ok(lines.some((line) => /waits for a run slot/.test(line)), lines.join('\n'))
+    for (const release of outside) release()
+    const summaries = await Promise.all(runs)
+    assert.ok(summaries.every((summary) => summary.finished), lines.join('\n'))
+    assert.equal(trace.max, 2, 'four children across two epics, two agents at once')
+    assert.equal(slots.holders().length, 0, 'every slot is free afterwards')
+  } finally {
+    one.cleanup()
+    two.cleanup()
+    rmSync(slotDir, { recursive: true, force: true })
   }
 })
 
@@ -670,7 +707,7 @@ test('factory auto resumes shipping after the build is finished', async () => {
   }
 })
 
-test('auto-ship picks up where shipping stopped and reports failing checks', async () => {
+test('rerunning factory auto picks up where shipping stopped and reports failing checks', async () => {
   const { directory, beads, config, summary, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { mergeFails: true })
   try {
     assert.equal(summary.state.ship.status, 'waiting')

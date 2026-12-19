@@ -3,6 +3,7 @@ import { autoManagedIssues } from './auto.ts'
 import { boardBeadsShow } from './beads.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
+import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
 import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.ts'
 import { readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type Phase, type PhaseKind, type RunRecord } from './types.ts'
@@ -82,7 +83,8 @@ export interface Job {
 export interface DaemonOverrides {
   config?: FactoryConfig
   collectBoard?: (directory: string) => Promise<Board>
-  runPhase?: (directory: string, issue: string, options: { overrides: { config: FactoryConfig } }) => Promise<RunRecord>
+  runPhase?: (directory: string, issue: string, options: { overrides: { config: FactoryConfig }; runSlot: 'held' }) => Promise<RunRecord>
+  slots?: RunSlots
 }
 
 export type Log = (line: string) => void
@@ -101,17 +103,27 @@ export async function tick(directory: string, { running = new Map(), overrides =
   const started: string[] = []
   // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.
   const managed = autoManagedIssues(directory)
+  const slots = overrides.slots ?? machineRunSlots(config)
   for (const card of runnable(board, config)) {
     if (running.size >= config.concurrency) break
     if (running.has(card.id) || managed.has(card.id)) continue
     if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building')) continue
+    // The machine's slots are shared with epic automation and manual runs; a full pool waits for the next pass.
+    const release = slots.tryAcquire(`${card.id} ${card.phase}`)
+    if (!release) {
+      log(`${card.id} waits for a run slot. ${describeRunSlots(slots)}`)
+      break
+    }
     const job: Job = { phase: card.phase, promise: undefined }
     running.set(card.id, job)
     log(`run ${card.id} (${card.phase})`)
-    job.promise = (overrides.runPhase ?? runPhase)(directory, card.id, { overrides: { config } })
+    job.promise = (overrides.runPhase ?? runPhase)(directory, card.id, { overrides: { config }, runSlot: 'held' })
       .then((run) => log(`${card.id} ${card.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
       .catch((error: unknown) => log(`${card.id} ${card.phase}: ${errorMessage(error)}`))
-      .finally(() => running.delete(card.id))
+      .finally(() => {
+        release()
+        running.delete(card.id)
+      })
     started.push(card.id)
   }
   return { started, board }

@@ -104,6 +104,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
         integrate: argv(path, 'integrate').optional(),
         autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
+        maxRuns: integer(path, 'maxRuns', 1, 64, 2),
         maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),
         stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
         autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),

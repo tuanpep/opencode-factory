@@ -48,6 +48,11 @@ export interface FactoryConfig {
   integrate?: string[] | undefined
   /** Epic children building at once under `factory auto`, each in its own worktree. */
   autoConcurrency: number
+  /**
+   * Agents at once on this machine, across every Factory process (`factory run`, the daemon, each `factory auto`).
+   * FACTORY_MAX_RUNS overrides it on one machine.
+   */
+  maxRuns: number
   /** Failed merges (conflict or failed check) before a child waits for a person. */
   maxMergeAttempts: number
   /** Globs a child may change only with a person's approval before it merges. */
@@ -175,6 +180,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
     integrate: argv(path, 'integrate').optional(),
     autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
+    maxRuns: integer(path, 'maxRuns', 1, 64, 2),
     maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),
     stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
     autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),

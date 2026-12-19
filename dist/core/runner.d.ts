@@ -1,5 +1,6 @@
 import { type FactoryConfig, type Runner } from './config.ts';
 import { type RunActivity } from './activity.ts';
+import { type RunSlots } from './slots.ts';
 import { type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type WorkingPhase } from './types.ts';
 export declare const PACKAGE_ROOT: string;
 export declare const CLI_PATH: string;
@@ -85,6 +86,8 @@ export interface RunPhaseOptions {
     workdir?: string;
     /** Extra variables for this run, such as FACTORY_SLOT. */
     runEnv?: Record<string, string>;
+    /** The machine's run slots. A caller that already holds a slot for this run passes 'held'. */
+    runSlot?: RunSlots | 'held';
 }
-export declare function runPhase(directory: string, issueID: string, { overrides, now, env, workdir, runEnv: extraEnv }?: RunPhaseOptions): Promise<RunRecord>;
+export declare function runPhase(directory: string, issueID: string, { overrides, now, env, workdir, runEnv: extraEnv, runSlot }?: RunPhaseOptions): Promise<RunRecord>;
 export {};

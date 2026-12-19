@@ -5,10 +5,11 @@ import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { pendingApprovals } from '../core/approvals.ts'
-import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, shipAuto, startEpic } from '../core/auto.ts'
+import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.ts'
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.ts'
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict, type Approver } from '../core/board.ts'
-import { CONFIG_PATH } from '../core/config.ts'
+import { CONFIG_PATH, readFactoryConfig } from '../core/config.ts'
+import { describeRunSlots, machineRunSlots } from '../core/slots.ts'
 import { describeActivity, formatCost } from '../core/activity.ts'
 import { collectBoard, runDaemon, type Board } from '../core/daemon.ts'
 import { tryGit } from '../core/git.ts'
@@ -32,6 +33,9 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
   factory approve <approval> [--note text]   approve a pending move (interactive terminal only)
   factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
   factory daemon [--interval 30] [--once]    keep running working phases, within the configured limits
+
+Every phase run (auto, daemon, run) takes one of this machine's run slots: maxRuns in factory.json (default 2;
+FACTORY_MAX_RUNS overrides it on one machine).
   factory serve [--port 4477] [--host addr] [--token-file path]
                                              local web board with approve and reject buttons, and a read-only
                                              JSON and SSE API under /api/v1; without --port it takes the next
@@ -48,8 +52,6 @@ Epic automation (a Beads epic whose children and dependencies are the plan):
                                              a held child after you confirm; Factory resumes the epic. With
                                              "autoApprove": true, no person is asked for the plan or approval holds.
   factory auto-status [epic]                 show each automated epic and what waits for you
-  factory auto-release <epic> <issue>        alias for factory auto <epic> --release <issue>
-  factory auto-ship <epic> [--no-watch]        alias when the build is finished (kept for scripts)
 
 Commands agents run to end a phase:
   factory report <issue> <phase> <outcome> --reason <text> [--summary-file <path>] [--artifact <path>]
@@ -244,6 +246,7 @@ const TEMPLATE = {
   phaseTimeoutSeconds: 3600,
   integrate: ['npm', 'test'],
   autoConcurrency: 3,
+  maxRuns: 2,
   maxMergeAttempts: 2,
 }
 
@@ -412,30 +415,13 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
       const [epic] = args
       const states = epic ? [readAutoState(directory, epic)].filter((state) => state !== undefined) : readAutoStates(directory)
       if (!states.length) return epic ? `${epic} is not automated.` : 'No automated epics.'
-      return states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? '\n(running now)' : ''}`).join('\n\n')
+      return `${states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? '\n(running now)' : ''}`).join('\n\n')}\n\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`
     }
-    case 'auto-ship': {
-      if (env.FACTORY_RUN) throw new Error('A phase run cannot ship an epic.')
-      const [epic] = need(args, 1, 'factory auto-ship <epic>')
-      const controller = new AbortController()
-      process.once('SIGINT', () => controller.abort())
-      process.once('SIGTERM', () => controller.abort())
-      const shipOpts = {
-        intervalSeconds: Number(values.interval ?? 15),
-        signal: controller.signal,
-        watch: !values['no-watch'],
-        log: (line: string) => console.log(`[${new Date().toISOString()}] ${line}`),
-      }
-      const afterBuild = await continueEpicAutoAfterBuild(directory, epic, shipOpts)
-      if (afterBuild !== undefined) return afterBuild
-      return (await shipAuto(directory, epic, shipOpts)).text
-    }
-    case 'auto-release': {
-      const [epic, issue] = need(args, 2, 'factory auto-release <epic> <issue>')
-      return epicAutoRelease(directory, epic, issue, env)
-    }
+    case 'auto-ship':
+    case 'auto-release':
+      throw new Error(`factory ${command} was removed. Run factory auto <epic> to build, ship, or resume; factory auto <epic> --release <issue> releases a held child.`)
     case 'status':
-      return printBoard(await collectBoard(directory), runHealth(directory))
+      return `${printBoard(await collectBoard(directory), runHealth(directory))}\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`
     case 'approvals': {
       const list = pendingApprovals(directory)
       return list.length

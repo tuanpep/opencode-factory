@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+## 0.13.0
+
+### Added
+
+- A machine-wide limit on agents running at once. Every phase run (`factory run`, `factory daemon`, `factory auto`) now holds one of this computer's run slots, so several epics and a daemon together no longer pile agents onto a laptop: before, each `factory auto <epic>` allowed `autoConcurrency` (3) on its own, and the daemon and manual runs added more. Set the limit with `maxRuns` in `factory.json` (default 2, at most 64); `FACTORY_MAX_RUNS` overrides it on one machine. When the pool is full, the daemon and `factory auto` wait for a slot (an epic keeps polling instead of stopping) and `factory run` fails with who holds the slots. `factory status`, `factory auto-status`, and `factory auto-plan` show the limit.
+
+### Changed
+
+- Epic automation (`factory auto`) is faster and no longer freezes running agents while it polls. Beads reads (`show`, `children`, `ready`) no longer block the event loop. Each scheduler pass runs its two reads together, and skips the ready read when every slot is busy. The state directory resolves once per process instead of spawning `git` for every state file. The runs log is parsed only when it changes, and a pass with no releases no longer rewrites the epic state. On an 8-child benchmark with `bd`-like 200 ms reads, total time fell from 37 s to 16 s, `git` spawns from 503 to 178, and the longest event-loop stall from 6.4 s to 0.8 s.
+
+### Removed
+
+- `factory auto-ship` and `factory auto-release`. `factory auto <epic>` is the one epic command: it builds, merges, ships, and resumes, and `factory auto <epic> --release <issue>` releases a held child. The old names now fail with a message that says what to run.
+
 ## 0.12.0
 
 ### Changed

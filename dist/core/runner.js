@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { isIssueID, readBeadsIssue } from './beads.js';
 import { BOARD, phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
-import { appendJsonLine, readJsonLines } from './json.js';
+import { appendJsonLine } from './json.js';
 import { spawnGroup } from './process.js';
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity } from './activity.js';
 import { createSessionLog } from './session-log.js';
-import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from './state.js';
+import { machineRunSlots, RunSlotsBusyError } from './slots.js';
+import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.js';
 import { errorCode } from './types.js';
 const here = fileURLToPath(import.meta.url);
 // This module sits at <root>/src/core in a checkout and <root>/dist/core in a build.
@@ -186,7 +187,7 @@ export function readActiveRuns(directory) {
     });
 }
 export function readRuns(directory) {
-    return readJsonLines(factoryStatePath(directory, 'runs.jsonl'));
+    return readJsonLinesCached(factoryStatePath(directory, 'runs.jsonl'));
 }
 function recordRun(directory, run) {
     appendJsonLine(factoryStatePath(directory, 'runs.jsonl'), run);
@@ -223,7 +224,7 @@ export async function spawnRunner(runner, { env, timeoutSeconds, logPath, events
     return { exit, timedOut, ...(error === undefined ? {} : { error }), ...(session ? { session } : {}), ...(live ? { activity: live.current() } : {}) };
 }
 // Runs the issue's current phase once with the configured agent command and reports what happened.
-export async function runPhase(directory, issueID, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {} } = {}) {
+export async function runPhase(directory, issueID, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {}, runSlot } = {}) {
     if (!isIssueID(issueID))
         throw new Error('Factory needs a Beads issue ID.');
     const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
@@ -243,6 +244,19 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     const unlock = lockIssue(directory, issueID);
     if (!unlock)
         throw new Error(`A Factory run for ${issueID} is already in progress.`);
+    let freeSlot;
+    if (runSlot !== 'held') {
+        try {
+            const slots = runSlot ?? machineRunSlots(config, env);
+            freeSlot = slots.tryAcquire(`${issueID} ${phase}`);
+            if (!freeSlot)
+                throw new RunSlotsBusyError(slots);
+        }
+        catch (error) {
+            unlock();
+            throw error;
+        }
+    }
     const id = `run-${now().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`;
     const runs = runsDirectory(directory);
     const promptFile = join(runs, `${id}.prompt.md`);
@@ -293,6 +307,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     }
     finally {
         rmSync(activePath(directory, issueID), { force: true });
+        freeSlot?.();
         unlock();
     }
 }

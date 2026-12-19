@@ -1,4 +1,5 @@
 import { type FactoryConfig } from './config.ts';
+import { type RunSlots } from './slots.ts';
 import { type Approval, type BeadsClient, type FactoryEvent, type Phase, type PhaseKind, type RunRecord } from './types.ts';
 export interface Card {
     id: string;
@@ -38,7 +39,9 @@ export interface DaemonOverrides {
         overrides: {
             config: FactoryConfig;
         };
+        runSlot: 'held';
     }) => Promise<RunRecord>;
+    slots?: RunSlots;
 }
 export type Log = (line: string) => void;
 export interface TickOptions {

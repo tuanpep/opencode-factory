@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import { cachedBeadsShow } from '../dist/core/beads.js'
+import { cachedBeadsShow, runBeadsRead } from '../dist/core/beads.js'
 import { collectBoard } from '../dist/core/daemon.js'
-import { appendFactoryEvent, readFactoryEvents } from '../dist/core/state.js'
+import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from '../dist/core/state.js'
+import { readRuns } from '../dist/core/runner.js'
 
 test('collectBoard issues parallel show calls', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'factory-board-parallel-'))
@@ -58,4 +59,28 @@ test('readFactoryEvents avoids rereading when the file is unchanged', () => {
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+test('the state root resolves once per directory and the runs log parses only when it changes', () => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-state-cache-'))
+  try {
+    assert.throws(() => factoryStatePath(directory, 'x'), /Git checkout/)
+    execFileSync('git', ['init', '-q'], { cwd: directory })
+    // A failed lookup is not cached: the checkout created afterwards is found.
+    const path = factoryStatePath(directory, 'runs.jsonl')
+    assert.equal(factoryStatePath(directory, 'runs.jsonl'), path)
+    assert.deepEqual(readRuns(directory), [])
+    mkdirSync(join(path, '..'), { recursive: true })
+    appendFileSync(path, `${JSON.stringify({ issue: 'a' })}\n`)
+    const first = readRuns(directory)
+    assert.equal(first.length, 1)
+    assert.equal(readRuns(directory), first, 'an unchanged log is not parsed again')
+    appendFileSync(path, `${JSON.stringify({ issue: 'b' })}\n`)
+    assert.deepEqual(readJsonLinesCached(path).map((run) => run.issue), ['a', 'b'])
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('the non-blocking Beads read refuses write commands', async () => {
+  await assert.rejects(runBeadsRead('.', ['close', 'x']), /not a read/)
 })

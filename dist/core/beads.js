@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { factoryStatePath } from './state.js';
@@ -96,6 +96,46 @@ export function runBeads(directory, args) {
     catch {
         throw new Error('Beads returned invalid JSON; check issue ownership before retrying.');
     }
+}
+// A read-only `bd` call that does not block the event loop: epic automation reads every tick while agents stream
+// output, and `bd` takes a few hundred milliseconds to start.
+export function runBeadsRead(directory, args) {
+    if (!READ_ONLY.has(args[0] ?? ''))
+        return Promise.reject(new Error(`bd ${args[0] ?? ''} is not a read.`));
+    return new Promise((resolve, reject) => {
+        execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+            if (error)
+                return reject(new Error('Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.'));
+            try {
+                resolve(JSON.parse(stdout));
+            }
+            catch {
+                reject(new Error('Beads returned invalid JSON; check issue ownership before retrying.'));
+            }
+        });
+    });
+}
+/** `show` without blocking the event loop. */
+export async function readBeadsIssueAsync(directory, key) {
+    const data = await runBeadsRead(directory, ['show', key, '--json', '--readonly', '--sandbox']);
+    const issues = Array.isArray(data) ? data : [data];
+    if (issues.length !== 1)
+        throw new Error('Beads did not return exactly one issue.');
+    return issues[0];
+}
+/** An epic's children, closed ones included, without blocking the event loop. */
+export async function listBeadsChildrenAsync(directory, epic) {
+    const data = await runBeadsRead(directory, ['children', epic, '--json', '--readonly', '--sandbox']);
+    if (!Array.isArray(data))
+        throw new Error('Beads returned an invalid child list.');
+    return data;
+}
+/** The epic's ready descendants, without blocking the event loop. */
+export async function listReadyChildrenAsync(directory, epic) {
+    const data = await runBeadsRead(directory, ['ready', '--parent', epic, '--json', '--readonly', '--sandbox', '--limit', '0']);
+    if (!Array.isArray(data))
+        throw new Error('Beads returned an invalid ready queue.');
+    return data;
 }
 /** Reuses `show` answers for a few seconds; cleared on process restart. Writes are not cached here. */
 export function cachedBeadsShow(show, ttlMs = 3000, now = Date.now) {

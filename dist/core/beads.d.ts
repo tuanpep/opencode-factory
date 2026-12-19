@@ -12,6 +12,13 @@ export declare function beadsVersionWarning(output: string | undefined): string 
 /** Runs `bd --version` and returns its output, or undefined when bd is missing or fails. */
 export declare function readBeadsVersion(directory: string): string | undefined;
 export declare function runBeads(directory: string, args: string[]): unknown;
+export declare function runBeadsRead(directory: string, args: string[]): Promise<unknown>;
+/** `show` without blocking the event loop. */
+export declare function readBeadsIssueAsync(directory: string, key: string): Promise<BeadsIssue>;
+/** An epic's children, closed ones included, without blocking the event loop. */
+export declare function listBeadsChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]>;
+/** The epic's ready descendants, without blocking the event loop. */
+export declare function listReadyChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]>;
 /** Reuses `show` answers for a few seconds; cleared on process restart. Writes are not cached here. */
 export declare function cachedBeadsShow(show: BeadsClient['show'], ttlMs?: number, now?: () => number): BeadsClient['show'];
 export declare function readBeadsIssue(directory: string, key: string): BeadsIssue;

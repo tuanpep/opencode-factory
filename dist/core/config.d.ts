@@ -30,6 +30,11 @@ export interface FactoryConfig {
     integrate?: string[] | undefined;
     /** Epic children building at once under `factory auto`, each in its own worktree. */
     autoConcurrency: number;
+    /**
+     * Agents at once on this machine, across every Factory process (`factory run`, the daemon, each `factory auto`).
+     * FACTORY_MAX_RUNS overrides it on one machine.
+     */
+    maxRuns: number;
     /** Failed merges (conflict or failed check) before a child waits for a person. */
     maxMergeAttempts: number;
     /** Globs a child may change only with a person's approval before it merges. */

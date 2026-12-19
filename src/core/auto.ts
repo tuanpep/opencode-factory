@@ -2,9 +2,10 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pendingApprovals } from './approvals.ts'
-import { claimBeadsIssueAs, isIssueID, listBeadsChildren, listReadyChildren, realBeads, reopenBeadsIssue, validateSwarm, type SwarmPlan } from './beads.ts'
+import { claimBeadsIssueAs, isIssueID, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, realBeads, reopenBeadsIssue, validateSwarm, type SwarmPlan } from './beads.ts'
 import { decideApproval, moveIssue, parseVerdict, phaseOf } from './board.ts'
 import { readFactoryConfig, type FactoryConfig, type ShipConfig } from './config.ts'
+import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
 import { isAbsolute } from './git.ts'
 import { realFiles } from './intake.ts'
 import { writeJsonAtomic } from './json.ts'
@@ -91,8 +92,9 @@ export interface AutoBeads extends BeadsClient {
   reopen(directory: string, key: string, reason: string): MaybePromise<void>
 }
 
+// Reads spawn `bd` asynchronously, so the scheduler (and the web board) keep serving running agents meanwhile.
 export const realAutoBeads: AutoBeads = {
-  ...realBeads, children: listBeadsChildren, ready: listReadyChildren, claimAs: claimBeadsIssueAs, swarm: validateSwarm, reopen: reopenBeadsIssue,
+  ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarm, reopen: reopenBeadsIssue,
 }
 
 export type Log = (line: string) => void
@@ -109,6 +111,8 @@ export interface AutoDeps {
   gh?: Gh
   /** `git` for push and branch delete in the ship step; tests may pass a fake. */
   gitNet?: GitNet
+  /** The machine's run slots, shared with every other Factory process; tests pass their own pool. */
+  slots?: RunSlots
 }
 
 const AUTO_AGENT = 'factory-auto'
@@ -248,7 +252,7 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
     if (phase && !state?.children[child.id]) problems.push(`${child.id} is already on the Factory board (${phase}); finish it there or remove its factory: label first.`)
   }
   const byID = new Map(all.map((child) => [child.id, child]))
-  const lines = [`Epic ${epic}: ${issue.title ?? ''}`, `${open.length} open of ${all.length} child issue(s); at most ${swarm.max_parallelism} in parallel, ${config.autoConcurrency} at once by config.`, '']
+  const lines = [`Epic ${epic}: ${issue.title ?? ''}`, `${open.length} open of ${all.length} child issue(s); at most ${swarm.max_parallelism} in parallel, ${config.autoConcurrency} at once by config, and at most ${machineRunSlots(config).max} agent(s) at once on this machine (maxRuns, shared by every Factory run).`, '']
   for (const front of swarm.ready_fronts ?? []) {
     lines.push(`Wave ${front.wave + 1}:`)
     for (const id of front.issues) {
@@ -344,6 +348,21 @@ interface Runtime {
   merging: Promise<void> | undefined
   noted: Set<string>
   wake: () => void
+  slots: RunSlots
+  /** Set by a pass that had work to start but no free machine slot; the epic keeps polling instead of stopping. */
+  slotWait: boolean
+}
+
+// A machine slot for one phase run. Another epic, the daemon, or a manual run may hold them all; then this epic waits.
+function takeSlot(rt: Runtime, issue: string, phase: string): (() => void) | undefined {
+  const release = rt.slots.tryAcquire(`${rt.epic}/${issue} ${phase}`)
+  if (release) {
+    rt.noted.delete('slots-wait')
+    return release
+  }
+  rt.slotWait = true
+  note(rt, 'slots-wait', `${issue} waits for a run slot. ${describeRunSlots(rt.slots)}`)
+  return undefined
 }
 
 function note(rt: Runtime, key: string, line: string): void {
@@ -440,9 +459,10 @@ This issue is one child of epic ${state.epic} (${state.title.replace(/\s+/g, ' '
   return `${common}\n`
 }
 
-function startPhase(rt: Runtime, state: AutoState, child: ChildState, phase: string): void {
+function startPhase(rt: Runtime, state: AutoState, child: ChildState, phase: string, release: () => void): void {
   const job = rt
     .runPhase(rt.directory, child.issue, {
+      runSlot: 'held',
       workdir: child.worktree,
       runEnv: { FACTORY_SLOT: String(child.slot), FACTORY_EPIC: state.epic },
       overrides: { config: rt.config, buildPrompt: (input: PromptInput) => `${buildPrompt(input)}\n${epicSection(state, child, input.phase, rt.config)}` },
@@ -450,6 +470,7 @@ function startPhase(rt: Runtime, state: AutoState, child: ChildState, phase: str
     .then((run) => rt.log(`${child.issue} ${phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
     .catch((error: unknown) => rt.log(`${child.issue} ${phase}: ${errorMessage(error)}`))
     .finally(() => {
+      release()
       rt.running.delete(child.issue)
       rt.wake()
     })
@@ -464,7 +485,7 @@ function freeSlot(state: AutoState): number {
   return slot
 }
 
-async function startChild(rt: Runtime, state: AutoState, issue: BeadsIssue): Promise<boolean> {
+async function startChild(rt: Runtime, state: AutoState, issue: BeadsIssue, release: () => void): Promise<boolean> {
   const claims = parseClaims(issue.description)
   try {
     await rt.beads.claimAs(rt.directory, issue.id, `${AUTO_AGENT}-${state.epic}`)
@@ -499,7 +520,7 @@ async function startChild(rt: Runtime, state: AutoState, issue: BeadsIssue): Pro
     hold(rt, child, `could not set up its worktree: ${errorMessage(error)}`)
     return false
   }
-  startPhase(rt, state, child, 'building')
+  startPhase(rt, state, child, 'building', release)
   return true
 }
 
@@ -521,7 +542,11 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
     rt.log(`Plan approval now covers ${added.join(', ')}.`)
   }
   applyReleases(rt)
+  rt.slotWait = false
   const state = rt.state
+  // Both reads spawn `bd`; run them together. The ready queue only matters while a slot is free.
+  const readyRead = rt.running.size < rt.config.autoConcurrency ? Promise.resolve(rt.beads.ready(rt.directory, rt.epic)) : undefined
+  readyRead?.catch(() => {})
   const all = (await rt.beads.children(rt.directory, rt.epic)).filter(isWorkItem)
   const byID = new Map(all.map((issue) => [issue.id, issue]))
   const approvals = pendingApprovals(rt.directory)
@@ -599,7 +624,10 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
         hold(rt, child, `${rt.config.maxAttempts} ${phase} run(s) ended without an outcome; see factory status for logs.`)
         continue
       }
-      if (rt.running.size < rt.config.autoConcurrency) startPhase(rt, state, child, phase)
+      if (rt.running.size < rt.config.autoConcurrency) {
+        const release = takeSlot(rt, child.issue, phase)
+        if (release) startPhase(rt, state, child, phase, release)
+      }
       continue
     }
     if (isWorkingPhase(phase) || phase === 'intake') {
@@ -613,7 +641,7 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
   }
 
   const running = () => [...rt.running.keys()].map((id) => state.children[id]).filter((child): child is ChildState => Boolean(child))
-  const ready = (await rt.beads.ready(rt.directory, rt.epic))
+  const ready = (rt.running.size < rt.config.autoConcurrency ? await (readyRead ?? rt.beads.ready(rt.directory, rt.epic)) : [])
     .filter((issue) => isWorkItem(issue) && issue.status !== 'closed' && !state.children[issue.id])
     .sort((a, b) => Number(a.priority ?? 2) - Number(b.priority ?? 2) || a.id.localeCompare(b.id))
   for (const issue of ready) {
@@ -640,7 +668,10 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
       note(rt, `clash:${issue.id}:${clash.issue}`, `${issue.id} waits for ${clash.issue}: their Files: claims overlap.`)
       continue
     }
-    if (await startChild(rt, state, issue)) started.push(issue.id)
+    const release = takeSlot(rt, issue.id, 'building')
+    if (!release) break
+    if (await startChild(rt, state, issue, release)) started.push(issue.id)
+    else release()
   }
 
   if (!rt.merging && rt.queue.length) {
@@ -658,7 +689,7 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
     const child = state.children[issue.id]
     return issue.status === 'closed' && (!child || child.merged || child.dropped)
   })
-  const busy = rt.running.size > 0 || rt.merging !== undefined || rt.queue.length > 0 || started.length > 0
+  const busy = rt.running.size > 0 || rt.merging !== undefined || rt.queue.length > 0 || started.length > 0 || rt.slotWait
   return { finished: settled && !busy, waiting: !settled && !busy, started }
 }
 
@@ -803,6 +834,8 @@ export interface AutoSummary {
 // Runs an approved epic until every child has landed, or until nothing can move without a person.
 export async function runAuto(directory: string, epic: string, { intervalSeconds = 15, signal, ...deps }: AutoRunOptions = {}): Promise<AutoSummary> {
   if (!readAutoState(directory, epic)) throw new Error(`${epic} has no approved automation. Run factory auto ${epic} at a terminal first.`)
+  const config = deps.config ?? readFactoryConfig(directory, { requireTest: false })
+  const slots = deps.slots ?? machineRunSlots(config)
   const unlock = lockEpic(directory, epic)
   let wakeUp: () => void = () => {}
   const rt: Runtime = {
@@ -810,7 +843,7 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
     directory,
     toplevel: mustGit(directory, ['rev-parse', '--show-toplevel']).trim(),
     epic,
-    config: deps.config ?? readFactoryConfig(directory, { requireTest: false }),
+    config,
     beads: deps.beads ?? realAutoBeads,
     runPhase: deps.runPhase ?? runPhase,
     runCommand: deps.runCommand ?? runCommand,
@@ -821,6 +854,8 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
     merging: undefined,
     noted: new Set(),
     wake: () => wakeUp(),
+    slots,
+    slotWait: false,
   }
   let finished = false
   const stopFile = stopPath(directory, epic)
@@ -831,6 +866,7 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
     rt.log('Stop requested; letting running agents finish.')
     return true
   }
+  rt.log(`${epic}: up to ${rt.config.autoConcurrency} agent(s) for this epic. ${describeRunSlots(slots)}`)
   try {
     while (!signal?.aborted) {
       if (stopRequested()) break
@@ -1005,10 +1041,12 @@ const releasesPath = (directory: string, epic: string) => factoryStatePath(direc
 function applyReleases(rt: Runtime): void {
   const dir = releasesPath(rt.directory, rt.epic)
   if (!existsSync(dir)) return
+  let changed = false
   for (const name of readdirSync(dir)) {
     const child = rt.state.children[name]
     rmSync(join(dir, name), { force: true })
     if (!child) continue
+    changed = true
     child.hold = undefined
     child.holdKind = undefined
     child.released = true
@@ -1016,7 +1054,7 @@ function applyReleases(rt: Runtime): void {
     rt.noted.clear()
     rt.log(`${name} released by a person.`)
   }
-  save(rt)
+  if (changed) save(rt)
 }
 
 /** CLI form for clearing a held child under epic automation. */

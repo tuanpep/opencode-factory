@@ -5,11 +5,12 @@ import { fileURLToPath } from 'node:url'
 import { isIssueID, readBeadsIssue } from './beads.ts'
 import { BOARD, phaseOf } from './board.ts'
 import { readFactoryConfig, type FactoryConfig, type Runner } from './config.ts'
-import { appendJsonLine, readJsonLines } from './json.ts'
+import { appendJsonLine } from './json.ts'
 import { spawnGroup } from './process.ts'
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity, type RunActivity } from './activity.ts'
 import { createSessionLog } from './session-log.ts'
-import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from './state.ts'
+import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
+import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.ts'
 import { errorCode, type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type RunResult, type RunUsage, type WorkingPhase } from './types.ts'
 
 const here = fileURLToPath(import.meta.url)
@@ -217,7 +218,7 @@ export function readActiveRuns(directory: string): ActiveRun[] {
 }
 
 export function readRuns(directory: string): RunRecord[] {
-  return readJsonLines<RunRecord>(factoryStatePath(directory, 'runs.jsonl'))
+  return readJsonLinesCached<RunRecord>(factoryStatePath(directory, 'runs.jsonl'))
 }
 
 function recordRun(directory: string, run: RunRecord): void {
@@ -307,10 +308,12 @@ export interface RunPhaseOptions {
   workdir?: string
   /** Extra variables for this run, such as FACTORY_SLOT. */
   runEnv?: Record<string, string>
+  /** The machine's run slots. A caller that already holds a slot for this run passes 'held'. */
+  runSlot?: RunSlots | 'held'
 }
 
 // Runs the issue's current phase once with the configured agent command and reports what happened.
-export async function runPhase(directory: string, issueID: string, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {} }: RunPhaseOptions = {}): Promise<RunRecord> {
+export async function runPhase(directory: string, issueID: string, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {}, runSlot }: RunPhaseOptions = {}): Promise<RunRecord> {
   if (!isIssueID(issueID)) throw new Error('Factory needs a Beads issue ID.')
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
   const runner = config.runner
@@ -323,6 +326,17 @@ export async function runPhase(directory: string, issueID: string, { overrides =
   if (!isWorkingPhase(phase)) throw new Error(`${issueID} is in ${phase}, which waits for a person; nothing runs there.`)
   const unlock = lockIssue(directory, issueID)
   if (!unlock) throw new Error(`A Factory run for ${issueID} is already in progress.`)
+  let freeSlot: (() => void) | undefined
+  if (runSlot !== 'held') {
+    try {
+      const slots = runSlot ?? machineRunSlots(config, env)
+      freeSlot = slots.tryAcquire(`${issueID} ${phase}`)
+      if (!freeSlot) throw new RunSlotsBusyError(slots)
+    } catch (error) {
+      unlock()
+      throw error
+    }
+  }
   const id = `run-${now().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)}-${randomBytes(3).toString('hex')}`
   const runs = runsDirectory(directory)
   const promptFile = join(runs, `${id}.prompt.md`)
@@ -371,6 +385,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     return run
   } finally {
     rmSync(activePath(directory, issueID), { force: true })
+    freeSlot?.()
     unlock()
   }
 }

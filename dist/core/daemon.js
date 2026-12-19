@@ -3,6 +3,7 @@ import { autoManagedIssues } from './auto.js';
 import { boardBeadsShow } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig } from './config.js';
+import { describeRunSlots, machineRunSlots } from './slots.js';
 import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.js';
 import { readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
@@ -57,6 +58,7 @@ export async function tick(directory, { running = new Map(), overrides = {}, log
     const started = [];
     // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.
     const managed = autoManagedIssues(directory);
+    const slots = overrides.slots ?? machineRunSlots(config);
     for (const card of runnable(board, config)) {
         if (running.size >= config.concurrency)
             break;
@@ -64,13 +66,22 @@ export async function tick(directory, { running = new Map(), overrides = {}, log
             continue;
         if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building'))
             continue;
+        // The machine's slots are shared with epic automation and manual runs; a full pool waits for the next pass.
+        const release = slots.tryAcquire(`${card.id} ${card.phase}`);
+        if (!release) {
+            log(`${card.id} waits for a run slot. ${describeRunSlots(slots)}`);
+            break;
+        }
         const job = { phase: card.phase, promise: undefined };
         running.set(card.id, job);
         log(`run ${card.id} (${card.phase})`);
-        job.promise = (overrides.runPhase ?? runPhase)(directory, card.id, { overrides: { config } })
+        job.promise = (overrides.runPhase ?? runPhase)(directory, card.id, { overrides: { config }, runSlot: 'held' })
             .then((run) => log(`${card.id} ${card.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
             .catch((error) => log(`${card.id} ${card.phase}: ${errorMessage(error)}`))
-            .finally(() => running.delete(card.id));
+            .finally(() => {
+            release();
+            running.delete(card.id);
+        });
         started.push(card.id);
     }
     return { started, board };
