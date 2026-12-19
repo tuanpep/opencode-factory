@@ -235,6 +235,9 @@ test('ownership refresh and explicit reconciliation preserve custom files', () =
     writeFileSync(join(destination, 'agents', 'edited.md'), 'custom')
     writeFileSync(join(agents, 'owned.md'), 'two')
     writeFileSync(join(agents, 'legacy.md'), 'two')
+    // Same size: a later mtime is what tells the warm-load fingerprint the sources changed, even within one millisecond.
+    const later = new Date(Date.now() + 5000)
+    for (const name of ['owned.md', 'legacy.md']) utimesSync(join(agents, name), later, later)
     installPlugins({ root, destination, plugins: ['pstack'], configure: false })
     assert.equal(readFileSync(join(destination, 'agents', 'owned.md'), 'utf8'), 'two')
     assert.equal(readFileSync(join(destination, 'agents', 'edited.md'), 'utf8'), 'custom')
