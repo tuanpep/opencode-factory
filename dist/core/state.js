@@ -62,3 +62,5 @@ export function readFactoryEvents(directory) {
     eventsCache.set(path, { mtimeMs, events });
     return events;
 }
+/** The file `factory daemon` keeps with its process ID, so the monitor can tell whether a daemon is alive. */
+export const DAEMON_FILE = 'daemon.pid';

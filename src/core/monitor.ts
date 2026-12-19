@@ -20,7 +20,8 @@ import {
 import { phaseOf } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
 import { readActiveRuns, readRuns, type ActiveRun } from './runner.ts'
-import { factoryStatePath, readFactoryEvents } from './state.ts'
+import { machineRunSlots, slotUsage, type SlotHolder } from './slots.ts'
+import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsIssue, type FactoryEvent, type RunRecord } from './types.ts'
 import { runGit } from './worktree.ts'
 
@@ -439,5 +440,66 @@ export function cachedBeads(base: AutoBeads, ttlMs = 3000, now: () => number = D
     removeLabel: write(base.removeLabel.bind(base)),
     close: write(base.close.bind(base)),
     reopen: write(base.reopen.bind(base)),
+  }
+}
+
+
+/** One run slot held by a live process. */
+export interface CapacityHolder extends SlotHolder {
+  /** The active run holding it, when the owner names an issue and phase that a run is active in. */
+  run: string | undefined
+  issue: string | undefined
+  /** The epic, when an epic automation holds the slot. */
+  epic: string | undefined
+}
+
+export interface Capacity {
+  slots: {
+    /** The limit: `maxRuns` from factory.json, or FACTORY_MAX_RUNS. */
+    limit: number
+    /** Live holders in slots 1 to `limit`. */
+    used: number
+    holders: CapacityHolder[]
+    /** Lock files of processes that have gone; the next run takes them over. */
+    stale: SlotHolder[]
+  }
+  epics: { running: number; stopped: number; total: number }
+  daemon: { alive: boolean; pid: number | undefined }
+}
+
+// Slot owners are `<issue> <phase>` (daemon, manual run) or `<epic>/<issue> <phase>` (epic automation).
+const OWNER = /^(?:(\S+)\/)?(\S+) (\S+)$/
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EPERM'
+  }
+}
+
+/** How full the machine is: run slots, epics running or stopped, and whether a daemon process is alive. */
+export function collectCapacity(directory: string, deps: MonitorDeps & { env?: NodeJS.ProcessEnv } = {}): Capacity {
+  const config = configFor(directory, deps)
+  const usage = slotUsage(machineRunSlots(config, deps.env ?? process.env))
+  const active = safe(() => readActiveRuns(directory), [] as ActiveRun[])
+  const holders = usage.holders.map((holder): CapacityHolder => {
+    const match = OWNER.exec(holder.owner)
+    const issue = match?.[2]
+    const run = active.find((item) => item.issue === issue && item.phase === match?.[3])
+    return { ...holder, run: run?.id, issue, epic: match?.[1] }
+  })
+  const summaries = safe(() => epicSummaries(directory), [] as EpicSummary[])
+  let pid: number | undefined
+  try {
+    const value = Number(readFileSync(factoryStatePath(directory, DAEMON_FILE), 'utf8'))
+    if (Number.isInteger(value) && value > 0) pid = value
+  } catch {}
+  const alive = pid !== undefined && pidAlive(pid)
+  return {
+    slots: { limit: usage.limit, used: usage.used, holders, stale: usage.stale },
+    epics: { running: summaries.filter((item) => item.running).length, stopped: summaries.filter((item) => item.stopped).length, total: summaries.length },
+    daemon: { alive, pid: alive ? pid : undefined },
   }
 }

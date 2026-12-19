@@ -23,6 +23,18 @@ export declare function runSlotsAt(dir: string, max: number, now?: () => Date): 
 export declare function machineRunSlots(config: {
     maxRuns: number;
 }, env?: NodeJS.ProcessEnv): RunSlots;
+export interface SlotUsage {
+    /** The limit this process applies. */
+    limit: number;
+    /** Live holders in slots 1 to `limit`. */
+    used: number;
+    /** Every live holder, including slots past the limit that another checkout's larger limit uses. */
+    holders: SlotHolder[];
+    /** Lock files left by a process that has gone: not counted, and the next run takes them over. */
+    stale: SlotHolder[];
+}
+/** A read-only look at the pool: live and stale holders, without taking or clearing a slot. */
+export declare function slotUsage(slots: RunSlots): SlotUsage;
 export declare function describeRunSlots(slots: RunSlots): string;
 export declare class RunSlotsBusyError extends Error {
     constructor(slots: RunSlots);

@@ -182,6 +182,15 @@ test('each v1 read route answers with its shape', async () => {
     assert.match((await read('/api/v1/runs/run-20261219000000-ffffff/trace')).type, /application\/json/)
     assert.equal((await read('/api/v1/runs/not-a-run/trace')).status, 400)
 
+    const capacity = await read('/api/v1/capacity')
+    assert.equal(capacity.status, 200)
+    assert.deepEqual(Object.keys(capacity.json).sort(), ['daemon', 'epics', 'slots'])
+    assert.equal(typeof capacity.json.slots.limit, 'number')
+    assert.ok(Array.isArray(capacity.json.slots.holders) && Array.isArray(capacity.json.slots.stale))
+    assert.equal(capacity.json.epics.total, 1)
+    assert.equal(capacity.json.daemon.alive, false)
+    assert.equal((await read('/api/v1/capacity/extra')).status, 404)
+
     const epics = (await read('/api/v1/epics')).json
     assert.equal(epics.length, 1)
     assert.equal(epics[0].state.epic, 'epic-1')

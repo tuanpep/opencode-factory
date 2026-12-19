@@ -1,3 +1,4 @@
+import { rmSync, writeFileSync } from 'node:fs'
 import { pendingApprovals } from './approvals.ts'
 import { autoManagedIssues } from './auto.ts'
 import { boardBeadsShow, readBeadsIssuesAsync } from './beads.ts'
@@ -5,7 +6,7 @@ import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
 import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.ts'
-import { readFactoryEvents } from './state.ts'
+import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts'
 
 export interface Card {
@@ -169,19 +170,33 @@ export interface DaemonOptions {
 
 export async function runDaemon(directory: string, { intervalSeconds = 30, once = false, signal, log = console.log, overrides = {} }: DaemonOptions = {}): Promise<void> {
   const running = new Map<string, Job>()
-  do {
+  // A pid file lets the console say whether a daemon is alive. A `--once` pass is not a daemon.
+  let pidFile: string | undefined
+  if (!once) {
     try {
-      await tick(directory, { running, overrides, log })
-    } catch (error) {
-      log(`tick failed: ${errorMessage(error)}`)
+      pidFile = factoryStatePath(directory, DAEMON_FILE)
+      writeFileSync(pidFile, `${process.pid}\n`)
+    } catch {
+      pidFile = undefined
     }
-    if (once) break
-    await new Promise<void>((resolve) => {
-      const timer = setTimeout(resolve, intervalSeconds * 1000)
-      signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
-    })
-  } while (!signal?.aborted)
-  await Promise.allSettled([...running.values()].map((job) => job.promise))
+  }
+  try {
+    do {
+      try {
+        await tick(directory, { running, overrides, log })
+      } catch (error) {
+        log(`tick failed: ${errorMessage(error)}`)
+      }
+      if (once) break
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, intervalSeconds * 1000)
+        signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })
+      })
+    } while (!signal?.aborted)
+    await Promise.allSettled([...running.values()].map((job) => job.promise))
+  } finally {
+    if (pidFile) rmSync(pidFile, { force: true })
+  }
 }
 
 export const BOARD_PHASES: { phase: Phase; name: string; kind: PhaseKind }[] = PHASES.map((phase) => ({ phase, name: BOARD[phase].name, kind: BOARD[phase].kind }))

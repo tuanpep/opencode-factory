@@ -113,6 +113,23 @@ export function runSlotsAt(dir, max, now = () => new Date()) {
 export function machineRunSlots(config, env = process.env) {
     return runSlotsAt(runSlotsDirFrom(env), maxRunsFrom(env, config.maxRuns));
 }
+/** A read-only look at the pool: live and stale holders, without taking or clearing a slot. */
+export function slotUsage(slots) {
+    const live = slots.holders();
+    const liveSlots = new Set(live.map((holder) => holder.slot));
+    let names = [];
+    try {
+        names = readdirSync(slots.dir);
+    }
+    catch { }
+    const stale = names
+        .map((name) => /^(\d+)\.lock$/.exec(name))
+        .filter((match) => match !== null && !liveSlots.has(Number(match[1])))
+        .map((match) => readHolder(join(slots.dir, match[0]), Number(match[1])))
+        .filter((holder) => holder !== undefined)
+        .sort((a, b) => a.slot - b.slot);
+    return { limit: slots.max, used: live.filter((holder) => holder.slot <= slots.max).length, holders: live, stale };
+}
 export function describeRunSlots(slots) {
     const holders = slots.holders();
     const busy = holders.filter((holder) => holder.slot <= slots.max);

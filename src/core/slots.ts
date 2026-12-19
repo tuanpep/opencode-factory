@@ -127,6 +127,34 @@ export function machineRunSlots(config: { maxRuns: number }, env: NodeJS.Process
   return runSlotsAt(runSlotsDirFrom(env), maxRunsFrom(env, config.maxRuns))
 }
 
+export interface SlotUsage {
+  /** The limit this process applies. */
+  limit: number
+  /** Live holders in slots 1 to `limit`. */
+  used: number
+  /** Every live holder, including slots past the limit that another checkout's larger limit uses. */
+  holders: SlotHolder[]
+  /** Lock files left by a process that has gone: not counted, and the next run takes them over. */
+  stale: SlotHolder[]
+}
+
+/** A read-only look at the pool: live and stale holders, without taking or clearing a slot. */
+export function slotUsage(slots: RunSlots): SlotUsage {
+  const live = slots.holders()
+  const liveSlots = new Set(live.map((holder) => holder.slot))
+  let names: string[] = []
+  try {
+    names = readdirSync(slots.dir)
+  } catch {}
+  const stale = names
+    .map((name) => /^(\d+)\.lock$/.exec(name))
+    .filter((match): match is RegExpExecArray => match !== null && !liveSlots.has(Number(match[1])))
+    .map((match) => readHolder(join(slots.dir, match[0]), Number(match[1])))
+    .filter((holder): holder is SlotHolder => holder !== undefined)
+    .sort((a, b) => a.slot - b.slot)
+  return { limit: slots.max, used: live.filter((holder) => holder.slot <= slots.max).length, holders: live, stale }
+}
+
 export function describeRunSlots(slots: RunSlots): string {
   const holders = slots.holders()
   const busy = holders.filter((holder) => holder.slot <= slots.max)

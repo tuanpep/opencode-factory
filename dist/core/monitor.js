@@ -6,7 +6,8 @@ import { autoManagedIssues, autoRunning, epicShippingPending, previewEpic, readA
 import { phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { readActiveRuns, readRuns } from './runner.js';
-import { factoryStatePath, readFactoryEvents } from './state.js';
+import { machineRunSlots, slotUsage } from './slots.js';
+import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
 import { runGit } from './worktree.js';
 /** Epic children whose review approval the merge queue settles itself; they are not waiting for a person. */
@@ -351,5 +352,42 @@ export function cachedBeads(base, ttlMs = 3000, now = Date.now) {
         removeLabel: write(base.removeLabel.bind(base)),
         close: write(base.close.bind(base)),
         reopen: write(base.reopen.bind(base)),
+    };
+}
+// Slot owners are `<issue> <phase>` (daemon, manual run) or `<epic>/<issue> <phase>` (epic automation).
+const OWNER = /^(?:(\S+)\/)?(\S+) (\S+)$/;
+function pidAlive(pid) {
+    try {
+        process.kill(pid, 0);
+        return true;
+    }
+    catch (error) {
+        return error.code === 'EPERM';
+    }
+}
+/** How full the machine is: run slots, epics running or stopped, and whether a daemon process is alive. */
+export function collectCapacity(directory, deps = {}) {
+    const config = configFor(directory, deps);
+    const usage = slotUsage(machineRunSlots(config, deps.env ?? process.env));
+    const active = safe(() => readActiveRuns(directory), []);
+    const holders = usage.holders.map((holder) => {
+        const match = OWNER.exec(holder.owner);
+        const issue = match?.[2];
+        const run = active.find((item) => item.issue === issue && item.phase === match?.[3]);
+        return { ...holder, run: run?.id, issue, epic: match?.[1] };
+    });
+    const summaries = safe(() => epicSummaries(directory), []);
+    let pid;
+    try {
+        const value = Number(readFileSync(factoryStatePath(directory, DAEMON_FILE), 'utf8'));
+        if (Number.isInteger(value) && value > 0)
+            pid = value;
+    }
+    catch { }
+    const alive = pid !== undefined && pidAlive(pid);
+    return {
+        slots: { limit: usage.limit, used: usage.used, holders, stale: usage.stale },
+        epics: { running: summaries.filter((item) => item.running).length, stopped: summaries.filter((item) => item.stopped).length, total: summaries.length },
+        daemon: { alive, pid: alive ? pid : undefined },
     };
 }

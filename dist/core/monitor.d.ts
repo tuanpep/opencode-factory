@@ -2,6 +2,7 @@ import { type RunActivity } from './activity.ts';
 import { spawnAutoDetached, type AutoBeads, type AutoState, type ChildState, type EpicPreview } from './auto.ts';
 import { type FactoryConfig } from './config.ts';
 import { type ActiveRun } from './runner.ts';
+import { type SlotHolder } from './slots.ts';
 import { type Approval, type BeadsIssue, type FactoryEvent, type RunRecord } from './types.ts';
 export interface MonitorDeps {
     beads?: AutoBeads;
@@ -98,3 +99,35 @@ export interface WebStart {
 }
 export declare function approveAndStart(directory: string, epic: string, { spawn, ...deps }?: WebStart): Promise<string>;
 export declare function cachedBeads(base: AutoBeads, ttlMs?: number, now?: () => number): AutoBeads;
+/** One run slot held by a live process. */
+export interface CapacityHolder extends SlotHolder {
+    /** The active run holding it, when the owner names an issue and phase that a run is active in. */
+    run: string | undefined;
+    issue: string | undefined;
+    /** The epic, when an epic automation holds the slot. */
+    epic: string | undefined;
+}
+export interface Capacity {
+    slots: {
+        /** The limit: `maxRuns` from factory.json, or FACTORY_MAX_RUNS. */
+        limit: number;
+        /** Live holders in slots 1 to `limit`. */
+        used: number;
+        holders: CapacityHolder[];
+        /** Lock files of processes that have gone; the next run takes them over. */
+        stale: SlotHolder[];
+    };
+    epics: {
+        running: number;
+        stopped: number;
+        total: number;
+    };
+    daemon: {
+        alive: boolean;
+        pid: number | undefined;
+    };
+}
+/** How full the machine is: run slots, epics running or stopped, and whether a daemon process is alive. */
+export declare function collectCapacity(directory: string, deps?: MonitorDeps & {
+    env?: NodeJS.ProcessEnv;
+}): Capacity;

@@ -10,7 +10,7 @@ import { isIssueID } from './beads.js';
 import { decideApproval } from './board.js';
 import { DEFAULT_GUARDED_PATHS } from './config.js';
 import { collectBoard } from './daemon.js';
-import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
+import { approveAndStart, autoDecidedIssues, cachedBeads, collectCapacity, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { readRuns } from './runner.js';
 import { readRunTrace } from './trace.js';
 import { readSettings, saveSettings, settingsFromForm } from './settings.js';
@@ -349,6 +349,10 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                     if (parts.length !== 1)
                         break;
                     return json(200, await loadBoard(directory));
+                case 'capacity':
+                    if (parts.length !== 1)
+                        break;
+                    return json(200, collectCapacity(directory, deps));
                 case 'stream':
                     if (parts.length !== 1)
                         break;

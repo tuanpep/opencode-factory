@@ -1,13 +1,13 @@
 import type { RunActivity } from './activity.ts';
 import type { AutoState, ChildState } from './auto.ts';
 import type { Board, Card } from './daemon.ts';
-import type { EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts';
+import type { Capacity, CapacityHolder, EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts';
 import type { ActiveRun } from './runner.ts';
 import type { ShipState } from './ship.ts';
 import type { RunTrace, SpanKind, SpanStatus, TraceSpan } from './trace.ts';
 import type { Approval, FactoryEvent, RunRecord } from './types.ts';
 export declare const API_VERSION = 1;
-export type { ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord, ShipState, SpanKind, SpanStatus, TraceSpan };
+export type { CapacityHolder, ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord, ShipState, SpanKind, SpanStatus, TraceSpan };
 /** GET /api/v1/health */
 export interface HealthResponse {
     version: typeof API_VERSION;
@@ -30,6 +30,8 @@ export type EpicResponse = EpicView;
 export type IssueResponse = IssueView;
 /** GET /api/v1/runs/{id}/trace: the run's model steps and tool calls as spans, oldest first, capped at `MAX_SPANS`. */
 export type RunTraceResponse = RunTrace;
+/** GET /api/v1/capacity: run slots used and the limit (with the run holding each), epics running or stopped, and the daemon. */
+export type CapacityResponse = Capacity;
 /** Oldest first, filtered by `since`, `issue`, and `limit` (the newest `limit` that match). */
 export type EventsResponse = FactoryEvent[];
 /** A board move that happened (not a pending or rejected approval). */

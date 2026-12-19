@@ -1,3 +1,4 @@
+import { rmSync, writeFileSync } from 'node:fs';
 import { pendingApprovals } from './approvals.js';
 import { autoManagedIssues } from './auto.js';
 import { boardBeadsShow, readBeadsIssuesAsync } from './beads.js';
@@ -5,7 +6,7 @@ import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
 import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
-import { readFactoryEvents } from './state.js';
+import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
 const emptyColumns = () => Object.fromEntries(PHASES.map((phase) => [phase, []]));
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
@@ -119,20 +120,37 @@ export async function tick(directory, { running = new Map(), overrides = {}, log
 }
 export async function runDaemon(directory, { intervalSeconds = 30, once = false, signal, log = console.log, overrides = {} } = {}) {
     const running = new Map();
-    do {
+    // A pid file lets the console say whether a daemon is alive. A `--once` pass is not a daemon.
+    let pidFile;
+    if (!once) {
         try {
-            await tick(directory, { running, overrides, log });
+            pidFile = factoryStatePath(directory, DAEMON_FILE);
+            writeFileSync(pidFile, `${process.pid}\n`);
         }
-        catch (error) {
-            log(`tick failed: ${errorMessage(error)}`);
+        catch {
+            pidFile = undefined;
         }
-        if (once)
-            break;
-        await new Promise((resolve) => {
-            const timer = setTimeout(resolve, intervalSeconds * 1000);
-            signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
-        });
-    } while (!signal?.aborted);
-    await Promise.allSettled([...running.values()].map((job) => job.promise));
+    }
+    try {
+        do {
+            try {
+                await tick(directory, { running, overrides, log });
+            }
+            catch (error) {
+                log(`tick failed: ${errorMessage(error)}`);
+            }
+            if (once)
+                break;
+            await new Promise((resolve) => {
+                const timer = setTimeout(resolve, intervalSeconds * 1000);
+                signal?.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
+            });
+        } while (!signal?.aborted);
+        await Promise.allSettled([...running.values()].map((job) => job.promise));
+    }
+    finally {
+        if (pidFile)
+            rmSync(pidFile, { force: true });
+    }
 }
 export const BOARD_PHASES = PHASES.map((phase) => ({ phase, name: BOARD[phase].name, kind: BOARD[phase].kind }));

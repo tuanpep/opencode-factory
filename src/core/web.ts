@@ -10,7 +10,7 @@ import { isIssueID } from './beads.ts'
 import { decideApproval } from './board.ts'
 import { DEFAULT_GUARDED_PATHS, type FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
-import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
+import { approveAndStart, autoDecidedIssues, cachedBeads, collectCapacity, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
 import { readRuns } from './runner.ts'
 import { readRunTrace } from './trace.ts'
 import { readSettings, saveSettings, settingsFromForm, type SaveSettingsResult } from './settings.ts'
@@ -359,6 +359,9 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         case 'board':
           if (parts.length !== 1) break
           return json(200, await loadBoard(directory))
+        case 'capacity':
+          if (parts.length !== 1) break
+          return json(200, collectCapacity(directory, deps))
         case 'stream':
           if (parts.length !== 1) break
           if (openStreams() >= MAX_STREAMS) return fail(503, 'Too many open streams.')
