@@ -12,6 +12,7 @@ import { DEFAULT_GUARDED_PATHS } from './config.js';
 import { collectBoard } from './daemon.js';
 import { approveAndStart, autoDecidedIssues, cachedBeads, collectCapacity, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { readRuns } from './runner.js';
+import { parseSince, readStats } from './stats.js';
 import { readRunTrace } from './trace.js';
 import { readSettings, saveSettings, settingsFromForm } from './settings.js';
 import { readFactoryEvents } from './state.js';
@@ -353,6 +354,21 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                     if (parts.length !== 1)
                         break;
                     return json(200, collectCapacity(directory, deps));
+                case 'stats': {
+                    if (parts.length !== 1)
+                        break;
+                    const by = url.searchParams.get('by') ?? 'phase';
+                    if (by !== 'phase' && by !== 'day')
+                        return fail(400, 'by must be phase or day.');
+                    let since;
+                    try {
+                        since = parseSince(url.searchParams.get('since') ?? undefined);
+                    }
+                    catch (error) {
+                        return fail(400, errorMessage(error));
+                    }
+                    return json(200, readStats(directory, { since, by }));
+                }
                 case 'stream':
                     if (parts.length !== 1)
                         break;

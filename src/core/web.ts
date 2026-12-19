@@ -12,6 +12,7 @@ import { DEFAULT_GUARDED_PATHS, type FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
 import { approveAndStart, autoDecidedIssues, cachedBeads, collectCapacity, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
 import { readRuns } from './runner.ts'
+import { parseSince, readStats } from './stats.ts'
 import { readRunTrace } from './trace.ts'
 import { readSettings, saveSettings, settingsFromForm, type SaveSettingsResult } from './settings.ts'
 import { readFactoryEvents } from './state.ts'
@@ -362,6 +363,18 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         case 'capacity':
           if (parts.length !== 1) break
           return json(200, collectCapacity(directory, deps))
+        case 'stats': {
+          if (parts.length !== 1) break
+          const by = url.searchParams.get('by') ?? 'phase'
+          if (by !== 'phase' && by !== 'day') return fail(400, 'by must be phase or day.')
+          let since: Date
+          try {
+            since = parseSince(url.searchParams.get('since') ?? undefined)
+          } catch (error) {
+            return fail(400, errorMessage(error))
+          }
+          return json(200, readStats(directory, { since, by }))
+        }
         case 'stream':
           if (parts.length !== 1) break
           if (openStreams() >= MAX_STREAMS) return fail(503, 'Too many open streams.')

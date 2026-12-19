@@ -192,6 +192,14 @@ test('each v1 read route answers with its shape', async () => {
     assert.equal(capacity.json.daemon.alive, false)
     assert.equal((await read('/api/v1/capacity/extra')).status, 404)
 
+    const stats = await read('/api/v1/stats?since=2d&by=day')
+    assert.equal(stats.status, 200)
+    assert.equal(stats.json.by, 'day')
+    assert.deepEqual(Object.keys(stats.json).sort(), ['attempts', 'by', 'flow', 'groups', 'humanWait', 'leadTime', 'rework', 'since', 'total', 'until'])
+    assert.equal((await read('/api/v1/stats')).json.by, 'phase')
+    assert.equal((await read('/api/v1/stats?by=week')).status, 400)
+    assert.equal((await read('/api/v1/stats?since=never')).status, 400)
+
     const epics = (await read('/api/v1/epics')).json
     assert.equal(epics.length, 1)
     assert.equal(epics[0].state.epic, 'epic-1')

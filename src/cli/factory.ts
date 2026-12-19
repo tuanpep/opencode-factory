@@ -17,6 +17,7 @@ import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse
 import { intakeIssue, parseFactoryIntake } from '../core/intake.ts'
 import { runHealth, type RunHealth } from '../core/monitor.ts'
 import { runPhase } from '../core/runner.ts'
+import { formatStats, parseSince, readStats } from '../core/stats.ts'
 import { runFix, runRepro } from '../core/stations.ts'
 import { errorMessage, type Actor } from '../core/types.ts'
 import { createWebBoard, resolveTokenFile } from '../core/web.ts'
@@ -29,6 +30,8 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
   factory intake <issue>                     claim a ready Beads issue, write its packet, put it in triage
   factory run <issue>                        run the issue's current phase once with the configured runner
   factory status                             show the board, pending approvals, and recent runs
+  factory stats [--since 7d] [--by phase|day] [--json]
+                                             run counts, durations, outcomes, attempts, cost, rework, and lead time
   factory approvals                          list approvals waiting for a person
   factory approve <approval> [--note text]   approve a pending move (interactive terminal only)
   factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
@@ -104,6 +107,9 @@ const options = {
   port: { type: 'string' },
   host: { type: 'string' },
   'token-file': { type: 'string' },
+  since: { type: 'string' },
+  by: { type: 'string' },
+  json: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const
 
@@ -424,6 +430,12 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
       throw new Error(`factory ${command} was removed. Run factory auto <epic> to build, ship, or resume; factory auto <epic> --release <issue> releases a held child.`)
     case 'status':
       return withConfigNote(directory, `${printBoard(await collectBoard(directory), runHealth(directory))}\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`)
+    case 'stats': {
+      const by = values.by ?? 'phase'
+      if (by !== 'phase' && by !== 'day') throw new Error('--by must be phase or day.')
+      const stats = readStats(directory, { since: parseSince(values.since), by })
+      return values.json ? JSON.stringify(stats, null, 2) : formatStats(stats)
+    }
     case 'approvals': {
       const list = pendingApprovals(directory)
       return list.length
