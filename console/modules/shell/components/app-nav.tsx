@@ -1,52 +1,75 @@
 "use client";
 
-import { NavLink, Stack } from "@mantine/core";
+import { Divider, NavLink, Stack, Text } from "@mantine/core";
 import {
+  IconActivity,
+  IconChartBar,
   IconExternalLink,
+  IconGitPullRequest,
   IconHome,
   IconLayoutKanban,
   IconPlayerPlay,
+  IconRoute,
   IconStack2,
+  type Icon,
 } from "@tabler/icons-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-const ITEMS = [
-  { href: "/", key: "overview", icon: IconHome },
-  { href: "/board", key: "board", icon: IconLayoutKanban },
-  { href: "/runs", key: "runs", icon: IconPlayerPlay },
-  { href: "/epics", key: "epics", icon: IconStack2 },
-] as const;
+import {
+  CLASSIC,
+  DESTINATIONS,
+  isActive,
+  type DestinationKey,
+} from "../lib/destinations";
 
-export function isActive(pathname: string | null, href: string): boolean {
-  if (!pathname) return false;
-  return href === "/"
-    ? pathname === "/"
-    : pathname === href || pathname.startsWith(`${href}/`);
-}
+export { isActive };
+
+const ICONS: Record<DestinationKey | "board" | "epics", Icon> = {
+  now: IconHome,
+  flow: IconRoute,
+  runs: IconPlayerPlay,
+  ship: IconGitPullRequest,
+  insights: IconChartBar,
+  activity: IconActivity,
+  board: IconLayoutKanban,
+  epics: IconStack2,
+};
 
 export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
   const t = useTranslations("Nav");
   const pathname = usePathname();
+  const item = (href: string, key: keyof typeof ICONS, hint?: string) => {
+    const active = isActive(pathname, href);
+    const Glyph = ICONS[key];
+    return (
+      <NavLink
+        key={href}
+        component={Link}
+        href={href}
+        label={t(key)}
+        leftSection={<Glyph size={18} stroke={1.6} />}
+        rightSection={
+          hint ? (
+            <Text span size="xs" c="dimmed" className="mono" aria-hidden>
+              {hint}
+            </Text>
+          ) : undefined
+        }
+        active={active}
+        aria-current={active ? "page" : undefined}
+        aria-keyshortcuts={hint ? `g ${hint}` : undefined}
+        onClick={onNavigate}
+      />
+    );
+  };
   return (
     <nav aria-label={t("label")}>
       <Stack gap={4}>
-        {ITEMS.map(({ href, key, icon: Icon }) => {
-          const active = isActive(pathname, href);
-          return (
-            <NavLink
-              key={href}
-              component={Link}
-              href={href}
-              label={t(key)}
-              leftSection={<Icon size={18} stroke={1.6} />}
-              active={active}
-              aria-current={active ? "page" : undefined}
-              onClick={onNavigate}
-            />
-          );
-        })}
+        {DESTINATIONS.map(({ href, key, chord }) => item(href, key, chord))}
+        <Divider my="xs" label={t("classic")} labelPosition="left" />
+        {CLASSIC.map(({ href, key }) => item(href, key))}
         <NavLink
           component="a"
           href="/open-monitor"

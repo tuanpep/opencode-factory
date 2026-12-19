@@ -11,6 +11,7 @@ import enLive from "@/messages/en/Live.json";
 import enNav from "@/messages/en/Nav.json";
 import enOverview from "@/messages/en/Overview.json";
 import enRuns from "@/messages/en/Runs.json";
+import enShell from "@/messages/en/Shell.json";
 import enStatus from "@/messages/en/Status.json";
 import viApp from "@/messages/vi/App.json";
 import viBoard from "@/messages/vi/Board.json";
@@ -23,6 +24,7 @@ import viLive from "@/messages/vi/Live.json";
 import viNav from "@/messages/vi/Nav.json";
 import viOverview from "@/messages/vi/Overview.json";
 import viRuns from "@/messages/vi/Runs.json";
+import viShell from "@/messages/vi/Shell.json";
 import viStatus from "@/messages/vi/Status.json";
 
 export type Messages = AbstractIntlMessages;
@@ -39,6 +41,7 @@ const en: Messages = {
   Nav: enNav,
   Overview: enOverview,
   Runs: enRuns,
+  Shell: enShell,
   Status: enStatus,
 };
 
@@ -54,6 +57,7 @@ const vi: Messages = {
   Nav: viNav,
   Overview: viOverview,
   Runs: viRuns,
+  Shell: viShell,
   Status: viStatus,
 };
 

@@ -6,5 +6,11 @@
   "runs": "Runs",
   "epics": "Epics",
   "openMonitor": "Built-in board",
-  "openMonitorHint": "Approve, reject, settings"
+  "openMonitorHint": "Approve, reject, settings",
+  "now": "Now",
+  "flow": "Flow",
+  "ship": "Ship",
+  "insights": "Insights",
+  "activity": "Activity",
+  "classic": "Classic"
 }

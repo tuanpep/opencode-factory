@@ -6,5 +6,11 @@
   "runs": "Lượt chạy",
   "epics": "Epic",
   "openMonitor": "Bảng có sẵn",
-  "openMonitorHint": "Duyệt, từ chối, cài đặt"
+  "openMonitorHint": "Duyệt, từ chối, cài đặt",
+  "now": "Hiện tại",
+  "flow": "Luồng việc",
+  "ship": "Phát hành",
+  "insights": "Thống kê",
+  "activity": "Hoạt động",
+  "classic": "Màn hình cũ"
 }
