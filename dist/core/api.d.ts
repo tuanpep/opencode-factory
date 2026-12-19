@@ -32,7 +32,6 @@ export type IssueResponse = IssueView;
 export type RunTraceResponse = RunTrace;
 /** GET /api/v1/capacity: run slots used and the limit (with the run holding each), epics running or stopped, and the daemon. */
 export type CapacityResponse = Capacity;
-/** GET /api/v1/epics/{id}/log is text (the last 200 KB of `factory auto`'s log), or the tail as SSE with `Accept: text/event-stream`, like a run's log. */
 /** Oldest first, filtered by `since`, `issue`, and `limit` (the newest `limit` that match). */
 export type EventsResponse = FactoryEvent[];
 /** A board move that happened (not a pending or rejected approval). */
@@ -65,6 +64,18 @@ export interface RunStuck {
     issue: string;
     reason: string;
 }
+/** A run started waiting on a permission request, or the request changed. A headless run never gets an answer. */
+export interface RunPermission {
+    run: string;
+    issue: string;
+    permission: NonNullable<RunActivity['permission']>;
+}
+/** A run started retrying a failed model call, or moved to its next attempt. */
+export interface RunRetry {
+    run: string;
+    issue: string;
+    retry: NonNullable<RunActivity['retry']>;
+}
 export interface EpicChildChanged {
     epic: string;
     issue: string;
@@ -83,6 +94,8 @@ export interface ApiEventMap {
     'run.ended': RunEnded;
     'run.activity': RunActivityChanged;
     'run.stuck': RunStuck;
+    'run.permission': RunPermission;
+    'run.retry': RunRetry;
     'epic.child': EpicChildChanged;
     'epic.ship': EpicShipChanged;
     resync: undefined;
@@ -120,6 +133,10 @@ export interface ApiSnapshot {
     runs: Record<string, string>;
     activity: Record<string, string>;
     stuck: Record<string, string>;
+    /** Run to its current permission request (action, resources, time); absent in snapshots from before `run.permission`. */
+    permissions?: Record<string, string>;
+    /** Run to its current retry attempt; absent in snapshots from before `run.retry`. */
+    retries?: Record<string, string>;
     children: Record<string, string>;
     /** Epic to its pull request state, without the time it was last read. */
     ships?: Record<string, string>;

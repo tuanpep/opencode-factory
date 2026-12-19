@@ -284,6 +284,44 @@ test('diffApi baselines first, then yields each event type once', () => {
   assert.deepEqual(names(diffApi(added.next, input({ epics: [state({ ...child, merged: 'sha' })] }))), ['epic.child'])
 })
 
+test('diffApi emits run.permission and run.retry when they appear or change, never twice, and leaves run.activity alone', () => {
+  const withActivity = (updatedAt, extra) => activeRun({ activity: { ...activity(updatedAt), ...extra } })
+  const permission = (action, at = 'p1') => ({ action, resources: ['rm'], at })
+  const retry = (attempt) => ({ attempt, message: 'overloaded', next: '2026-12-19T10:05:00.000Z' })
+  const baseline = diffApi(undefined, input({ active: [withActivity('t0')] })).next
+
+  // A permission request appears.
+  const asked = diffApi(baseline, input({ active: [withActivity('t1', { state: 'blocked', permission: permission('bash') })] }))
+  assert.deepEqual(names(asked), ['run.activity', 'run.permission'])
+  assert.deepEqual(asked.events[1].data, { run: RUN, issue: 'app-1', permission: permission('bash') })
+  // The same snapshot again: no repeat. A new activity time alone does not repeat the permission.
+  assert.deepEqual(names(diffApi(asked.next, input({ active: [withActivity('t2', { state: 'blocked', permission: permission('bash') })] }))), ['run.activity'])
+  // The request changes (another action or time).
+  const changed = diffApi(asked.next, input({ active: [withActivity('t2', { state: 'blocked', permission: permission('edit', 'p2') })] }))
+  assert.deepEqual(names(changed), ['run.activity', 'run.permission'])
+  assert.equal(changed.events[1].data.permission.action, 'edit')
+  // It is answered, then asked again later: the second ask is new.
+  const answered = diffApi(changed.next, input({ active: [withActivity('t3')] }))
+  assert.deepEqual(names(answered), ['run.activity'])
+  assert.deepEqual(names(diffApi(answered.next, input({ active: [withActivity('t4', { permission: permission('edit', 'p2') })] }))), ['run.activity', 'run.permission'])
+
+  // A provider retry appears, repeats quietly, and moves to its next attempt.
+  const retrying = diffApi(baseline, input({ active: [withActivity('t1', { state: 'retrying', retry: retry(1) })] }))
+  assert.deepEqual(names(retrying), ['run.activity', 'run.retry'])
+  assert.deepEqual(retrying.events[1].data, { run: RUN, issue: 'app-1', retry: retry(1) })
+  assert.deepEqual(names(diffApi(retrying.next, input({ active: [withActivity('t2', { state: 'retrying', retry: retry(1) })] }))), ['run.activity'])
+  const second = diffApi(retrying.next, input({ active: [withActivity('t3', { state: 'retrying', retry: retry(2) })] }))
+  assert.deepEqual(names(second), ['run.activity', 'run.retry'])
+  assert.equal(second.events[1].data.retry.attempt, 2)
+
+  // A snapshot taken before these maps existed reads as empty, and the first read only baselines.
+  const old = { ...baseline }
+  delete old.permissions
+  delete old.retries
+  assert.deepEqual(names(diffApi(old, input({ active: [withActivity('t1', { permission: permission('bash') })] }))), ['run.activity', 'run.permission'])
+  assert.deepEqual(diffApi(undefined, input({ active: [withActivity('t1', { permission: permission('bash'), retry: retry(1) })] })).events, [])
+})
+
 test('the event buffer numbers events, replays after an id, and asks for a resync past its end', () => {
   const buffer = new EventBuffer(3)
   assert.deepEqual(buffer.since(0), { kind: 'events', events: [] })

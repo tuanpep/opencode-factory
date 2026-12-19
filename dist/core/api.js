@@ -11,6 +11,10 @@ export function snapshotOf(input) {
             snapshot.activity[run.id] = run.activity.updatedAt;
         if (run.stuck)
             snapshot.stuck[run.id] = run.stuck;
+        if (run.activity?.permission)
+            (snapshot.permissions ??= {})[run.id] = JSON.stringify(run.activity.permission);
+        if (run.activity?.retry)
+            (snapshot.retries ??= {})[run.id] = String(run.activity.retry.attempt);
     }
     for (const state of input.epics)
         for (const child of Object.values(state.children))
@@ -64,6 +68,13 @@ export function diffApi(prev, input) {
     for (const run of input.active) {
         if (run.activity && prev.activity[run.id] !== run.activity.updatedAt)
             events.push({ event: 'run.activity', data: { run: run.id, issue: run.issue, activity: run.activity } });
+        // A snapshot built without these maps reads as empty.
+        const permission = run.activity?.permission;
+        if (permission && prev.permissions?.[run.id] !== next.permissions?.[run.id])
+            events.push({ event: 'run.permission', data: { run: run.id, issue: run.issue, permission } });
+        const retry = run.activity?.retry;
+        if (retry && prev.retries?.[run.id] !== next.retries?.[run.id])
+            events.push({ event: 'run.retry', data: { run: run.id, issue: run.issue, retry } });
         if (run.stuck && prev.stuck[run.id] !== run.stuck)
             events.push({ event: 'run.stuck', data: { run: run.id, issue: run.issue, reason: run.stuck } });
     }

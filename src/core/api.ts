@@ -40,7 +40,6 @@ export type IssueResponse = IssueView
 export type RunTraceResponse = RunTrace
 /** GET /api/v1/capacity: run slots used and the limit (with the run holding each), epics running or stopped, and the daemon. */
 export type CapacityResponse = Capacity
-/** GET /api/v1/epics/{id}/log is text (the last 200 KB of `factory auto`'s log), or the tail as SSE with `Accept: text/event-stream`, like a run's log. */
 /** Oldest first, filtered by `since`, `issue`, and `limit` (the newest `limit` that match). */
 export type EventsResponse = FactoryEvent[]
 
@@ -78,6 +77,20 @@ export interface RunStuck {
   reason: string
 }
 
+/** A run started waiting on a permission request, or the request changed. A headless run never gets an answer. */
+export interface RunPermission {
+  run: string
+  issue: string
+  permission: NonNullable<RunActivity['permission']>
+}
+
+/** A run started retrying a failed model call, or moved to its next attempt. */
+export interface RunRetry {
+  run: string
+  issue: string
+  retry: NonNullable<RunActivity['retry']>
+}
+
 export interface EpicChildChanged {
   epic: string
   issue: string
@@ -98,6 +111,8 @@ export interface ApiEventMap {
   'run.ended': RunEnded
   'run.activity': RunActivityChanged
   'run.stuck': RunStuck
+  'run.permission': RunPermission
+  'run.retry': RunRetry
   'epic.child': EpicChildChanged
   'epic.ship': EpicShipChanged
   resync: undefined
@@ -129,6 +144,10 @@ export interface ApiSnapshot {
   runs: Record<string, string>
   activity: Record<string, string>
   stuck: Record<string, string>
+  /** Run to its current permission request (action, resources, time); absent in snapshots from before `run.permission`. */
+  permissions?: Record<string, string>
+  /** Run to its current retry attempt; absent in snapshots from before `run.retry`. */
+  retries?: Record<string, string>
   children: Record<string, string>
   /** Epic to its pull request state, without the time it was last read. */
   ships?: Record<string, string>
@@ -141,6 +160,8 @@ export function snapshotOf(input: ApiInput): ApiSnapshot {
     snapshot.runs[run.id] = run.issue
     if (run.activity) snapshot.activity[run.id] = run.activity.updatedAt
     if (run.stuck) snapshot.stuck[run.id] = run.stuck
+    if (run.activity?.permission) (snapshot.permissions ??= {})[run.id] = JSON.stringify(run.activity.permission)
+    if (run.activity?.retry) (snapshot.retries ??= {})[run.id] = String(run.activity.retry.attempt)
   }
   for (const state of input.epics) for (const child of Object.values(state.children)) snapshot.children[`${state.epic}/${child.issue}`] = JSON.stringify(child)
   for (const state of input.epics) if (state.ship) (snapshot.ships ??= {})[state.epic] = JSON.stringify({ ...state.ship, updatedAt: undefined })
@@ -188,6 +209,11 @@ export function diffApi(prev: ApiSnapshot | undefined, input: ApiInput): { event
   }
   for (const run of input.active) {
     if (run.activity && prev.activity[run.id] !== run.activity.updatedAt) events.push({ event: 'run.activity', data: { run: run.id, issue: run.issue, activity: run.activity } })
+    // A snapshot built without these maps reads as empty.
+    const permission = run.activity?.permission
+    if (permission && prev.permissions?.[run.id] !== next.permissions?.[run.id]) events.push({ event: 'run.permission', data: { run: run.id, issue: run.issue, permission } })
+    const retry = run.activity?.retry
+    if (retry && prev.retries?.[run.id] !== next.retries?.[run.id]) events.push({ event: 'run.retry', data: { run: run.id, issue: run.issue, retry } })
     if (run.stuck && prev.stuck[run.id] !== run.stuck) events.push({ event: 'run.stuck', data: { run: run.id, issue: run.issue, reason: run.stuck } })
   }
 
