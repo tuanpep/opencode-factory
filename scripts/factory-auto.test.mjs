@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { request as httpRequest } from 'node:http'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { autoManagedIssues, continueEpicAutoAfterBuild, parseClaims, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
+import { autoManagedIssues, continueEpicAutoAfterBuild, parseClaims, previewEpic, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
+import { pendingApprovals } from '../dist/core/approvals.js'
 import { diffApi } from '../dist/core/api.js'
 import { checkState } from '../dist/core/ship.js'
-import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
+import { decideApproval, moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { readFactoryEvents } from '../dist/core/state.js'
 import { runSlotsAt } from '../dist/core/slots.js'
@@ -208,6 +209,135 @@ test('a guarded change waits for a person, and a release lets it merge', async (
     const second = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
     assert.equal(second.finished, true)
     assert.deepEqual(git('ls-tree', '--name-only', 'factory/ep').split('\n').sort(), ['check.js', 'lib.js', 'package-lock.json'])
+  } finally {
+    cleanup()
+  }
+})
+
+test('a held child a person approves (closed, not merged) still resumes and lands', async () => {
+  const { directory, git, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'Deps', description: 'Files: lib.js' }]))
+    const config = configFor()
+    const runPhase = fakeAgent(beads, (workdir) => {
+      writeFileSync(join(workdir, 'lib.js'), 'x\n')
+      writeFileSync(join(workdir, 'package-lock.json'), '{}\n')
+    })
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    assert.equal((await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })).finished, false)
+    const approval = pendingApprovals(directory).find((item) => item.report.issue === 'ep.1')
+    await decideApproval(directory, approval.id, 'approve', { by: 'tester', beads })
+    assert.equal(beads.db.get('ep.1').status, 'closed')
+    beads.db.get('ep').status = 'closed'
+    assert.deepEqual((await previewEpic(directory, 'ep', { beads, config })).problems, [], 'every child closed, one not landed: resuming is allowed')
+    assert.equal((await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })).finished, true)
+    assert.deepEqual(git('ls-tree', '--name-only', 'factory/ep').split('\n').sort(), ['check.js', 'lib.js', 'package-lock.json'])
+    assert.match((await previewEpic(directory, 'ep', { beads, config })).problems.join('\n'), /ep is closed/, 'a finished epic does not start again')
+  } finally {
+    cleanup()
+  }
+})
+
+test('releasing a merge failure only retries it: a later guarded change still waits', async () => {
+  const { directory, git, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'Lib', description: 'Files: lib.js, broken.txt' }]))
+    const config = configFor({ maxMergeAttempts: 1 })
+    let round = 0
+    const runPhase = fakeAgent(beads, (workdir) => {
+      round++
+      writeFileSync(join(workdir, 'lib.js'), `x${round}\n`)
+      if (round === 1) writeFileSync(join(workdir, 'broken.txt'), 'broken\n')
+      else {
+        rmSync(join(workdir, 'broken.txt'), { force: true })
+        writeFileSync(join(workdir, 'package-lock.json'), '{}\n')
+      }
+    })
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
+    assert.match(readAutoState(directory, 'ep').children['ep.1'].hold, /failed to merge 1 time/)
+    await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false })
+    const second = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
+    assert.equal(second.finished, false)
+    assert.equal(round, 2)
+    assert.match(readAutoState(directory, 'ep').children['ep.1'].hold, /guarded paths \(package-lock\.json\)/)
+    assert.equal(git('ls-tree', '--name-only', 'factory/ep'), 'check.js', 'the guarded change did not merge on the old release')
+    await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false })
+    assert.equal((await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })).finished, true)
+    assert.deepEqual(git('ls-tree', '--name-only', 'factory/ep').split('\n').sort(), ['check.js', 'lib.js', 'package-lock.json'])
+  } finally {
+    cleanup()
+  }
+})
+
+test('a failed Beads read with nothing running is retried instead of ending the run', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+    const config = configFor()
+    const runPhase = fakeAgent(beads, (workdir) => writeFileSync(join(workdir, 'a.txt'), 'a\n'))
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    const children = beads.children
+    let failures = 0
+    beads.children = (...args) => {
+      if (failures < 2) {
+        failures++
+        throw new Error('database is locked')
+      }
+      return children(...args)
+    }
+    const lines = []
+    const summary = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.equal(summary.finished, true, lines.join('\n'))
+    assert.ok(lines.some((line) => /tick failed \(2\/5\): database is locked/.test(line)))
+
+    beads.children = () => {
+      throw new Error('database is locked')
+    }
+    beads.db.get('ep.1').status = 'open'
+    const { status: _status, ...state } = readAutoState(directory, 'ep')
+    writeFileSync(join(directory, '.git', 'factory', 'auto', 'ep.json'), JSON.stringify({ ...state, status: 'running' }))
+    const stuck = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.01, log: () => {} })
+    assert.equal(stuck.finished, false, 'a read that keeps failing still stops the run')
+  } finally {
+    cleanup()
+  }
+})
+
+test('a released child whose worktree setup failed gets its worktree and phase back', async () => {
+  const { directory, root, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }, { id: 'ep.2', title: 'B', description: 'Files: b.txt' }]))
+    const config = configFor()
+    const runPhase = fakeAgent(beads, (workdir, issue) => writeFileSync(join(workdir, issue === 'ep.1' ? 'a.txt' : 'b.txt'), `${issue}\n`))
+    const addLabel = beads.addLabel
+    beads.addLabel = (dir, id, label) => {
+      if (id === 'ep.2' && !beads.db.get(id).refusedOnce) {
+        beads.db.get(id).refusedOnce = true
+        throw new Error('database is locked')
+      }
+      return addLabel(dir, id, label)
+    }
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    mkdirSync(join(root, 'repo-factory', 'ep.1'), { recursive: true })
+    await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
+    const held = readAutoState(directory, 'ep').children
+    assert.match(held['ep.1'].hold, /could not set up its worktree/)
+    assert.match(held['ep.2'].hold, /could not set up its worktree: database is locked/)
+    assert.deepEqual(beads.db.get('ep.2').labels, [], 'the refused label left ep.2 off the board')
+
+    await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false })
+    await releaseChild(directory, 'ep', 'ep.2', { by: 'tester', beads, resume: false })
+    const lines = []
+    await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.match(readAutoState(directory, 'ep').children['ep.1'].hold, /exists but is not a Git worktree/, 'a leftover folder is named, not built in')
+
+    rmSync(join(root, 'repo-factory', 'ep.1'), { recursive: true, force: true })
+    await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false })
+    const summary = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.equal(summary.finished, true, lines.join('\n'))
+    assert.ok(lines.some((line) => /ep\.1: recreated its worktree/.test(line)))
+    assert.ok(lines.some((line) => /ep\.2 had no Factory phase; it goes to building/.test(line)))
   } finally {
     cleanup()
   }

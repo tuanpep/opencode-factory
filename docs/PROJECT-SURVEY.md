@@ -52,7 +52,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 
 | Module | Lines | Role |
 |---|---|---|
-| `auto.ts` | 1166 | Epic automation. `bd swarm validate` waves, `Files:` claims, parallel worktree builds (`autoConcurrency`, each run holding a machine run slot; an epic waiting for a slot keeps polling), per-child review, and a serial merge queue onto `factory/<epic>` that runs `integrate` and moves the branch with compare-and-swap. Holds, release, stop, and `autoApprove` (full auto). When finished, hands off to `ship.ts` (`shipAuto`) and closes the epic in Beads on merge |
+| `auto.ts` | 1232 | Epic automation. `bd swarm validate` waves, `Files:` claims, parallel worktree builds (`autoConcurrency`, each run holding a machine run slot; an epic waiting for a slot keeps polling), per-child review, and a serial merge queue onto `factory/<epic>` that runs `integrate` and moves the branch with compare-and-swap. Holds, release (a guard release covers only the commit that was held), stop, and `autoApprove` (full auto). Retries a failed scheduler pass up to 5 times and recreates a missing child worktree or phase label before a run. When finished, hands off to `ship.ts` (`shipAuto`) and closes the epic in Beads on merge |
 | `ship.ts` | 289 | The ship step: push `factory/<epic>`, open the pull request with `gh`, turn on auto-merge only when the base branch requires status checks (`requiresChecks`, rulesets or classic protection), read its state and checks (`refreshShip`, `checkState`), delete the branch on merge. `gh` and network `git` are injectable |
 | `harness.ts` | 635 | Harness library and the contrastive edit step (see [Harness library](#harness-library)) |
 | `web-views.ts` | 520 | Server-rendered HTML for the board, epic, and issue pages |
@@ -136,7 +136,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | File | Tests | Covers |
 |---|---|---|
 | `install.test.mjs` | 17 | Installer, ownership, config merge, the no-build-script rule |
-| `factory-auto.test.mjs` | 22 | Epic automation, merge queue, holds, full auto, shipping with a fake `gh` and a local bare remote, unified `factory auto` resume, two epics sharing the run-slot pool |
+| `factory-auto.test.mjs` | 26 | Epic automation, merge queue, holds, scoped releases, resume after a held child is approved, retried Beads failures, worktree recovery, full auto, shipping with a fake `gh` and a local bare remote, unified `factory auto` resume, two epics sharing the run-slot pool |
 | `factory-board.test.mjs` | 15 | Board moves, approvals, verdicts |
 | `skill-routing.test.mjs` | 13 | Skill and agent text invariants. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
 | `factory-api.test.mjs` | 6 | The `/api/v1` routes and auth, the snapshot diff, the event ring buffer, stream replay and resync, `--token-file` |

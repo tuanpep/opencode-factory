@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Fixed
+
+- `factory auto <epic>` resumes an epic whose children are all closed but not all merged, for example after a person runs `factory approve` on a held child. Before, every resume path refused with "has no open child issues".
+- Releasing a held epic child no longer turns off the merge guards for good. A release after a guard hold lets only the commit that was held merge; any later build is checked again for guarded paths, deleted tests, and edits outside its `Files:` claim. Releasing a merge or run failure only retries it.
+- A failed Beads read no longer ends an epic run when no agent is running. The run retries on the next pass and stops only after 5 failures in a row.
+- A held child whose worktree setup failed gets its worktree back (from its branch, or the epic tip) when released, so runs no longer start in a missing folder. A leftover folder that is not a worktree is named in the hold, and a child Beads left without a phase label goes to building.
+
 ## 0.13.0
 
 ### Added

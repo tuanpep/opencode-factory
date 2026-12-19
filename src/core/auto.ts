@@ -58,7 +58,11 @@ export interface ChildState {
   hold?: string
   /** approval: a decision autoApprove makes on its own; failure: something only a fix can move. */
   holdKind?: HoldKind
-  /** A person allowed its guarded or out-of-claim changes to merge. */
+  /** The commit a guard hold stopped (guarded paths, deleted tests, edits outside the claim). */
+  guardHead?: string
+  /** The commit a person allowed to merge past the guards; a later build is checked again. */
+  releasedHead?: string
+  /** Before releasedHead: a person allowed its guarded changes. Honoured for the current build only. */
   released?: boolean
   /** Times full auto put it back to building after it left for planning, triage, or intake. */
   autoReturns?: number
@@ -116,6 +120,8 @@ export interface AutoDeps {
 }
 
 const AUTO_AGENT = 'factory-auto'
+/** Failed scheduler passes in a row, with nothing running, before the run gives up and waits for a person. */
+const MAX_TICK_FAILURES = 5
 const autoActor = { session: 'auto', agent: AUTO_AGENT }
 
 // ---- state ------------------------------------------------------------------------------------------------------
@@ -242,11 +248,15 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
   const state = readAutoState(directory, epic)
   const open = all.filter((child) => child.status !== 'closed')
   const problems: string[] = []
-  if (issue.status === 'closed') problems.push(`${epic} is closed.`)
-  if (!swarm.swarmable || swarm.errors?.length) problems.push(`Beads says the epic cannot run in parallel: ${(swarm.errors ?? ['not swarmable']).join('; ')}`)
+  // A running epic with children still to land resumes even when every issue (or the epic) is closed: a person may
+  // have approved a held child, or the process stopped between a close and its merge.
+  const unlanded = state?.status === 'running' && Object.values(state.children).some((child) => !child.merged && !child.dropped)
+  const resumeOnly = unlanded && !open.length
+  if (issue.status === 'closed' && !unlanded) problems.push(`${epic} is closed.`)
+  if ((!swarm.swarmable || swarm.errors?.length) && !resumeOnly) problems.push(`Beads says the epic cannot run in parallel: ${(swarm.errors ?? ['not swarmable']).join('; ')}`)
   if (!config.runner) problems.push(`${config.path} has no runner. Add "runner": "opencode" (or a command) and commit it.`)
   if (!config.integrate) problems.push(`${config.path} has no integrate command. Add one, for example "integrate": ["npm", "run", "check"], and commit it: the merge queue runs it on every merged result.`)
-  if (!open.length) problems.push(`${epic} has no open child issues.`)
+  if (!open.length && !unlanded) problems.push(`${epic} has no open child issues.`)
   for (const child of open) {
     const phase = phaseOf(child.labels)
     if (phase && !state?.children[child.id]) problems.push(`${child.id} is already on the Factory board (${phase}); finish it there or remove its factory: label first.`)
@@ -512,9 +522,7 @@ async function startChild(rt: Runtime, state: AutoState, issue: BeadsIssue, rele
     if (!tip) throw new Error(`${state.branch} is missing.`)
     child.base = tip
     addWorktree(rt.toplevel, child.worktree, child.branch, tip)
-    const plan = join(child.worktree, '.factory', 'plans', `${issue.id}.md`)
-    mkdirSync(dirname(plan), { recursive: true })
-    writeFileSync(plan, planText(state, child, issue, rt.config.integrate))
+    writePlan(rt, state, child, issue)
     save(rt)
   } catch (error) {
     hold(rt, child, `could not set up its worktree: ${errorMessage(error)}`)
@@ -522,6 +530,36 @@ async function startChild(rt: Runtime, state: AutoState, issue: BeadsIssue, rele
   }
   startPhase(rt, state, child, 'building', release)
   return true
+}
+
+function writePlan(rt: Runtime, state: AutoState, child: ChildState, issue: BeadsIssue): void {
+  const plan = join(child.worktree, '.factory', 'plans', `${child.issue}.md`)
+  mkdirSync(dirname(plan), { recursive: true })
+  writeFileSync(plan, planText(state, child, issue, rt.config.integrate))
+}
+
+// A child whose setup failed (or whose worktree was removed) gets its worktree back before an agent runs in it.
+// The child branch keeps earlier work, so the worktree resumes from it; a fresh one starts at the epic tip.
+function ensureWorktree(rt: Runtime, state: AutoState, child: ChildState, issue: BeadsIssue): boolean {
+  if (existsSync(join(child.worktree, '.git'))) return true
+  if (existsSync(child.worktree)) {
+    hold(rt, child, `${child.worktree} exists but is not a Git worktree. Remove it, then run ${autoReleaseCommand(state.epic, child.issue)}.`)
+    return false
+  }
+  try {
+    const tip = revParse(rt.toplevel, `refs/heads/${state.branch}`)
+    if (!tip) throw new Error(`${state.branch} is missing.`)
+    if (!child.base) child.base = tip
+    checkRefName(child.branch)
+    addWorktree(rt.toplevel, child.worktree, child.branch, child.base)
+    writePlan(rt, state, child, issue)
+    save(rt)
+    rt.log(`${child.issue}: recreated its worktree at ${child.worktree}.`)
+    return true
+  } catch (error) {
+    hold(rt, child, `could not set up its worktree: ${errorMessage(error)}`)
+    return false
+  }
 }
 
 export interface TickResult {
@@ -570,7 +608,18 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
     }
     if (child.merged || child.dropped || rt.running.has(child.issue) || rt.queue.includes(child.issue)) continue
     const issue = byID.get(child.issue) ?? (await rt.beads.show(rt.directory, child.issue))
-    const phase = phaseOf(issue.labels)
+    let phase = phaseOf(issue.labels)
+    if (!phase && issue.status !== 'closed' && !child.hold) {
+      // Setup stopped before the child reached the board (Beads refused the label): put it on building now.
+      try {
+        await rt.beads.addLabel(rt.directory, child.issue, 'factory:building')
+        phase = 'building'
+        rt.log(`${child.issue} had no Factory phase; it goes to building.`)
+      } catch (error) {
+        hold(rt, child, `it has no Factory phase and could not be put on building: ${errorMessage(error)}`)
+        continue
+      }
+    }
     // A done or canceled label counts as closed even if closing the issue itself failed.
     if (issue.status === 'closed' || phase === 'done' || phase === 'canceled') {
       if (phase === 'canceled') {
@@ -581,9 +630,9 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
       } else {
         // A person closed it (for example `factory approve` on a held child): that decision stands as a release.
         if (child.hold) {
+          if (child.guardHead) child.releasedHead = child.guardHead
           child.hold = undefined
           child.holdKind = undefined
-          child.released = true
           save(rt)
         }
         rt.queue.push(child.issue)
@@ -625,11 +674,13 @@ async function autoTick(rt: Runtime): Promise<TickResult> {
         continue
       }
       if (rt.running.size < rt.config.autoConcurrency) {
+        if (!ensureWorktree(rt, state, child, issue)) continue
         const release = takeSlot(rt, child.issue, phase)
         if (release) startPhase(rt, state, child, phase, release)
       }
       continue
     }
+
     if (isWorkingPhase(phase) || phase === 'intake') {
       const last = events.filter((event) => event.issue === child.issue && event.to === phase).at(-1)
       if (rt.config.autoApprove && (child.autoReturns ?? 0) < rt.config.maxAttempts) {
@@ -721,7 +772,9 @@ async function mergeChild(rt: Runtime, id: string): Promise<void> {
     rt.log(`${id}: no change to merge.`)
     return finish(rt, state, child, approval, closed, tip)
   }
-  if (!child.released) {
+  // A release covers only the commit the person inspected; any later build faces the guards again.
+  const waived = child.releasedHead !== undefined ? child.releasedHead === head : child.released === true
+  if (!waived) {
     const guarded = changed.filter((file) => matchesAny(file.path, rt.config.guardedPaths)).map((file) => file.path)
     const deletedTests = changed.filter((file) => file.status.startsWith('D') && isTestFile(file.path)).map((file) => file.path)
     const outside = child.claims.length ? changed.filter((file) => !matchesAny(file.path, child.claims)).map((file) => file.path) : []
@@ -736,7 +789,10 @@ async function mergeChild(rt: Runtime, id: string): Promise<void> {
         at: rt.now().toISOString(), issue: id, ...autoActor, source: 'auto', outcome: 'auto-approve-merge', approvedBy: `${AUTO_AGENT} (autoApprove)`,
         reason: `Merged without a person: ${reasons.join('; ')}`.slice(0, 1000),
       })
-    } else if (reasons.length) return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run ${autoReleaseCommand(state.epic, id)} to merge it.`, 'approval')
+    } else if (reasons.length) {
+      child.guardHead = head
+      return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run ${autoReleaseCommand(state.epic, id)} to merge it.`, 'approval')
+    }
   }
 
   resetIntegration(rt.toplevel, state.integration, tip)
@@ -782,6 +838,10 @@ async function sendBack(
   rt: Runtime, state: AutoState, child: ChildState, approval: Approval | undefined, closed: boolean, finding: string, prepare: 'conflict' | 'merge' | 'none', tip: string,
 ): Promise<void> {
   child.mergeAttempts += 1
+  // The change goes back for another build, so an earlier release no longer describes what will merge.
+  child.guardHead = undefined
+  child.releasedHead = undefined
+  child.released = undefined
   save(rt)
   if (closed && rt.config.autoApprove) {
     // Full auto: the issue closed before it landed. Reopen it so a building run resolves what the merge found.
@@ -867,15 +927,20 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
     return true
   }
   rt.log(`${epic}: up to ${rt.config.autoConcurrency} agent(s) for this epic. ${describeRunSlots(slots)}`)
+  let failures = 0
   try {
     while (!signal?.aborted) {
       if (stopRequested()) break
       let result: TickResult
       try {
         result = await autoTick(rt)
+        failures = 0
       } catch (error) {
-        rt.log(`tick failed: ${errorMessage(error)}`)
-        result = { finished: false, waiting: rt.running.size === 0 && !rt.merging, started: [] }
+        // Beads may be busy or locked for a moment: retry on the next pass, and stop only if it keeps failing.
+        failures++
+        const idle = rt.running.size === 0 && !rt.merging
+        rt.log(`tick failed (${failures}/${MAX_TICK_FAILURES}): ${errorMessage(error)}`)
+        result = { finished: false, waiting: idle && failures >= MAX_TICK_FAILURES, started: [] }
       }
       if (result.finished) {
         finished = true
@@ -1047,9 +1112,10 @@ function applyReleases(rt: Runtime): void {
     rmSync(join(dir, name), { force: true })
     if (!child) continue
     changed = true
+    // Releasing a guard hold lets that exact commit merge; releasing a failure hold only retries it.
+    if (child.hold && child.guardHead) child.releasedHead = child.guardHead
     child.hold = undefined
     child.holdKind = undefined
-    child.released = true
     child.mergeAttempts = 0
     rt.noted.clear()
     rt.log(`${name} released by a person.`)

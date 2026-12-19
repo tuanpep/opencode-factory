@@ -24,7 +24,11 @@ export interface ChildState {
     hold?: string;
     /** approval: a decision autoApprove makes on its own; failure: something only a fix can move. */
     holdKind?: HoldKind;
-    /** A person allowed its guarded or out-of-claim changes to merge. */
+    /** The commit a guard hold stopped (guarded paths, deleted tests, edits outside the claim). */
+    guardHead?: string;
+    /** The commit a person allowed to merge past the guards; a later build is checked again. */
+    releasedHead?: string;
+    /** Before releasedHead: a person allowed its guarded changes. Honoured for the current build only. */
     released?: boolean;
     /** Times full auto put it back to building after it left for planning, triage, or intake. */
     autoReturns?: number;
