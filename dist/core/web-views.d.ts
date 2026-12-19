@@ -1,4 +1,5 @@
 import type { Board } from './daemon.ts';
+import type { SettingsSource } from './settings.ts';
 import type { EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts';
 export declare const escape: (value: unknown) => string;
 export interface PageContext {
@@ -15,4 +16,8 @@ export declare function renderEpic(ctx: PageContext, view: EpicView): string;
 export declare function renderIssue(ctx: PageContext, view: IssueView, past?: {
     run: string;
     text: string;
+}): string;
+/** The settings page: a form over `factory.json`, and the raw JSON. Saving commits the file. It does not refresh live, so typing is never lost. */
+export declare function renderSettings(ctx: PageContext, source: SettingsSource, defaults: {
+    guardedPaths: string[];
 }): string;

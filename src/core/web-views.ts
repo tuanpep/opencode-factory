@@ -1,6 +1,7 @@
 import { describeActivity, formatCost, type RunActivity } from './activity.ts'
 import type { Board, Card } from './daemon.ts'
 import { BOARD_PHASES } from './daemon.ts'
+import type { SettingsSource } from './settings.ts'
 import type { ChildRow, EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts'
 import type { ShipState } from './ship.ts'
 import type { Approval, FactoryEvent, RunRecord } from './types.ts'
@@ -118,6 +119,16 @@ form.busy { opacity: .6; pointer-events: none; }
 input, textarea { font: inherit; padding: 5px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); color: var(--fg); min-width: 0; }
 input:focus, textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 20%, transparent); }
 textarea { min-height: 84px; resize: vertical; }
+select { font: inherit; padding: 5px 9px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--card); color: var(--fg); }
+.settings { display: flex; flex-direction: column; gap: 14px; max-width: 860px; }
+.settings fieldset { border: 1px solid var(--line); border-radius: var(--radius); background: var(--card); padding: 12px 16px 16px; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px 18px; }
+.settings legend { font-weight: 650; padding: 0 6px; }
+.settings label.field { display: flex; flex-direction: column; gap: 4px; font-weight: 550; font-size: 13px; }
+.settings label.field.wide { grid-column: 1 / -1; }
+.settings label.field small, .settings .hint { font-weight: 400; color: var(--muted); font-size: 12px; }
+.settings label.check { display: flex; gap: 8px; align-items: center; font-weight: 550; font-size: 13px; }
+.settings textarea { font-family: ui-monospace, "Cascadia Code", Menlo, monospace; font-size: 12.5px; }
+.settings textarea.json { min-height: 320px; }
 button { font: inherit; font-weight: 550; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--accent); background: var(--accent); color: var(--card); cursor: pointer; white-space: nowrap; transition: filter .12s, background .12s; }
 button:hover { filter: brightness(1.08); } button:active { transform: translateY(1px); }
 button.secondary { background: var(--card); color: var(--fg); border-color: var(--line-strong); } button.secondary:hover { background: var(--sunk); filter: none; }
@@ -262,7 +273,7 @@ const SCRIPT = `(() => {
   tail()
 })()`
 
-function layout(ctx: PageContext, title: string, live: string, waiting: number, crumbs: string[] = []): string {
+function layout(ctx: PageContext, title: string, live: string, waiting: number, crumbs: string[] = [], { still = false } = {}): string {
   const error = ctx.flash && /^(error|failed|could not|cannot|refused)/i.test(ctx.flash)
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -275,12 +286,13 @@ ${STYLE}
 <a class="brand" href="${href(ctx, '/')}"><span class="mark" aria-hidden="true">F</span>Factory</a>
 ${crumbs.length ? `<div class="crumbs"><span aria-hidden="true">/</span>${crumbs.join('<span aria-hidden="true">/</span>')}</div>` : ''}
 <span class="spacer"></span>
+<a href="${href(ctx, '/settings')}"${ctx.path === '/settings' ? ' aria-current="page"' : ''}>Settings</a>
 <button id="notify" class="secondary" hidden title="Get a browser notification when something waits for you">Enable notifications</button>
 <span class="live" id="live-dot" role="status" aria-live="polite">Connecting</span>
 </nav>
 <main>
 ${ctx.flash ? `<div class="flash${error ? ' error' : ''}" id="flash" role="status"><div>${escape(ctx.flash)}</div><button type="button" class="ghost close" id="flash-close" aria-label="Dismiss">×</button></div>` : ''}
-<div id="live" data-waiting="${waiting}">
+<div id="${still ? 'page' : 'live'}" data-waiting="${waiting}">
 ${live}
 </div>
 </main>
@@ -530,4 +542,73 @@ ${view.plan ? section('Plan', `<details class="panel" id="plan"><summary>${escap
 ${section(`Change ${child?.base ? `<span class="muted" style="text-transform:none;letter-spacing:0">against <code>${escape(child.base.slice(0, 12))}</code></span>` : ''}`, `${view.untracked.length ? `<p class="muted" style="margin:0 0 8px">New files: ${view.untracked.map((name) => `<code>${escape(name)}</code>`).join(' ')}</p>` : ''}${view.diff ? `<pre class="diff">${diffHtml(view.diff)}</pre>` : empty('No diff to show.')}`)}
 ${section(`Timeline ${count(view.events.length)}`, view.events.length ? table(['When', 'Outcome', 'Move', 'By', 'Reason'], [...view.events].reverse().map(eventLine).join('')) : empty('No events yet.'))}`
   return layout(ctx, `${view.id} · Factory`, live, waiting, crumbs)
+}
+
+/** The settings page: a form over `factory.json`, and the raw JSON. Saving commits the file. It does not refresh live, so typing is never lost. */
+export function renderSettings(ctx: PageContext, source: SettingsSource, defaults: { guardedPaths: string[] }): string {
+  const raw = source.raw
+  const record = (value: unknown): Record<string, unknown> => (value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {})
+  const list = (value: unknown, joiner = '\n') => (Array.isArray(value) ? value.map(String).join(joiner) : '')
+  const text = (value: unknown) => (value === undefined || value === null || typeof value === 'object' ? '' : String(value))
+  const field = (name: string, label: string, control: string, hint = '', wide = false) =>
+    `<label class="field${wide ? ' wide' : ''}">${escape(label)}${control}${hint ? `<small>${hint}</small>` : ''}</label>`
+  const number = (name: string, label: string, min: number, max: number, fallback: number, hint = '') =>
+    field(name, label, `<input type="number" name="${name}" min="${min}" max="${max}" step="1" value="${escape(text(raw[name]))}" placeholder="${fallback}">`, `${hint ? `${hint} ` : ''}Default ${fallback}, ${min} to ${max}.`)
+  const lines = (name: string, label: string, value: unknown, hint: string, placeholder = '') =>
+    field(name, label, `<textarea name="${escape(name)}" rows="3" spellcheck="false" placeholder="${escape(placeholder)}">${escape(list(value))}</textarea>`, hint, true)
+  const check = (name: string, label: string, on: boolean, hint = '') => `<label class="check"><input type="checkbox" name="${escape(name)}"${on ? ' checked' : ''}>${escape(label)}${hint ? ` <span class="hint">${hint}</span>` : ''}</label>`
+  const option = (value: string, label: string, selected: string) => `<option value="${escape(value)}"${value === selected ? ' selected' : ''}>${escape(label)}</option>`
+
+  const runner = raw.runner
+  const runnerSpec = record(runner)
+  const runnerKind = typeof runner === 'string' ? runner : runner && typeof runner === 'object' ? 'command' : ''
+  const ship = raw.ship === true ? {} : record(raw.ship)
+  const shipOn = raw.ship === true || (raw.ship !== undefined && raw.ship !== null && raw.ship !== false)
+  const autoMerge = typeof ship.autoMerge === 'string' ? ship.autoMerge : ''
+  const fields = { base: source.base }
+
+  const commands = `<fieldset><legend>Commands</legend>
+${lines('test', 'Test command', raw.test, 'One argument per line, run without a shell. Must contain <code>{test}</code> once, where the test file goes. Factory runs only a committed test command.', 'npm\ntest\n--\n{test}')}
+${lines('setup', 'Setup command', raw.setup, 'Optional. Runs in a fresh worktree before the agent, one argument per line.')}
+${lines('integrate', 'Integrate check', raw.integrate, 'Optional. <code>factory auto</code> runs it on each merged result before it moves the epic branch.')}
+${field('env', 'Environment passed through', `<input name="env" value="${escape(list(raw.env, ' '))}" placeholder="NODE_OPTIONS CI" spellcheck="false">`, 'Variable names, separated by spaces or commas.', true)}
+</fieldset>`
+  const agent = `<fieldset><legend>Runner</legend>
+${field('runner', 'Coding agent', `<select name="runner">${option('', 'Not set', runnerKind)}${option('opencode', 'OpenCode session (opencode)', runnerKind)}${option('command', 'Custom command', runnerKind)}</select>`, 'The custom fields below apply only to a custom command.')}
+${lines('runner.command', 'Custom runner command', runnerSpec.command, 'One argument per line. Must contain <code>{prompt}</code> or <code>{promptFile}</code>, unless the prompt goes on stdin.')}
+${check('runner.stdin', 'Send the prompt on stdin', runnerSpec.stdin === true)}
+${field('runner.env', 'Runner environment', `<input name="runner.env" value="${escape(list(runnerSpec.env, ' '))}" spellcheck="false">`, 'Variable names passed to the runner.')}
+</fieldset>`
+  const limits = `<fieldset><legend>Limits</legend>
+${number('concurrency', 'Concurrency', 1, 8, 1, 'Daemon runs at once.')}
+${number('autoConcurrency', 'Auto concurrency', 1, 8, 3, 'Epic children building at once.')}
+${number('maxRuns', 'Max runs on this machine', 1, 64, 2, 'Across every Factory process. FACTORY_MAX_RUNS overrides it.')}
+${number('maxAttempts', 'Max attempts', 1, 10, 2)}
+${number('maxMergeAttempts', 'Max merge attempts', 1, 10, 2)}
+${number('timeoutSeconds', 'Test timeout (seconds)', 1, 3600, 600)}
+${number('phaseTimeoutSeconds', 'Phase timeout (seconds)', 60, 86400, 3600)}
+${number('stuckMinutes', 'Stuck after (minutes)', 1, 1440, 20, 'Without new log output.')}
+</fieldset>`
+  const approvals = `<fieldset><legend>Approvals</legend>
+<div class="wide" style="grid-column:1/-1">${check('autoApprove', 'Full auto', raw.autoApprove === true, '— <code>factory auto</code> decides every approval for the epics it runs. The integrate check still gates each merge.')}</div>
+${field('guardedPaths', 'Guarded paths', `<textarea name="guardedPaths" rows="5" spellcheck="false" placeholder="${escape(defaults.guardedPaths.join('\n'))}">${escape(list(raw.guardedPaths))}</textarea>`, 'One glob per line. Changes to these wait for a person before they merge. Leave empty for the defaults shown.', true)}
+</fieldset>`
+  const shipping = `<fieldset><legend>Ship</legend>
+<div style="grid-column:1/-1">${check('ship', 'Ship finished epics', shipOn, '— push the epic branch and open a pull request.')}</div>
+${field('ship.pr', 'Pull request', `<select name="ship.pr">${option('ready', 'Ready for review', text(ship.pr) || 'ready')}${option('draft', 'Draft (cannot auto-merge)', text(ship.pr) || 'ready')}</select>`)}
+${field('ship.autoMerge', 'Auto-merge', `<select name="ship.autoMerge">${option('', 'Off', autoMerge)}${option('squash', 'Squash', autoMerge)}${option('merge', 'Merge commit', autoMerge)}${option('rebase', 'Rebase', autoMerge)}</select>`)}
+${field('ship.remote', 'Remote', `<input name="ship.remote" value="${escape(text(ship.remote))}" placeholder="origin" spellcheck="false">`)}
+${field('ship.watchMinutes', 'Watch (minutes)', `<input type="number" name="ship.watchMinutes" min="0" max="1440" step="1" value="${escape(text(ship.watchMinutes))}" placeholder="60">`, 'Default 60, 0 to 1440.')}
+${check('ship.deleteBranch', 'Delete the branch after merge', ship.deleteBranch !== false)}
+${check('ship.requireChecks', 'Auto-merge only with required checks', ship.requireChecks !== false)}
+</fieldset>`
+
+  const where = source.branch ? `on branch <code>${escape(source.branch)}</code>` : '<strong>with HEAD detached</strong>; check out a branch to save'
+  const intro = `<div class="page-head"><div><h1>Settings</h1><p class="sub"><span>Edits <code>${escape(source.path)}</code> ${source.text === undefined ? '(not committed yet)' : 'as committed at HEAD'}.</span></p></div></div>
+<div class="banner info"><div>Factory reads settings only from the committed file. Saving writes <code>${escape(source.path)}</code> and commits it ${where}. A blank field uses the default. Running processes pick up the change the next time they read the config.</div></div>
+${source.problem ? `<div class="banner"><div><strong>The committed file does not parse:</strong> ${escape(source.problem)}</div></div>` : ''}`
+  const structured = form(ctx, '/settings', fields, `${commands}${agent}${limits}${approvals}${shipping}<div class="actions"><button>Save and commit</button><span class="hint">Commits only <code>${escape(source.path)}</code>.</span></div>`, 'settings')
+  const json = `<details id="settings-json"${source.problem ? ' open' : ''}><summary><strong>Edit as JSON</strong> <span class="muted">— every key, including ones the form does not show.</span></summary>
+${form(ctx, '/settings/json', fields, `<textarea class="json" name="json" spellcheck="false" aria-label="${escape(source.path)} as JSON">${escape(source.text ?? '{}\n')}</textarea><div class="actions"><button>Save JSON and commit</button></div>`, 'settings')}</details>`
+  return layout(ctx, 'Settings · Factory', `${intro}${section('Factory settings', structured)}${section('Raw file', json)}`, 0, ['<span>Settings</span>'], { still: true })
 }

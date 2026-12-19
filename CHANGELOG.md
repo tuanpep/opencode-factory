@@ -11,6 +11,7 @@
 
 ### Added
 
+- A settings page on the web board (`factory serve`, linked from the top bar) edits every `factory.json` setting, through a form or as raw JSON. Factory still trusts only HEAD, so saving validates the file, writes it, and commits only that path on the current branch (`chore(factory): update factory.json from the web board`). It refuses when the page is stale, when `factory.json` has uncommitted or staged edits, or when HEAD is detached, and puts the file back if the commit fails (for example, a pre-commit hook).
 - `factory auto-plan` warns when `factory.json` sets `integrate` but no `setup`: the merge check runs in a fresh integrate worktree with no installed dependencies. `node scripts/check-host.mjs`, run in a repository, prints the same note.
 
 ## 0.13.2

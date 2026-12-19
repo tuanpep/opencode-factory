@@ -8,12 +8,14 @@ import { readApprovals } from './approvals.js';
 import { readAutoStates, realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote } from './auto.js';
 import { isIssueID } from './beads.js';
 import { decideApproval } from './board.js';
+import { DEFAULT_GUARDED_PATHS } from './config.js';
 import { collectBoard } from './daemon.js';
 import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { readRuns } from './runner.js';
+import { readSettings, saveSettings, settingsFromForm } from './settings.js';
 import { readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
-import { escape, renderBoard, renderEpic, renderError, renderIssue } from './web-views.js';
+import { escape, renderBoard, renderEpic, renderError, renderIssue, renderSettings } from './web-views.js';
 export { renderBoard } from './web-views.js';
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
 /**
@@ -126,6 +128,7 @@ function listenOn(server, port, address) {
     });
 }
 const BY = 'person (web board)';
+const saved = ({ path, commit, changed }) => (changed ? `Saved ${path} in commit ${commit}.` : `Nothing changed in ${path}.`);
 export function createWebBoard(directory, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} } = {}) {
     const beads = cachedBeads(overrides.beads ?? realAutoBeads);
     const loadBoard = overrides.collectBoard ?? ((dir) => collectBoard(dir, { show: beads.show }));
@@ -197,6 +200,8 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                     const past = run && path ? { run, text: readRange(path, Math.max(0, statSync(path).size - 200_000), 200_000) } : undefined;
                     return send(200, renderIssue(ctx(flash), view, past));
                 }
+                if (url.pathname === '/settings')
+                    return send(200, renderSettings(ctx(flash), readSettings(directory), { guardedPaths: DEFAULT_GUARDED_PATHS }));
                 if (url.pathname === '/api/stream')
                     return stream(response);
                 if (url.pathname === '/api/log') {
@@ -214,11 +219,12 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                     return send(403, 'Cross-origin request refused', 'text/plain');
                 if (request.headers['sec-fetch-site'] === 'cross-site')
                     return send(403, 'Cross-site request refused', 'text/plain');
-                const body = await readBody(request);
+                // The settings form carries the whole config; other forms are small.
+                const body = await readBody(request, url.pathname.startsWith('/settings') ? 65536 : 8192);
                 if (!sameToken(body.get('token'), token))
                     return send(403, 'Bad token', 'text/plain');
                 const backPath = body.get('back') ?? '/';
-                const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+)?$/.test(backPath) ? backPath : '/';
+                const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+|settings)?$/.test(backPath) ? backPath : '/';
                 const done = (message) => send(303, '', 'text/plain', { location: `${back}?token=${encodeURIComponent(token)}${message ? `&flash=${encodeURIComponent(message.slice(0, 1500))}` : ''}` });
                 const id = (name) => {
                     const value = body.get(name) ?? '';
@@ -239,6 +245,10 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                             return done(await releaseChild(directory, id('epic'), id('issue'), { by: BY, beads }));
                         case '/child/send-back':
                             return done(await sendBackWithNote(directory, id('issue'), body.get('note') ?? '', { by: BY, beads }));
+                        case '/settings':
+                            return done(saved(saveSettings(directory, JSON.stringify(settingsFromForm(body, readSettings(directory).raw)), { base: body.get('base') ?? '' })));
+                        case '/settings/json':
+                            return done(saved(saveSettings(directory, body.get('json') ?? '', { base: body.get('base') ?? '' })));
                         default:
                             return send(404, 'Not found', 'text/plain');
                     }

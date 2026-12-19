@@ -8,13 +8,14 @@ import { readApprovals } from './approvals.ts'
 import { readAutoStates, realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote, type AutoBeads } from './auto.ts'
 import { isIssueID } from './beads.ts'
 import { decideApproval } from './board.ts'
-import type { FactoryConfig } from './config.ts'
+import { DEFAULT_GUARDED_PATHS, type FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
 import { approveAndStart, autoDecidedIssues, cachedBeads, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
 import { readRuns } from './runner.ts'
+import { readSettings, saveSettings, settingsFromForm, type SaveSettingsResult } from './settings.ts'
 import { readFactoryEvents } from './state.ts'
 import { errorCode, errorMessage, type Approval, type FactoryEvent, type RunRecord } from './types.ts'
-import { escape, renderBoard, renderEpic, renderError, renderIssue, type PageContext } from './web-views.ts'
+import { escape, renderBoard, renderEpic, renderError, renderIssue, renderSettings, type PageContext } from './web-views.ts'
 
 export { renderBoard } from './web-views.ts'
 
@@ -158,6 +159,8 @@ function listenOn(server: Server, port: number, address: string): Promise<void> 
 
 const BY = 'person (web board)'
 
+const saved = ({ path, commit, changed }: SaveSettingsResult) => (changed ? `Saved ${path} in commit ${commit}.` : `Nothing changed in ${path}.`)
+
 export function createWebBoard(directory: string, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} }: WebBoardOptions = {}): WebBoard {
   const beads = cachedBeads(overrides.beads ?? realAutoBeads)
   const loadBoard = overrides.collectBoard ?? ((dir: string) => collectBoard(dir, { show: beads.show }))
@@ -226,6 +229,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
           const past = run && path ? { run, text: readRange(path, Math.max(0, statSync(path).size - 200_000), 200_000) } : undefined
           return send(200, renderIssue(ctx(flash), view, past))
         }
+        if (url.pathname === '/settings') return send(200, renderSettings(ctx(flash), readSettings(directory), { guardedPaths: DEFAULT_GUARDED_PATHS }))
         if (url.pathname === '/api/stream') return stream(response)
         if (url.pathname === '/api/log') {
           const run = url.searchParams.get('run') ?? ''
@@ -240,10 +244,11 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         const origin = request.headers.origin
         if (origin && !hosts().map((value) => `http://${value}`).includes(origin.toLowerCase())) return send(403, 'Cross-origin request refused', 'text/plain')
         if (request.headers['sec-fetch-site'] === 'cross-site') return send(403, 'Cross-site request refused', 'text/plain')
-        const body = await readBody(request)
+        // The settings form carries the whole config; other forms are small.
+        const body = await readBody(request, url.pathname.startsWith('/settings') ? 65536 : 8192)
         if (!sameToken(body.get('token'), token)) return send(403, 'Bad token', 'text/plain')
         const backPath = body.get('back') ?? '/'
-        const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+)?$/.test(backPath) ? backPath : '/'
+        const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+|settings)?$/.test(backPath) ? backPath : '/'
         const done = (message?: string) =>
           send(303, '', 'text/plain', { location: `${back}?token=${encodeURIComponent(token)}${message ? `&flash=${encodeURIComponent(message.slice(0, 1500))}` : ''}` })
         const id = (name: string) => {
@@ -264,6 +269,10 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
               return done(await releaseChild(directory, id('epic'), id('issue'), { by: BY, beads }))
             case '/child/send-back':
               return done(await sendBackWithNote(directory, id('issue'), body.get('note') ?? '', { by: BY, beads }))
+            case '/settings':
+              return done(saved(saveSettings(directory, JSON.stringify(settingsFromForm(body, readSettings(directory).raw)), { base: body.get('base') ?? '' })))
+            case '/settings/json':
+              return done(saved(saveSettings(directory, body.get('json') ?? '', { base: body.get('base') ?? '' })))
             default:
               return send(404, 'Not found', 'text/plain')
           }

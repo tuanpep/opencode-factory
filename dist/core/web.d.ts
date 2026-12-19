@@ -1,7 +1,7 @@
 import { type Server } from 'node:http';
 import { type AutoBeads } from './auto.ts';
 import { decideApproval } from './board.ts';
-import type { FactoryConfig } from './config.ts';
+import { type FactoryConfig } from './config.ts';
 import { type Board } from './daemon.ts';
 import { type WebStart } from './monitor.ts';
 export { renderBoard } from './web-views.ts';

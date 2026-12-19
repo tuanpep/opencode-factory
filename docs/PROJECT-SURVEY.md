@@ -55,10 +55,11 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `auto.ts` | 1306 | Epic automation. `bd swarm validate` waves, `Files:` claims, parallel worktree builds (`autoConcurrency`, each run holding a machine run slot; an epic waiting for a slot keeps polling), per-child review, and a serial merge queue onto `factory/<epic>` that runs `integrate` and moves the branch with compare-and-swap. Holds, release (a guard release covers only the commit that was held), stop, and `autoApprove` (full auto). Names an open epic that blocks the plan (`openBlockers`), warns when `integrate` has no `setup`, and holds (not sends back) a child whose merge check cannot find a program (exit 127). Retries startup Beads reads 3 times and a failed scheduler pass up to 5 times, and recreates a missing child worktree or phase label before a run. When finished, hands off to `ship.ts` (`shipAuto`) and closes the epic in Beads on merge |
 | `ship.ts` | 289 | The ship step: push `factory/<epic>`, open the pull request with `gh`, turn on auto-merge only when the base branch requires status checks (`requiresChecks`, rulesets or classic protection), read its state and checks (`refreshShip`, `checkState`), delete the branch on merge. `gh` and network `git` are injectable |
 | `harness.ts` | 635 | Harness library and the contrastive edit step (see [Harness library](#harness-library)) |
-| `web-views.ts` | 520 | Server-rendered HTML for the board, epic, and issue pages |
+| `settings.ts` | 191 | The web board's settings editor: reads `factory.json` at HEAD, turns the settings form into a config (keeping keys the form does not show), validates it, writes it, and commits that one path. Refuses on a stale page, uncommitted or staged edits, a detached HEAD, or inside a run; a failed commit restores the file |
+| `web-views.ts` | 614 | Server-rendered HTML for the board, epic, issue, and settings pages |
 | `monitor.ts` | 420 | Read models for the web board: run health and stuck detection (log time plus run activity), epic summaries, issue view, approvals to show |
 | `activity.ts` | 326 | Live run activity: folds the run stream and OpenCode host events into `runs/<run>.activity.json` and `runs/<run>.host.json`, a throttled writer, the merged view, and its one-line description |
-| `web.ts` | 548 | `factory serve`: loopback HTTP and SSE, a token (in memory, or kept in `--token-file`), Host and Origin checks, port fallback from 4477, WSL support. Serves the board pages, the old `/api/board`, `/api/stream`, `/api/log`, and the read-only `/api/v1` API with one shared poller for its stream |
+| `web.ts` | 558 | `factory serve`: loopback HTTP and SSE, a token (in memory, or kept in `--token-file`), Host and Origin checks, port fallback from 4477, WSL support. Serves the board pages, the settings page (`GET /settings`, `POST /settings` and `/settings/json`), the old `/api/board`, `/api/stream`, `/api/log`, and the read-only `/api/v1` API with one shared poller for its stream |
 | `api.ts` | 237 | The `/api/v1` contract, exported as `opencode-factory/api`: `API_VERSION`, response and event types, the pure snapshot diff (`diffApi`), and the 500-event ring buffer (`EventBuffer`). No side effects at import |
 | `runner.ts` | 387 | Builds the phase prompt (inlines the primary station skill, quotes issue text as untrusted; tools for the OpenCode session runner, `factory` commands otherwise), maps phases to `factory-run-<phase>` agents (`PHASE_AGENTS`), spawns the runner, locks issues, records runs with the OpenCode session and `usage` (steps, tool calls, tokens, cost) |
 | `session-log.ts` | 101 | Parses `opencode run --format json`: a readable `runs/<run>.log`, raw `runs/<run>.events.jsonl`, and the session ID |
@@ -93,6 +94,8 @@ Each adapter turns a core function into an OpenCode tool, command, or hook. None
 ### `factory.json` settings and defaults
 
 `test` (argv with `{test}`), `setup`, `timeoutSeconds` 600, `env` [], `runner` (`"opencode"` preset or `{ command, stdin, env }`), `concurrency` 1 (max 8), `maxAttempts` 2, `phaseTimeoutSeconds` 3600, `integrate`, `autoConcurrency` 3, `maxRuns` 2 (max 64; agents at once across every Factory process on the machine, `FACTORY_MAX_RUNS` overrides), `maxMergeAttempts` 2, `guardedPaths` (defaults: lockfiles, `.github/**`, migrations, `auth/**`, `factory.json`, `.opencode/**`), `stuckMinutes` 20, `autoApprove` false, `ship` (off when absent; `pr` `ready`, `autoMerge` false, `remote` `origin`, `deleteBranch` true, `requireChecks` true, `watchMinutes` 60; a draft cannot auto-merge).
+
+The web board's Settings page edits these settings. A save validates the file, writes it, and commits only `factory.json` on the current branch, so HEAD stays the only source.
 
 ### Board
 
@@ -139,6 +142,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-auto.test.mjs` | 29 | Epic automation, merge queue, holds, scoped releases, resume after a held child is approved, retried Beads failures (startup and during a run), blocked epics, integrate without setup and exit 127, worktree recovery, full auto, shipping with a fake `gh` and a local bare remote, unified `factory auto` resume, two epics sharing the run-slot pool |
 | `factory-board.test.mjs` | 15 | Board moves, approvals, verdicts |
 | `skill-routing.test.mjs` | 13 | Skill and agent text invariants. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
+| `factory-settings.test.mjs` | 6 | The settings page, saving and committing from the form and the JSON editor, refusals (bad value, stale page, uncommitted edits), restoring the file when the commit fails |
 | `factory-api.test.mjs` | 6 | The `/api/v1` routes and auth, the snapshot diff, the event ring buffer, stream replay and resync, `--token-file` |
 | `factory-activity.test.mjs` | 9 | Run activity from the stream and host events, the throttled writer, the plugin watcher, stuck rules with activity, board rendering |
 | `factory-session-runner.test.mjs` | 7 | Session runner preset, tool prompt, phase-agent reporting, headless attribution and issue guard, event log parsing |
