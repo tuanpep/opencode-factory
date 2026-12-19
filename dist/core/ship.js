@@ -46,6 +46,8 @@ export const realGh = (args, { cwd }) => run('gh', args, cwd, quiet(), 60000);
 export const realGitNet = (args, { cwd }) => run('git', args, cwd, quiet(), 300000);
 const SHA = /^[0-9a-f]{40}$/;
 const tail = (result) => (result.stderr || result.stdout).trim().slice(-400);
+// GitHub's answer when auto-merge is asked for on a pull request that has nothing left to wait for.
+const CLEAN_STATUS = /clean status|is in clean|pull request is already mergeable/i;
 export const shipDone = (ship) => ship?.status === 'merged' || ship?.status === 'closed';
 function event(input, outcome, reason, extra = {}) {
     appendFactoryEvent(input.directory, {
@@ -75,8 +77,16 @@ export async function shipEpic(input) {
     if (SHA.test(input.baseRef))
         return fail(`The epic started from a detached HEAD (${input.baseRef.slice(0, 12)}), so there is no branch to open a pull request into. Open one from ${branch} yourself.`);
     const tip = revParse(toplevel, `refs/heads/${branch}`);
-    if (!tip)
+    if (!tip) {
+        // The branch goes once the pull request merges (here, or deleted by GitHub after a person merged it): ask GitHub
+        // before calling it a failure, so a merged epic is recorded as merged and closed.
+        if (state.pr) {
+            const seen = await refreshShip({ ...input, previous: { ...state, status: state.status === 'failed' ? 'open' : state.status } });
+            if (shipDone(seen))
+                return seen;
+        }
         return fail(`${branch} is missing, so there is nothing to push.`);
+    }
     if (state.pushed !== tip) {
         const push = await git(['push', '--porcelain', config.remote, `refs/heads/${branch}:refs/heads/${branch}`], { cwd: toplevel });
         if (push.exit !== 0)
@@ -111,7 +121,14 @@ export async function shipEpic(input) {
                 return fail(`Auto-merge stays off: ${gate.error ?? `${input.baseRef} requires no status checks, so GitHub would merge at once`}. Add a required check to ${input.baseRef}, set "requireChecks": false in the ship config, or merge #${state.pr.number} yourself.`, 'ship-waiting');
             }
         }
-        const merge = await gh(['pr', 'merge', String(state.pr.number), '--auto', `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel });
+        let merge = await gh(['pr', 'merge', String(state.pr.number), '--auto', `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel });
+        // With nothing required, GitHub may refuse auto-merge on a pull request that can merge now ("clean status").
+        // requireChecks: false accepts merging without checks, so merge it directly, still pinned to the pushed commit.
+        if (merge.exit !== 0 && !config.requireChecks && CLEAN_STATUS.test(`${merge.stderr}\n${merge.stdout}`)) {
+            merge = await gh(['pr', 'merge', String(state.pr.number), `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel });
+            if (merge.exit === 0)
+                event(input, 'pr-merge-direct', `Merged #${state.pr.number} (${config.autoMerge}) directly: ${input.baseRef} requires nothing, and requireChecks is off.`, { url: state.pr.url, pr: state.pr.number });
+        }
         if (merge.exit !== 0)
             return fail(`Auto-merge did not turn on for #${state.pr.number}: ${tail(merge)}`, 'ship-waiting');
         state.autoMerge = config.autoMerge;

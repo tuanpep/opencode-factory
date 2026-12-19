@@ -815,7 +815,7 @@ test('the live stream announces state changes and the log stream tails a run log
 // ---- ship -------------------------------------------------------------------------------------------------------
 
 // A stand-in `gh`: answers each call the ship step makes and records it.
-function fakeGh({ required = true, views = [], mergeFails = false, logs = '' } = {}) {
+function fakeGh({ required = true, views = [], mergeFails = false, logs = '', cleanStatus = false } = {}) {
   const calls = []
   let viewed = 0
   const ok = (stdout) => ({ exit: 0, stdout, stderr: '' })
@@ -826,6 +826,7 @@ function fakeGh({ required = true, views = [], mergeFails = false, logs = '' } =
     if (key === 'pr create') return ok('https://github.com/acme/app/pull/7\n')
     if (args[0] === 'api' && args[1].includes('/rules/branches/')) return ok(required ? '[{"type":"required_status_checks"}]' : '[]')
     if (args[0] === 'api') return ok('{"name":"main","protected":false}')
+    if (key === 'pr merge' && cleanStatus && args.includes('--auto')) return { exit: 1, stdout: '', stderr: 'GraphQL: Pull request Pull request is in clean status (enablePullRequestAutoMerge)' }
     if (key === 'pr merge') return mergeFails ? { exit: 1, stdout: '', stderr: 'auto-merge is not allowed for this repository' } : ok('')
     if (key === 'pr view') return ok(JSON.stringify(views[Math.min(viewed++, views.length - 1)]))
     if (key === 'run view') return ok(logs)
@@ -906,6 +907,38 @@ test('without required checks on the base branch, auto-merge stays off and the p
     assert.equal(fake.calls.some((args) => args[1] === 'merge'), false, 'gh pr merge is never called')
     assert.equal(remoteGit('rev-parse', 'refs/heads/factory/ep'), ship.pushed, 'the branch is still pushed and the pull request opened')
     assert.equal(beads.db.get('ep').status, 'open')
+  } finally {
+    cleanup()
+  }
+})
+
+test('with requireChecks off, a pull request GitHub calls clean is merged directly, pinned to the pushed commit', async () => {
+  const { beads, fake, summary, lines, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash', requireChecks: false } }, { required: false, cleanStatus: true, views: [mergedView] })
+  try {
+    assert.equal(summary.state.ship.status, 'merged', lines.join('\n'))
+    const merges = fake.calls.filter((args) => args[1] === 'merge')
+    assert.equal(merges.length, 2)
+    assert.equal(merges[1].includes('--auto'), false)
+    assert.deepEqual(merges[1].slice(3), ['--squash', '--match-head-commit', summary.state.ship.pushed])
+    assert.equal(beads.db.get('ep').status, 'closed')
+  } finally {
+    cleanup()
+  }
+})
+
+test('a pull request a person merged is recorded as merged even after its branch is gone', async () => {
+  const { directory, git, beads, config, summary, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { required: false, views: [openView] })
+  try {
+    assert.equal(summary.state.ship.status, 'waiting')
+    // The person merges #7 on GitHub; the epic branch is deleted, and an earlier pass marked the ship failed.
+    git('branch', '-D', 'factory/ep')
+    const failedState = readAutoState(directory, 'ep')
+    failedState.ship = { ...failedState.ship, status: 'failed', note: 'factory/ep is missing, so there is nothing to push.' }
+    writeFileSync(join(directory, '.git', 'factory', 'auto', 'ep.json'), JSON.stringify(failedState))
+    const later = fakeGh({ required: false, views: [mergedView] })
+    const { ship } = await shipAuto(directory, 'ep', { beads, config, gh: later.gh, watch: false, log: () => {} })
+    assert.equal(ship.status, 'merged')
+    assert.equal(beads.db.get('ep').status, 'closed', 'the epic closes so its dependents can start')
   } finally {
     cleanup()
   }

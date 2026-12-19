@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.14.1
+
+### Fixed
+
+- A pull request that a person merged on GitHub is recorded as merged, and the epic closes in Beads. Before, once the epic branch was deleted, Factory recorded the ship as failed ("factory/<epic> is missing, so there is nothing to push") and left the epic open, which kept its dependents blocked. Run `factory auto <epic>` once to repair an epic shipped this way.
+- With `"requireChecks": false`, a pull request that GitHub can merge at once is merged directly (still pinned to the pushed commit) when GitHub refuses to turn on auto-merge for it ("clean status").
+
 ## 0.14.0
 
 ### Added
