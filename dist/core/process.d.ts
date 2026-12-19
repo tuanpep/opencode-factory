@@ -16,4 +16,8 @@ export interface SpawnGroupOptions {
     /** Text written to stdin, which is then closed. Needs `stdio[0]` to be 'pipe'. */
     input?: string;
 }
-export declare function spawnGroup(command: string[], options: SpawnGroupOptions): Promise<SpawnResult>;
+/** How long to wait for `close` after the group was killed before settling anyway. */
+export declare const KILL_GRACE_MS = 5000;
+export declare function spawnGroup(command: string[], options: SpawnGroupOptions & {
+    killGraceMs?: number;
+}): Promise<SpawnResult>;

@@ -124,7 +124,10 @@ function checkout(dir) {
 function actor(env) {
     return { session: env.FACTORY_RUN ?? 'cli', agent: env.FACTORY_ROLE ?? (env.FACTORY_RUN ? 'factory' : 'person') };
 }
+// Fails closed: a run that does not name its issue may act on none.
 function guardIssue(issue, env) {
+    if (env.FACTORY_RUN && !env.FACTORY_ISSUE)
+        throw new Error('This run names no issue (FACTORY_ISSUE), so it cannot act on any.');
     if (env.FACTORY_ISSUE && env.FACTORY_ISSUE !== issue)
         throw new Error(`This run works on ${env.FACTORY_ISSUE}; it cannot act on ${issue}.`);
 }
@@ -228,7 +231,7 @@ function printBoard(board, running = []) {
     if (board.runs.length) {
         lines.push('', 'Recent runs:');
         for (const run of board.runs.slice(0, 8))
-            lines.push(`  ${run.startedAt}  ${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome})` : ''}${run.usage?.cost !== undefined ? `  ${formatCost(run.usage.cost)}` : ''}`);
+            lines.push(`  ${run.startedAt}  ${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome})` : ''}${run.result === 'no-outcome' && run.error ? ` [${run.error.slice(0, 120)}]` : ''}${run.usage?.cost !== undefined ? `  ${formatCost(run.usage.cost)}` : ''}`);
     }
     return lines.join('\n');
 }
@@ -276,7 +279,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             const [issue] = need(args, 1, 'factory run <issue>');
             const run = await runPhase(directory, issue);
             const usage = run.usage ? ` ${run.usage.steps} steps, ${run.usage.tools} tool calls${run.usage.cost !== undefined ? `, ${formatCost(run.usage.cost)}` : ''}.` : '';
-            return `${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}.${usage} Log: ${run.log}${run.session ? `\nOpenCode session: ${run.session} (opencode --session ${run.session})` : ''}`;
+            return `${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}${run.error ? ` (${run.error})` : ''}.${usage} Log: ${run.log}${run.session ? `\nOpenCode session: ${run.session} (opencode --session ${run.session})` : ''}`;
         }
         case 'report': {
             const [issue, phase, outcome] = need(args, 3, 'factory report <issue> <phase> <outcome> --reason <text>');

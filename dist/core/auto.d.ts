@@ -56,6 +56,8 @@ export interface AutoBeads extends BeadsClient {
     ready(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
     claimAs(directory: string, key: string, actor: string): MaybePromise<void>;
     swarm(directory: string, epic: string): MaybePromise<SwarmPlan>;
+    /** Many issues in one read, for the board. Optional: without it, callers fall back to show per issue. */
+    showMany?(directory: string, keys: string[]): MaybePromise<Map<string, BeadsIssue>>;
     reopen(directory: string, key: string, reason: string): MaybePromise<void>;
 }
 export declare const realAutoBeads: AutoBeads;

@@ -14,15 +14,20 @@ export function hostApprover(ctx, sessionID, context, env = process.env) {
 }
 // A headless phase run (FACTORY_RUN) acts only on its own issue, and its moves are recorded under the run's ID so
 // `factory run` can tell which run ended the phase. The OpenCode session is kept beside it.
-export function headlessActor(sessionID, issue, agent, env = process.env) {
+// It fails closed: a run that does not name its issue acts on none, and a phase run ends only its own phase.
+export function headlessActor(sessionID, issue, agent, env = process.env, phase) {
     if (!env.FACTORY_RUN)
         return { session: sessionID, agent, extra: {} };
-    if (env.FACTORY_ISSUE && issue !== env.FACTORY_ISSUE)
+    if (!env.FACTORY_ISSUE)
+        throw new Error('This Factory run names no issue (FACTORY_ISSUE), so it cannot act on any.');
+    if (issue !== env.FACTORY_ISSUE)
         throw new Error(`This Factory run is for ${env.FACTORY_ISSUE}; it cannot act on ${issue}.`);
+    if (phase !== undefined && env.FACTORY_PHASE && phase !== env.FACTORY_PHASE)
+        throw new Error(`This Factory run is the ${env.FACTORY_PHASE} phase; it cannot end ${phase}.`);
     return { session: env.FACTORY_RUN, agent, extra: { hostSession: sessionID } };
 }
 export async function applyOutcome(ctx, { sessionID, context, report, extra = {}, overrides = {} }) {
-    const actor = headlessActor(sessionID, report.issue, context?.agent ?? 'command', overrides.env);
+    const actor = headlessActor(sessionID, report.issue, context?.agent ?? 'command', overrides.env, report.phase);
     const directory = await sessionDirectory(ctx, sessionID);
     return moveIssue(directory, report, {
         approve: hostApprover(ctx, sessionID, context, overrides.env),

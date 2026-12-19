@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from 'node:child_process'
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { factoryStatePath } from './state.ts'
 import { errorCode, type BeadsClient, type BeadsIssue, type MaybePromise } from './types.ts'
@@ -26,6 +26,36 @@ function lockHolderAlive(path: string): boolean {
   }
 }
 
+/**
+ * Removes a dead holder's lock without racing another process doing the same. A plain delete could remove a lock
+ * that a third process created after the holder was judged dead, leaving two writers. Instead the lock is renamed
+ * away (atomic: only one process wins), and put back if what was moved is no longer the dead holder's.
+ */
+export function takeOverStaleLock(path: string): void {
+  let before: { text: string; mtimeMs: number }
+  try {
+    before = { text: readFileSync(path, 'utf8'), mtimeMs: statSync(path).mtimeMs }
+  } catch {
+    return
+  }
+  const moved = `${path}.stale.${process.pid}.${Math.random().toString(36).slice(2, 10)}`
+  try {
+    renameSync(path, moved)
+  } catch {
+    return
+  }
+  try {
+    const after = { text: readFileSync(moved, 'utf8'), mtimeMs: statSync(moved).mtimeMs }
+    if (after.text !== before.text || after.mtimeMs !== before.mtimeMs) {
+      // A live holder's lock was moved: put it back unless someone has taken the name meanwhile.
+      try {
+        linkSync(moved, path)
+      } catch {}
+    }
+  } catch {}
+  rmSync(moved, { force: true })
+}
+
 // Beads' embedded store takes one writer at a time, and parallel epic children report outcomes from separate
 // processes. Every Beads write in this checkout's repository takes this lock first. Reads run unlocked.
 export function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs = 60000 }: { timeoutMs?: number } = {}): T {
@@ -44,7 +74,7 @@ export function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs = 6
     } catch (error) {
       if (errorCode(error) !== 'EEXIST') throw error
       if (!lockHolderAlive(path)) {
-        rmSync(path, { force: true })
+        takeOverStaleLock(path)
         continue
       }
       if (Date.now() > deadline) throw new Error('Another Factory process holds the Beads write lock; retry when it finishes.')
@@ -54,7 +84,10 @@ export function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs = 6
   try {
     return fn()
   } finally {
-    rmSync(path, { force: true })
+    // Only our own lock: if this call outlived the stale limit, another process may hold it now.
+    try {
+      if (readFileSync(path, 'utf8') === String(process.pid)) rmSync(path, { force: true })
+    } catch {}
   }
 }
 
@@ -80,13 +113,39 @@ export function readBeadsVersion(directory: string): string | undefined {
   return result.error || result.status !== 0 ? undefined : result.stdout
 }
 
+const BEADS_FAILED = 'Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.'
+
+interface BeadsFailure {
+  error?: (Error & { code?: unknown; killed?: boolean; signal?: unknown }) | null | undefined
+  status?: number | null
+  signal?: unknown
+  stderr?: string | Buffer
+}
+
+/** Why a `bd` call failed, in one line: a timeout, a missing program, or the first lines of its stderr. */
+export function beadsFailureCause(args: string[], { error, status, signal, stderr }: BeadsFailure): string {
+  const command = `bd ${args[0] ?? ''}`.trim()
+  const text = String(stderr ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' | ')
+  const detail = text.length > 300 ? `${text.slice(0, 300)}…` : text
+  if (error && errorCode(error) === 'ENOENT') return `${command}: bd is not installed or not on PATH`
+  if ((error && (errorCode(error) === 'ETIMEDOUT' || error.killed)) || signal === 'SIGTERM') return `${command} timed out after 30s${detail ? `: ${detail}` : ''}`
+  const code = typeof status === 'number' ? status : typeof error?.code === 'number' ? error.code : undefined
+  const head = code === undefined ? command : `${command} exited ${code}`
+  if (detail) return `${head}: ${detail}`
+  return error ? `${head}: ${error.message.split('\n')[0]}` : head
+}
+
+function beadsFailed(args: string[], failure: BeadsFailure): Error {
+  return new Error(`${BEADS_FAILED} (${beadsFailureCause(args, failure)})`)
+}
+
 const READ_ONLY = new Set(['show', 'ready', 'children', 'list', 'swarm'])
 
 export function runBeads(directory: string, args: string[]): unknown {
   const call = () => spawnSync('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, windowsHide: true })
   const result = READ_ONLY.has(args[0] ?? '') ? call() : withBeadsLock(directory, call)
   if (result.error || result.status !== 0) {
-    throw new Error('Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.')
+    throw beadsFailed(args, result)
   }
   try {
     return JSON.parse(result.stdout)
@@ -100,8 +159,8 @@ export function runBeads(directory: string, args: string[]): unknown {
 export function runBeadsRead(directory: string, args: string[]): Promise<unknown> {
   if (!READ_ONLY.has(args[0] ?? '')) return Promise.reject(new Error(`bd ${args[0] ?? ''} is not a read.`))
   return new Promise((resolve, reject) => {
-    execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
-      if (error) return reject(new Error('Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.'))
+    execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) return reject(beadsFailed(args, { error, stderr }))
       try {
         resolve(JSON.parse(stdout))
       } catch {
@@ -117,6 +176,26 @@ export async function readBeadsIssueAsync(directory: string, key: string): Promi
   const issues = Array.isArray(data) ? data : [data]
   if (issues.length !== 1) throw new Error('Beads did not return exactly one issue.')
   return issues[0] as BeadsIssue
+}
+
+const SHOW_BATCH = 200
+
+/**
+ * Many issues in as few `bd list --id` calls as possible, without blocking the event loop. Beads' embedded store
+ * answers one process at a time, so a call per board card queues them all, and `bd show` loads dependencies and
+ * comments (about a third of a second an issue) where `list` returns id, title, status, and labels at once.
+ * An unknown ID is left out of the map.
+ */
+export async function readBeadsIssuesAsync(directory: string, keys: string[]): Promise<Map<string, BeadsIssue>> {
+  const unique = [...new Set(keys)].filter(isIssueID)
+  const found = new Map<string, BeadsIssue>()
+  for (let start = 0; start < unique.length; start += SHOW_BATCH) {
+    const data = await runBeadsRead(directory, ['list', '--all', '--limit', '0', '--id', unique.slice(start, start + SHOW_BATCH).join(','), '--json', '--readonly', '--sandbox'])
+    for (const issue of Array.isArray(data) ? data : [data]) {
+      if (issue && typeof issue === 'object' && typeof (issue as BeadsIssue).id === 'string') found.set((issue as BeadsIssue).id, issue as BeadsIssue)
+    }
+  }
+  return found
 }
 
 /** An epic's children, closed ones included, without blocking the event loop. */
@@ -135,12 +214,14 @@ export async function listReadyChildrenAsync(directory: string, epic: string): P
 
 /** Reuses `show` answers for a few seconds; cleared on process restart. Writes are not cached here. */
 export function cachedBeadsShow(show: BeadsClient['show'], ttlMs = 3000, now: () => number = Date.now): BeadsClient['show'] {
-  const cache = new Map<string, { at: number; value: BeadsIssue }>()
+  const cache = new Map<string, { at: number; value: MaybePromise<BeadsIssue> }>()
   return (directory: string, key: string): MaybePromise<BeadsIssue> => {
     const cacheKey = `${directory}\0${key}`
     const hit = cache.get(cacheKey)
-    if (hit && now() - hit.at < ttlMs) return hit.value
+    // A call still in flight is shared, however long Beads takes; an answer is kept for ttlMs after it arrives.
+    if (hit && (hit.value instanceof Promise || now() - hit.at < ttlMs)) return hit.value
     const value = show(directory, key)
+    if (value instanceof Promise) cache.set(cacheKey, { at: now(), value })
     const remember = (resolved: BeadsIssue) => {
       cache.set(cacheKey, { at: now(), value: resolved })
       return resolved
@@ -210,7 +291,15 @@ export interface SwarmPlan {
 
 /** `bd swarm validate`: cycles, orphans, and the waves of parallel work in an epic. */
 export function validateSwarm(directory: string, epic: string): SwarmPlan {
-  const data = runBeads(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox'])
+  return swarmPlan(runBeads(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']))
+}
+
+/** `bd swarm validate` without blocking the event loop: it can take seconds on a busy store. */
+export async function validateSwarmAsync(directory: string, epic: string): Promise<SwarmPlan> {
+  return swarmPlan(await runBeadsRead(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']))
+}
+
+function swarmPlan(data: unknown): SwarmPlan {
   if (!data || typeof data !== 'object' || !('swarmable' in data)) throw new Error('Beads returned an invalid swarm plan.')
   return data as SwarmPlan
 }

@@ -14,17 +14,31 @@ function run(program, args, cwd, env, timeoutMs) {
             resolve({ exit: null, stdout: '', stderr: errorMessage(error) });
             return;
         }
-        const timer = setTimeout(() => child.kill(), timeoutMs);
+        let settled = false;
+        let grace;
+        const finish = (result) => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(timer);
+            clearTimeout(grace);
+            resolve(result);
+        };
+        // SIGTERM first; a program that ignores it, or a helper that keeps the pipes open, is killed and left behind.
+        const timer = setTimeout(() => {
+            child.kill();
+            grace = setTimeout(() => {
+                child.kill('SIGKILL');
+                child.stdout?.destroy();
+                child.stderr?.destroy();
+                finish({ exit: null, stdout, stderr: `${stderr}${program} ${args[0] ?? ''} timed out after ${Math.round(timeoutMs / 1000)}s.` });
+            }, 5000);
+            grace.unref?.();
+        }, timeoutMs);
         child.stdout?.on('data', (chunk) => (stdout = (stdout + chunk.toString('utf8')).slice(-200000)));
         child.stderr?.on('data', (chunk) => (stderr = (stderr + chunk.toString('utf8')).slice(-20000)));
-        child.on('error', (error) => {
-            clearTimeout(timer);
-            resolve({ exit: null, stdout, stderr: `${stderr}${error.message}` });
-        });
-        child.on('close', (code) => {
-            clearTimeout(timer);
-            resolve({ exit: code, stdout, stderr });
-        });
+        child.on('error', (error) => finish({ exit: null, stdout, stderr: `${stderr}${error.message}` }));
+        child.on('close', (code) => finish({ exit: code, stdout, stderr }));
     });
 }
 const quiet = () => ({ ...process.env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1', GIT_TERMINAL_PROMPT: '0', NO_COLOR: '1' });

@@ -1,12 +1,12 @@
 import { pendingApprovals } from './approvals.ts'
 import { autoManagedIssues } from './auto.ts'
-import { boardBeadsShow } from './beads.ts'
+import { boardBeadsShow, readBeadsIssuesAsync } from './beads.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
 import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.ts'
 import { readFactoryEvents } from './state.ts'
-import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type Phase, type PhaseKind, type RunRecord } from './types.ts'
+import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts'
 
 export interface Card {
   id: string
@@ -29,19 +29,39 @@ export interface Board {
 
 export interface CollectOptions {
   show?: BeadsClient['show']
+  /** Every card's issue in one read. Used when given, and by default when no `show` is passed either. */
+  showMany?: (directory: string, keys: string[]) => MaybePromise<Map<string, BeadsIssue>>
   events?: FactoryEvent[]
   runs?: RunRecord[]
 }
 
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
-export async function collectBoard(directory: string, { show = boardBeadsShow, events = readFactoryEvents(directory), runs = readRuns(directory) }: CollectOptions = {}): Promise<Board> {
+export async function collectBoard(directory: string, { show, showMany, events = readFactoryEvents(directory), runs = readRuns(directory) }: CollectOptions = {}): Promise<Board> {
   const ids = [...new Set(events.map((event) => event.issue).filter((id) => typeof id === 'string'))]
+  // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
+  const bulk = showMany ?? (show ? undefined : readBeadsIssuesAsync)
+  let lookup: (id: string) => MaybePromise<BeadsIssue> = (id) => (show ?? boardBeadsShow)(directory, id)
+  if (bulk) {
+    try {
+      const found = await bulk(directory, ids)
+      lookup = (id) => {
+        const issue = found.get(id)
+        if (!issue) throw new Error(`Beads has no issue ${id}.`)
+        return issue
+      }
+    } catch (error) {
+      const message = errorMessage(error)
+      lookup = () => {
+        throw new Error(message)
+      }
+    }
+  }
   const approvals = pendingApprovals(directory)
   const columns = Object.fromEntries(PHASES.map((phase) => [phase, [] as Card[]])) as Record<Phase, Card[]>
   const problems: Board['problems'] = []
   const cards = await Promise.all(ids.map(async (id) => {
     try {
-      const issue = await show(directory, id)
+      const issue = await lookup(id)
       const phase = currentPhase(issue.labels)?.phase
       if (!isPhase(phase)) return undefined
       const issueEvents = events.filter((event) => event.issue === id)

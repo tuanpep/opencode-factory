@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pendingApprovals } from './approvals.ts'
-import { claimBeadsIssueAs, isIssueID, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, realBeads, reopenBeadsIssue, validateSwarm, type SwarmPlan } from './beads.ts'
+import { claimBeadsIssueAs, isIssueID, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync, type SwarmPlan } from './beads.ts'
 import { decideApproval, moveIssue, parseVerdict, phaseOf } from './board.ts'
 import { readFactoryConfig, uncommittedConfigNote, type FactoryConfig, type ShipConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
@@ -93,12 +93,14 @@ export interface AutoBeads extends BeadsClient {
   ready(directory: string, epic: string): MaybePromise<BeadsIssue[]>
   claimAs(directory: string, key: string, actor: string): MaybePromise<void>
   swarm(directory: string, epic: string): MaybePromise<SwarmPlan>
+  /** Many issues in one read, for the board. Optional: without it, callers fall back to show per issue. */
+  showMany?(directory: string, keys: string[]): MaybePromise<Map<string, BeadsIssue>>
   reopen(directory: string, key: string, reason: string): MaybePromise<void>
 }
 
 // Reads spawn `bd` asynchronously, so the scheduler (and the web board) keep serving running agents meanwhile.
 export const realAutoBeads: AutoBeads = {
-  ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarm, reopen: reopenBeadsIssue,
+  ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync,
 }
 
 export type Log = (line: string) => void
@@ -537,7 +539,7 @@ function startPhase(rt: Runtime, state: AutoState, child: ChildState, phase: str
       runEnv: { FACTORY_SLOT: String(child.slot), FACTORY_EPIC: state.epic },
       overrides: { config: rt.config, buildPrompt: (input: PromptInput) => `${buildPrompt(input)}\n${epicSection(state, child, input.phase, rt.config)}` },
     })
-    .then((run) => rt.log(`${child.issue} ${phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
+    .then((run) => rt.log(`${child.issue} ${phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}${run.result === 'no-outcome' && run.error ? ` (${run.error})` : ''}`))
     .catch((error: unknown) => rt.log(`${child.issue} ${phase}: ${errorMessage(error)}`))
     .finally(() => {
       release()

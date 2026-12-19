@@ -1,6 +1,6 @@
 import { pendingApprovals } from './approvals.js';
 import { autoManagedIssues } from './auto.js';
-import { boardBeadsShow } from './beads.js';
+import { boardBeadsShow, readBeadsIssuesAsync } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
@@ -8,14 +8,34 @@ import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.js'
 import { readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
-export async function collectBoard(directory, { show = boardBeadsShow, events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
+export async function collectBoard(directory, { show, showMany, events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
     const ids = [...new Set(events.map((event) => event.issue).filter((id) => typeof id === 'string'))];
+    // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
+    const bulk = showMany ?? (show ? undefined : readBeadsIssuesAsync);
+    let lookup = (id) => (show ?? boardBeadsShow)(directory, id);
+    if (bulk) {
+        try {
+            const found = await bulk(directory, ids);
+            lookup = (id) => {
+                const issue = found.get(id);
+                if (!issue)
+                    throw new Error(`Beads has no issue ${id}.`);
+                return issue;
+            };
+        }
+        catch (error) {
+            const message = errorMessage(error);
+            lookup = () => {
+                throw new Error(message);
+            };
+        }
+    }
     const approvals = pendingApprovals(directory);
     const columns = Object.fromEntries(PHASES.map((phase) => [phase, []]));
     const problems = [];
     const cards = await Promise.all(ids.map(async (id) => {
         try {
-            const issue = await show(directory, id);
+            const issue = await lookup(id);
             const phase = currentPhase(issue.labels)?.phase;
             if (!isPhase(phase))
                 return undefined;

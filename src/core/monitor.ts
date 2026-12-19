@@ -405,10 +405,21 @@ export function cachedBeads(base: AutoBeads, ttlMs = 3000, now: () => number = D
   const read = <A extends unknown[], R>(name: string, fn: (...args: A) => R) => (...args: A): R => {
     const key = `${name}\0${args.slice(1).join('\0')}`
     const hit = cache.get(key)
-    if (hit && now() - hit.at < ttlMs) return hit.value as R
+    // A read still in flight is shared, however long Beads takes, so a slow store does not pile up `bd` processes.
+    // An answer is kept for ttlMs after it arrives.
+    if (hit && (hit.value instanceof Promise || now() - hit.at < ttlMs)) return hit.value as R
     const value = fn(...args)
     cache.set(key, { at: now(), value })
-    if (value instanceof Promise) value.catch(() => cache.delete(key))
+    if (value instanceof Promise) {
+      value.then(
+        (resolved) => {
+          if (cache.get(key)?.value === value) cache.set(key, { at: now(), value: resolved })
+        },
+        () => {
+          if (cache.get(key)?.value === value) cache.delete(key)
+        },
+      )
+    }
     return value
   }
   const write = <A extends unknown[], R>(fn: (...args: A) => R) => (...args: A): R => {
@@ -420,6 +431,7 @@ export function cachedBeads(base: AutoBeads, ttlMs = 3000, now: () => number = D
     children: read('children', base.children.bind(base)),
     swarm: read('swarm', base.swarm.bind(base)),
     ready: read('ready', base.ready.bind(base)),
+    ...(base.showMany ? { showMany: read('showMany', base.showMany.bind(base)) } : {}),
     isReady: base.isReady.bind(base),
     claim: write(base.claim.bind(base)),
     claimAs: write(base.claimAs.bind(base)),

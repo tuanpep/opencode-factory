@@ -1,6 +1,6 @@
 import { type FactoryConfig } from './config.ts';
 import { type RunSlots } from './slots.ts';
-import { type Approval, type BeadsClient, type FactoryEvent, type Phase, type PhaseKind, type RunRecord } from './types.ts';
+import { type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts';
 export interface Card {
     id: string;
     title: string;
@@ -23,10 +23,12 @@ export interface Board {
 }
 export interface CollectOptions {
     show?: BeadsClient['show'];
+    /** Every card's issue in one read. Used when given, and by default when no `show` is passed either. */
+    showMany?: (directory: string, keys: string[]) => MaybePromise<Map<string, BeadsIssue>>;
     events?: FactoryEvent[];
     runs?: RunRecord[];
 }
-export declare function collectBoard(directory: string, { show, events, runs }?: CollectOptions): Promise<Board>;
+export declare function collectBoard(directory: string, { show, showMany, events, runs }?: CollectOptions): Promise<Board>;
 export declare function runnable(board: Board, { maxAttempts }: Pick<FactoryConfig, 'maxAttempts'>): Card[];
 export interface Job {
     phase: Phase;

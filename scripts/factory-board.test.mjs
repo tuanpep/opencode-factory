@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { BOARD, OPEN_PHASES, PLAN_SECTIONS, checkPlan, currentPhase, parseReport, parseVerdict, phaseOf } from '../dist/core/board.js'
+import { collectBoard } from '../dist/core/daemon.js'
+import { cachedBeads } from '../dist/core/monitor.js'
 import { appendFactoryEvent, factoryStatePath } from '../dist/core/state.js'
 import { registerFactoryBoard } from '../dist/opencode/board.js'
 
@@ -199,4 +201,43 @@ test('under the harness (FACTORY_RUN), the plugin records approvals instead of p
   const approve = hostApprover(ctx, 'ses_a', undefined, {})
   assert.equal(await approve({ phase: 'planning', outcome: 'advance' }), 'approved')
   assert.deepEqual(asked, ['factory_approve'])
+})
+
+test('the board reads every card in one Beads call and shares a slow read instead of repeating it', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-board-bulk-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: directory })
+    const events = ['app-1', 'app-2', 'app-gone'].map((issue) => ({ at: '2026-01-01T00:00:00.000Z', issue, outcome: 'advance', to: 'building' }))
+    const calls = []
+    const showMany = async (_dir, ids) => {
+      calls.push(ids)
+      return new Map(ids.filter((id) => id !== 'app-gone').map((id) => [id, { id, title: id, status: 'open', labels: ['factory:building'] }]))
+    }
+    const show = () => assert.fail('show per card must not run when showMany is given')
+    const board = await collectBoard(directory, { show, showMany, events, runs: [] })
+    assert.deepEqual(calls, [['app-1', 'app-2', 'app-gone']])
+    assert.deepEqual(board.columns.building.map((card) => card.id), ['app-1', 'app-2'])
+    assert.deepEqual(board.problems, [{ id: 'app-gone', error: 'Beads has no issue app-gone.' }])
+
+    let clock = 0
+    let started = 0
+    let finish
+    const slow = { show: () => { started++; return new Promise((resolve) => { finish = resolve }) }, children: () => [], swarm: () => ({}), ready: () => [], isReady: () => true, claim() {}, claimAs() {}, addLabel() {}, removeLabel() {}, close() {}, reopen() {} }
+    const beads = cachedBeads(slow, 3000, () => clock)
+    const first = beads.show(directory, 'app-1')
+    clock = 10000
+    const second = beads.show(directory, 'app-1')
+    assert.equal(started, 1, 'a read still in flight is shared past the TTL')
+    finish({ id: 'app-1' })
+    assert.deepEqual(await first, await second)
+    await new Promise((resolve) => setImmediate(resolve))
+    clock = 12000
+    beads.show(directory, 'app-1')
+    assert.equal(started, 1, 'the answer is kept for the TTL after it arrives')
+    clock = 13001
+    beads.show(directory, 'app-1')
+    assert.equal(started, 2)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })

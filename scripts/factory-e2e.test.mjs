@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
 import { pendingApprovals } from '../dist/core/approvals.js'
+import { beadsFailureCause, readBeadsIssue, readBeadsIssueAsync } from '../dist/core/beads.js'
 import { PLAN_SECTIONS, decideApproval } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { collectBoard, tick } from '../dist/core/daemon.js'
@@ -25,7 +26,8 @@ const flag = (name) => { const i = rest.indexOf(name); return i < 0 ? undefined 
 const save = () => fs.writeFileSync(file, JSON.stringify(db))
 const out = (value) => fs.writeSync(1, JSON.stringify(value))
 const get = (id) => { const issue = db.find((item) => item.id === id); if (!issue) { process.stderr.write('no issue'); process.exit(1) } return issue }
-if (cmd === 'show') out(get(args[0]))
+if (cmd === 'list') { const ids = (flag('--id') || '').split(','); out(db.filter((item) => ids.includes(item.id))) }
+else if (cmd === 'show') out(get(args[0]))
 else if (cmd === 'ready') out(db.filter((item) => item.status === 'open' && !item.assignee))
 else if (cmd === 'update') { const issue = get(args[0]); if (issue.assignee) process.exit(1); issue.status = 'in_progress'; issue.assignee = flag('--actor'); save(); out(issue) }
 else if (cmd === 'label') { const [op, id, label] = args; const issue = get(id); issue.labels = (issue.labels || []).filter((item) => item !== label); if (op === 'add') issue.labels.push(label); save(); out(issue) }
@@ -277,5 +279,24 @@ test('the web board needs its token and local host, and decides approvals', asyn
     assert.deepEqual(decided[0].slice(1), ['app-1.advance.abc', 'approve', { by: 'web board', note: 'ok' }])
   } finally {
     web.server.close()
+  }
+})
+
+test('a failed bd call names its cause, and a session error reaches the run record', async () => {
+  const p = project()
+  try {
+    assert.throws(() => readBeadsIssue(p.directory, 'app-missing'), (error) => /Beads command failed/.test(error.message) && /\(bd show exited 1: no issue\)/.test(error.message))
+    await assert.rejects(readBeadsIssueAsync(p.directory, 'app-missing'), /\(bd show exited 1: no issue\)$/)
+    assert.match(beadsFailureCause(['ready'], { error: Object.assign(new Error('spawnSync bd ETIMEDOUT'), { code: 'ETIMEDOUT' }) }), /^bd ready timed out after 30s$/)
+    assert.match(beadsFailureCause(['show'], { error: Object.assign(new Error('spawn bd ENOENT'), { code: 'ENOENT' }) }), /not installed or not on PATH/)
+
+    await intakeIssue(p.directory, { key: 'app-1', session: 'ses_cli_test' })
+    const spawn = async () => ({ exit: 1, timedOut: false, activity: { run: 'x', updatedAt: new Date().toISOString(), state: 'failed', steps: 3, tools: 2, toolErrors: 0, error: 'Failed to execute statement' } })
+    const run = await runPhase(p.directory, 'app-1', { overrides: { spawn } })
+    assert.equal(run.result, 'no-outcome')
+    assert.equal(run.error, 'Failed to execute statement')
+    assert.match(readFactoryEvents(p.directory).at(-1).reason, /exit 1; session error: Failed to execute statement/)
+  } finally {
+    p.restore()
   }
 })

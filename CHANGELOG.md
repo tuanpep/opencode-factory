@@ -9,6 +9,19 @@
 - A `Files:` entry that says there is no claim, such as `- (none; process task)`, `Files: (none)`, or `Files: none`, no longer counts as a claimed path `(none`. Bullets written with `•` are read too.
 - `factory auto` and `factory auto-plan` retry a Beads read that fails at startup (up to 3 tries) instead of ending at once, as the scheduler already does during a run.
 
+### Security
+
+- A headless phase run fails closed. The plugin tools and the `factory` command refuse to act on any issue when `FACTORY_RUN` is set without `FACTORY_ISSUE`, and the plugin refuses an outcome for a phase other than the run's own (`FACTORY_PHASE`).
+- The harness library refuses to write when `.factory` is a symlink or not a folder, so a committed link cannot send writes outside the checkout.
+- `factory repro` builds its worktree inside a fresh private temporary folder instead of reusing a deleted folder's name.
+- `factory serve` sends `x-content-type-options: nosniff` and same-origin opener and resource policies, counts the form body limit in bytes (413 when over), answers a malformed `%` escape with 400 instead of 500, and allows at most 64 open live streams (503 past it).
+
+### Fixed
+
+- A phase, test, or `gh` command that times out always ends. Before, a grandchild that left the process group and kept the output open could keep Factory waiting forever after the kill.
+- Two processes can no longer both take over a dead holder's Beads write lock, and a call that outlived the stale limit no longer deletes the lock another process took over.
+- An atomic JSON write that fails removes its temporary file.
+
 ### Added
 
 - A settings page on the web board (`factory serve`, linked from the top bar) edits every `factory.json` setting, through a form or as raw JSON. Factory still trusts only HEAD, so saving validates the file, writes it, and commits only that path on the current branch (`chore(factory): update factory.json from the web board`). It refuses when the page is stale, when `factory.json` has uncommitted or staged edits, or when HEAD is detached, and puts the file back if the commit fails (for example, a pre-commit hook).

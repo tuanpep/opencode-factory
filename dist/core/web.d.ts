@@ -13,6 +13,10 @@ export declare function resolveTokenFile(path: string): {
     token: string;
     created: boolean;
 };
+export declare class BodyTooLarge extends Error {
+}
+/** Open live streams per server; past it a new one is refused, so a stuck page cannot exhaust file handles. */
+export declare const MAX_STREAMS = 64;
 export interface WebBoardOptions {
     port?: number;
     /** Ports to try upward from `port` when it is taken; 1 means only `port`. */

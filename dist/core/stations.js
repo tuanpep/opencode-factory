@@ -88,9 +88,17 @@ export async function runRepro(directory, { session = 'cli', input, signal, over
         throw new Error(`${config.path} has no test command.`);
     const base = git(directory, ['rev-parse', 'HEAD']).trim();
     const testBytes = readFileSync(source);
-    const worktree = mkdtempSync(join(tmpdir(), 'factory-repro-'));
-    rmSync(worktree, { recursive: true, force: true });
-    git(directory, ['worktree', 'add', '--detach', worktree, base]);
+    // The worktree goes inside a fresh private folder: removing a temporary folder and reusing its name would let
+    // another local user plant a symlink there first.
+    const parent = mkdtempSync(join(tmpdir(), 'factory-repro-'));
+    const worktree = join(parent, 'worktree');
+    try {
+        git(directory, ['worktree', 'add', '--detach', worktree, base]);
+    }
+    catch (error) {
+        rmSync(parent, { recursive: true, force: true });
+        throw error;
+    }
     let setup;
     let run;
     try {
@@ -110,6 +118,7 @@ export async function runRepro(directory, { session = 'cli', input, signal, over
         catch {
             rmSync(worktree, { recursive: true, force: true });
         }
+        rmSync(parent, { recursive: true, force: true });
     }
     const matched = expect === undefined || run?.output.includes(expect);
     const verdict = !run

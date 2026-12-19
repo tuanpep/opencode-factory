@@ -9,7 +9,10 @@ function killGroup(child) {
     }
     catch { }
 }
-// Runs a program without a shell in its own process group, with a hard timeout. Never rejects.
+/** How long to wait for `close` after the group was killed before settling anyway. */
+export const KILL_GRACE_MS = 5000;
+// Runs a program without a shell in its own process group, with a hard timeout. Never rejects, and always settles:
+// a grandchild that left the group can hold the output pipes open, so after a kill it settles without `close`.
 export function spawnGroup(command, options) {
     const [program, ...args] = command;
     return new Promise((resolve) => {
@@ -31,20 +34,36 @@ export function spawnGroup(command, options) {
             return;
         }
         let timedOut = false;
+        let settled = false;
+        let grace;
+        let exited;
+        const kill = () => {
+            killGroup(child);
+            grace ??= setTimeout(() => {
+                child.stdout?.destroy();
+                child.stderr?.destroy();
+                finish({ exit: exited?.exit ?? null, signal: exited?.signal ?? 'SIGKILL', timedOut, error: 'The process did not release its output after it was killed.' });
+            }, options.killGraceMs ?? KILL_GRACE_MS);
+            grace.unref?.();
+        };
         const timer = setTimeout(() => {
             timedOut = true;
-            killGroup(child);
+            kill();
         }, options.timeoutSeconds * 1000);
-        const abort = () => killGroup(child);
+        const abort = () => kill();
+        const finish = (result) => {
+            if (settled)
+                return;
+            settled = true;
+            clearTimeout(timer);
+            clearTimeout(grace);
+            options.signal?.removeEventListener('abort', abort);
+            resolve(result);
+        };
         if (options.signal?.aborted)
             abort();
         else
             options.signal?.addEventListener('abort', abort, { once: true });
-        const finish = (result) => {
-            clearTimeout(timer);
-            options.signal?.removeEventListener('abort', abort);
-            resolve(result);
-        };
         if (options.onOutput) {
             child.stdout?.on('data', options.onOutput);
             child.stderr?.on('data', options.onOutput);
@@ -54,6 +73,7 @@ export function spawnGroup(command, options) {
             child.stdin.end(options.input);
         }
         child.on('error', (error) => finish({ exit: null, signal: null, timedOut, error: error.message }));
+        child.on('exit', (exit, signal) => (exited = { exit, signal }));
         child.on('close', (exit, signal) => finish({ exit, signal, timedOut }));
     });
 }

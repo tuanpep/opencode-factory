@@ -63,20 +63,41 @@ function sameToken(given: string | null | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
+export class BodyTooLarge extends Error {}
+
+/** A form body of at most `limit` bytes, counted in bytes so a multi-byte body cannot slip past the limit. */
 function readBody(request: IncomingMessage, limit = 8192): Promise<URLSearchParams> {
   return new Promise((resolve, reject) => {
-    let body = ''
-    request.on('data', (chunk) => {
-      body += chunk
-      if (body.length > limit) {
-        reject(new Error('Body too large'))
-        request.destroy()
+    const declared = Number(request.headers['content-length'])
+    if (Number.isFinite(declared) && declared > limit) return reject(new BodyTooLarge('Body too large'))
+    const chunks: Buffer[] = []
+    let size = 0
+    let done = false
+    request.on('data', (chunk: Buffer) => {
+      if (done) return
+      size += chunk.length
+      if (size > limit) {
+        done = true
+        request.pause()
+        return reject(new BodyTooLarge('Body too large'))
       }
+      chunks.push(chunk)
     })
-    request.on('end', () => resolve(new URLSearchParams(body)))
-    request.on('error', reject)
+    request.on('end', () => {
+      if (done) return
+      done = true
+      resolve(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))
+    })
+    request.on('error', (error) => {
+      if (done) return
+      done = true
+      reject(error)
+    })
   })
 }
+
+/** Open live streams per server; past it a new one is refused, so a stuck page cannot exhaust file handles. */
+export const MAX_STREAMS = 64
 
 /** Reads at most `limit` bytes of a file from `start`. */
 function readRange(path: string, start: number, limit: number): string {
@@ -163,7 +184,7 @@ const saved = ({ path, commit, changed }: SaveSettingsResult) => (changed ? `Sav
 
 export function createWebBoard(directory: string, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} }: WebBoardOptions = {}): WebBoard {
   const beads = cachedBeads(overrides.beads ?? realAutoBeads)
-  const loadBoard = overrides.collectBoard ?? ((dir: string) => collectBoard(dir, { show: beads.show }))
+  const loadBoard = overrides.collectBoard ?? ((dir: string) => collectBoard(dir, { show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }))
   const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) }
   const streams = new Set<ServerResponse>()
   let root: string | undefined
@@ -184,6 +205,9 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         'content-type': type,
         'cache-control': 'no-store',
         'x-frame-options': 'DENY',
+        'x-content-type-options': 'nosniff',
+        'cross-origin-opener-policy': 'same-origin',
+        'cross-origin-resource-policy': 'same-origin',
         'referrer-policy': 'same-origin',
         'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
         ...headers,
@@ -220,7 +244,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         }
         const page = /^\/(epic|issue)\/([^/]+)$/.exec(url.pathname)
         if (page) {
-          const id = decodeURIComponent(page[2] ?? '')
+          const id = safeRead(() => decodeURIComponent(page[2] ?? ''), '')
           if (!isIssueID(id)) return send(400, 'Not a Beads issue ID.', 'text/plain')
           if (page[1] === 'epic') return send(200, renderEpic(ctx(flash), await collectEpic(directory, id, deps)))
           const view = await collectIssue(directory, id, deps)
@@ -230,11 +254,12 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
           return send(200, renderIssue(ctx(flash), view, past))
         }
         if (url.pathname === '/settings') return send(200, renderSettings(ctx(flash), readSettings(directory), { guardedPaths: DEFAULT_GUARDED_PATHS }))
-        if (url.pathname === '/api/stream') return stream(response)
+        if (url.pathname === '/api/stream') return openStreams() >= MAX_STREAMS ? send(503, 'Too many open streams.', 'text/plain') : stream(response)
         if (url.pathname === '/api/log') {
           const run = url.searchParams.get('run') ?? ''
           const path = runLogPath(directory, run)
           if (!path) return send(404, 'No such run log.', 'text/plain')
+          if (openStreams() >= MAX_STREAMS) return send(503, 'Too many open streams.', 'text/plain')
           return tailLog(response, run, path)
         }
         return send(404, 'Not found', 'text/plain')
@@ -245,7 +270,14 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         if (origin && !hosts().map((value) => `http://${value}`).includes(origin.toLowerCase())) return send(403, 'Cross-origin request refused', 'text/plain')
         if (request.headers['sec-fetch-site'] === 'cross-site') return send(403, 'Cross-site request refused', 'text/plain')
         // The settings form carries the whole config; other forms are small.
-        const body = await readBody(request, url.pathname.startsWith('/settings') ? 65536 : 8192)
+        let body: URLSearchParams
+        try {
+          body = await readBody(request, url.pathname.startsWith('/settings') ? 65536 : 8192)
+        } catch (error) {
+          if (!(error instanceof BodyTooLarge)) throw error
+          response.setHeader('connection', 'close')
+          return send(413, 'Request body too large.', 'text/plain')
+        }
         if (!sameToken(body.get('token'), token)) return send(403, 'Bad token', 'text/plain')
         const backPath = body.get('back') ?? '/'
         const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+|settings)?$/.test(backPath) ? backPath : '/'
@@ -328,6 +360,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
           return json(200, await loadBoard(directory))
         case 'stream':
           if (parts.length !== 1) break
+          if (openStreams() >= MAX_STREAMS) return fail(503, 'Too many open streams.')
           return v1Stream(request, response, url)
         case 'epics': {
           if (parts.length === 1) return json(200, epicSummaries(directory))
@@ -374,7 +407,10 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
             if (!RUN_ID.test(run)) return fail(400, 'Not a run ID.')
             const file = runLogPath(directory, run)
             if (!file) return fail(404, `No log for run ${run}.`)
-            if (String(request.headers.accept ?? '').includes('text/event-stream')) return tailLog(response, run, file)
+            if (String(request.headers.accept ?? '').includes('text/event-stream')) {
+              if (openStreams() >= MAX_STREAMS) return fail(503, 'Too many open streams.')
+              return tailLog(response, run, file)
+            }
             return send(200, readRange(file, Math.max(0, statSync(file).size - 200_000), 200_000), 'text/plain; charset=utf-8')
           }
           break
@@ -390,6 +426,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
   // One poller feeds every v1 stream: it diffs a small snapshot of the state files and keeps the last 500 events.
   const buffer = new EventBuffer(500)
   const clients = new Set<ServerResponse>()
+  const openStreams = () => streams.size + clients.size
   let pollTimer: NodeJS.Timeout | undefined
   let beatTimer: NodeJS.Timeout | undefined
   let snapshot: ApiSnapshot | undefined

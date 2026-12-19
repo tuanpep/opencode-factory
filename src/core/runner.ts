@@ -361,14 +361,17 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
       eventsPath: join(runs, `${id}.events.jsonl`), onSession, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
     })
-    const usage = runUsage(result.activity, readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id))))
+    const hostActivity = readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id)))
+    const usage = runUsage(result.activity, hostActivity)
+    // The session's own error, such as OpenCode failing to write its database, says more than the exit code.
+    const sessionError = result.activity?.error ?? hostActivity?.error
     const reported = readFactoryEvents(directory).filter((event) => event.session === id && event.issue === issueID && event.phase === phase)
     const last = reported.at(-1)
     const outcome: RunResult = last ? (last.status === 'pending' ? 'pending-approval' : 'moved') : 'no-outcome'
     const run: RunRecord = {
       id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(),
       exit: result.exit, timedOut: result.timedOut,
-      ...(result.error ? { error: result.error } : {}),
+      ...(result.error ?? sessionError ? { error: result.error ?? sessionError } : {}),
       result: outcome,
       ...(last ? { outcome: last.outcome, to: last.to } : {}),
       log: logPath,
@@ -379,7 +382,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     if (outcome === 'no-outcome') {
       appendFactoryEvent(directory, {
         at: run.endedAt, issue: issueID, session: id, agent: 'runner', source: 'runner', phase, outcome: 'no-outcome',
-        reason: result.timedOut ? 'The run timed out without reporting an outcome.' : `The runner exited (${result.error ?? `exit ${result.exit}`}) without reporting an outcome.`,
+        reason: result.timedOut ? 'The run timed out without reporting an outcome.' : `The runner exited (${result.error ?? `exit ${result.exit}`}${sessionError && sessionError !== result.error ? `; session error: ${sessionError}` : ''}) without reporting an outcome.`,
       })
     }
     return run

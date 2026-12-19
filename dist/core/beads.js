@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { factoryStatePath } from './state.js';
 import { errorCode } from './types.js';
@@ -24,6 +24,39 @@ function lockHolderAlive(path) {
         return errorCode(error) === 'EPERM';
     }
 }
+/**
+ * Removes a dead holder's lock without racing another process doing the same. A plain delete could remove a lock
+ * that a third process created after the holder was judged dead, leaving two writers. Instead the lock is renamed
+ * away (atomic: only one process wins), and put back if what was moved is no longer the dead holder's.
+ */
+export function takeOverStaleLock(path) {
+    let before;
+    try {
+        before = { text: readFileSync(path, 'utf8'), mtimeMs: statSync(path).mtimeMs };
+    }
+    catch {
+        return;
+    }
+    const moved = `${path}.stale.${process.pid}.${Math.random().toString(36).slice(2, 10)}`;
+    try {
+        renameSync(path, moved);
+    }
+    catch {
+        return;
+    }
+    try {
+        const after = { text: readFileSync(moved, 'utf8'), mtimeMs: statSync(moved).mtimeMs };
+        if (after.text !== before.text || after.mtimeMs !== before.mtimeMs) {
+            // A live holder's lock was moved: put it back unless someone has taken the name meanwhile.
+            try {
+                linkSync(moved, path);
+            }
+            catch { }
+        }
+    }
+    catch { }
+    rmSync(moved, { force: true });
+}
 // Beads' embedded store takes one writer at a time, and parallel epic children report outcomes from separate
 // processes. Every Beads write in this checkout's repository takes this lock first. Reads run unlocked.
 export function withBeadsLock(directory, fn, { timeoutMs = 60000 } = {}) {
@@ -45,7 +78,7 @@ export function withBeadsLock(directory, fn, { timeoutMs = 60000 } = {}) {
             if (errorCode(error) !== 'EEXIST')
                 throw error;
             if (!lockHolderAlive(path)) {
-                rmSync(path, { force: true });
+                takeOverStaleLock(path);
                 continue;
             }
             if (Date.now() > deadline)
@@ -57,7 +90,12 @@ export function withBeadsLock(directory, fn, { timeoutMs = 60000 } = {}) {
         return fn();
     }
     finally {
-        rmSync(path, { force: true });
+        // Only our own lock: if this call outlived the stale limit, another process may hold it now.
+        try {
+            if (readFileSync(path, 'utf8') === String(process.pid))
+                rmSync(path, { force: true });
+        }
+        catch { }
     }
 }
 /** The oldest `bd` this package is tested against: Factory's close on `done` follows 1.3's close-by-assignee rule. */
@@ -83,12 +121,31 @@ export function readBeadsVersion(directory) {
     const result = spawnSync('bd', ['--version'], { cwd: directory, encoding: 'utf8', timeout: 10000, windowsHide: true });
     return result.error || result.status !== 0 ? undefined : result.stdout;
 }
+const BEADS_FAILED = 'Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.';
+/** Why a `bd` call failed, in one line: a timeout, a missing program, or the first lines of its stderr. */
+export function beadsFailureCause(args, { error, status, signal, stderr }) {
+    const command = `bd ${args[0] ?? ''}`.trim();
+    const text = String(stderr ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' | ');
+    const detail = text.length > 300 ? `${text.slice(0, 300)}…` : text;
+    if (error && errorCode(error) === 'ENOENT')
+        return `${command}: bd is not installed or not on PATH`;
+    if ((error && (errorCode(error) === 'ETIMEDOUT' || error.killed)) || signal === 'SIGTERM')
+        return `${command} timed out after 30s${detail ? `: ${detail}` : ''}`;
+    const code = typeof status === 'number' ? status : typeof error?.code === 'number' ? error.code : undefined;
+    const head = code === undefined ? command : `${command} exited ${code}`;
+    if (detail)
+        return `${head}: ${detail}`;
+    return error ? `${head}: ${error.message.split('\n')[0]}` : head;
+}
+function beadsFailed(args, failure) {
+    return new Error(`${BEADS_FAILED} (${beadsFailureCause(args, failure)})`);
+}
 const READ_ONLY = new Set(['show', 'ready', 'children', 'list', 'swarm']);
 export function runBeads(directory, args) {
     const call = () => spawnSync('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, windowsHide: true });
     const result = READ_ONLY.has(args[0] ?? '') ? call() : withBeadsLock(directory, call);
     if (result.error || result.status !== 0) {
-        throw new Error('Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.');
+        throw beadsFailed(args, result);
     }
     try {
         return JSON.parse(result.stdout);
@@ -103,9 +160,9 @@ export function runBeadsRead(directory, args) {
     if (!READ_ONLY.has(args[0] ?? ''))
         return Promise.reject(new Error(`bd ${args[0] ?? ''} is not a read.`));
     return new Promise((resolve, reject) => {
-        execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout) => {
+        execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: 30000, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
             if (error)
-                return reject(new Error('Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.'));
+                return reject(beadsFailed(args, { error, stderr }));
             try {
                 resolve(JSON.parse(stdout));
             }
@@ -122,6 +179,25 @@ export async function readBeadsIssueAsync(directory, key) {
     if (issues.length !== 1)
         throw new Error('Beads did not return exactly one issue.');
     return issues[0];
+}
+const SHOW_BATCH = 200;
+/**
+ * Many issues in as few `bd list --id` calls as possible, without blocking the event loop. Beads' embedded store
+ * answers one process at a time, so a call per board card queues them all, and `bd show` loads dependencies and
+ * comments (about a third of a second an issue) where `list` returns id, title, status, and labels at once.
+ * An unknown ID is left out of the map.
+ */
+export async function readBeadsIssuesAsync(directory, keys) {
+    const unique = [...new Set(keys)].filter(isIssueID);
+    const found = new Map();
+    for (let start = 0; start < unique.length; start += SHOW_BATCH) {
+        const data = await runBeadsRead(directory, ['list', '--all', '--limit', '0', '--id', unique.slice(start, start + SHOW_BATCH).join(','), '--json', '--readonly', '--sandbox']);
+        for (const issue of Array.isArray(data) ? data : [data]) {
+            if (issue && typeof issue === 'object' && typeof issue.id === 'string')
+                found.set(issue.id, issue);
+        }
+    }
+    return found;
 }
 /** An epic's children, closed ones included, without blocking the event loop. */
 export async function listBeadsChildrenAsync(directory, epic) {
@@ -143,9 +219,12 @@ export function cachedBeadsShow(show, ttlMs = 3000, now = Date.now) {
     return (directory, key) => {
         const cacheKey = `${directory}\0${key}`;
         const hit = cache.get(cacheKey);
-        if (hit && now() - hit.at < ttlMs)
+        // A call still in flight is shared, however long Beads takes; an answer is kept for ttlMs after it arrives.
+        if (hit && (hit.value instanceof Promise || now() - hit.at < ttlMs))
             return hit.value;
         const value = show(directory, key);
+        if (value instanceof Promise)
+            cache.set(cacheKey, { at: now(), value });
         const remember = (resolved) => {
             cache.set(cacheKey, { at: now(), value: resolved });
             return resolved;
@@ -200,7 +279,13 @@ export function listReadyChildren(directory, epic) {
 }
 /** `bd swarm validate`: cycles, orphans, and the waves of parallel work in an epic. */
 export function validateSwarm(directory, epic) {
-    const data = runBeads(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']);
+    return swarmPlan(runBeads(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']));
+}
+/** `bd swarm validate` without blocking the event loop: it can take seconds on a busy store. */
+export async function validateSwarmAsync(directory, epic) {
+    return swarmPlan(await runBeadsRead(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']));
+}
+function swarmPlan(data) {
     if (!data || typeof data !== 'object' || !('swarmable' in data))
         throw new Error('Beads returned an invalid swarm plan.');
     return data;

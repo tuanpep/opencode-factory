@@ -3,7 +3,7 @@
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
 - Surveyed at: v0.13.2 (2026-12-19)
-- Check: `npm run check` passes (162 tests: 159 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
+- Check: `npm run check` passes (187 tests: 184 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
 - Last verified against the code: 2026-12-19 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
@@ -59,20 +59,20 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `web-views.ts` | 614 | Server-rendered HTML for the board, epic, issue, and settings pages |
 | `monitor.ts` | 420 | Read models for the web board: run health and stuck detection (log time plus run activity), epic summaries, issue view, approvals to show |
 | `activity.ts` | 326 | Live run activity: folds the run stream and OpenCode host events into `runs/<run>.activity.json` and `runs/<run>.host.json`, a throttled writer, the merged view, and its one-line description |
-| `web.ts` | 558 | `factory serve`: loopback HTTP and SSE, a token (in memory, or kept in `--token-file`), Host and Origin checks, port fallback from 4477, WSL support. Serves the board pages, the settings page (`GET /settings`, `POST /settings` and `/settings/json`), the old `/api/board`, `/api/stream`, `/api/log`, and the read-only `/api/v1` API with one shared poller for its stream |
+| `web.ts` | 558 | `factory serve`: loopback HTTP and SSE, a token (in memory, or kept in `--token-file`), Host and Origin checks, `nosniff` and same-origin headers, form bodies capped in bytes (413), at most 64 open streams (`MAX_STREAMS`, 503 past it), port fallback from 4477, WSL support. Serves the board pages, the settings page (`GET /settings`, `POST /settings` and `/settings/json`), the old `/api/board`, `/api/stream`, `/api/log`, and the read-only `/api/v1` API with one shared poller for its stream |
 | `api.ts` | 237 | The `/api/v1` contract, exported as `opencode-factory/api`: `API_VERSION`, response and event types, the pure snapshot diff (`diffApi`), and the 500-event ring buffer (`EventBuffer`). No side effects at import |
-| `runner.ts` | 387 | Builds the phase prompt (inlines the primary station skill, quotes issue text as untrusted; tools for the OpenCode session runner, `factory` commands otherwise), maps phases to `factory-run-<phase>` agents (`PHASE_AGENTS`), spawns the runner, locks issues, records runs with the OpenCode session and `usage` (steps, tool calls, tokens, cost) |
+| `runner.ts` | 387 | Builds the phase prompt (inlines the primary station skill, quotes issue text as untrusted; tools for the OpenCode session runner, `factory` commands otherwise), maps phases to `factory-run-<phase>` agents (`PHASE_AGENTS`), spawns the runner, locks issues, records runs with the OpenCode session and `usage` (steps, tool calls, tokens, cost). A run that ends without an outcome records the session's own error (from the run stream or host events) as `error` and in the `no-outcome` reason; `factory status` and the `factory auto` log show it |
 | `session-log.ts` | 101 | Parses `opencode run --format json`: a readable `runs/<run>.log`, raw `runs/<run>.events.jsonl`, and the session ID |
 | `board.ts` | 292 | Phase machine and outcomes (see [Board](#board)), plan check, review verdict parsing, approval decisions |
 | `stations.ts` | 223 | `repro` and `fix` stations. Run only the committed `test` command; write receipts |
 | `intake.ts` | 174 | Claim a ready Beads issue, write `intake/<issue>.md`, label it `factory:triage` |
-| `beads.ts` | 186 | `bd` wrapper with a cross-process lock (`.git/factory/beads.lock`). Writes run synchronously under the lock; `runBeadsRead` and the `*Async` reads (`show`, `children`, `ready`) spawn without blocking, and `realAutoBeads` uses them. `beadsVersionWarning` checks the minimum tested `bd` (1.3.0) for `check-host` and `factory init` |
+| `beads.ts` | 186 | `bd` wrapper with a cross-process lock (`.git/factory/beads.lock`). A dead holder's lock is taken over by rename (`takeOverStaleLock`, so two processes cannot both take it), and a release removes only this process's own lock. Writes run synchronously under the lock; `runBeadsRead` and the `*Async` reads (`show`, `children`, `ready`, `swarm validate`) spawn without blocking, and `realAutoBeads` uses them. `readBeadsIssuesAsync` reads many issues with one `bd list --all --id` (about 0.5 s for 50 issues, where `bd show` costs about 0.35 s an issue); the board uses it. `cachedBeadsShow` shares a call still in flight and keeps an answer for its TTL after it arrives. `beadsVersionWarning` checks the minimum tested `bd` (1.3.0) for `check-host` and `factory init`. A failed call keeps the generic message and appends its cause (`beadsFailureCause`: timeout, missing `bd`, or exit code and the first stderr lines) |
 | `worktree.ts` | 158 | Git worktree, branch, and merge helpers. Claim globs, test-file detection |
 | `config.ts` | 166 | `factory.json` schema (zod), read from HEAD. `.opencode/factory.json` is the legacy location. `uncommittedConfigNote` warns when the working tree's copy differs; `factory status`, `factory auto-status`, the `factory auto` log, and `factory_auto` append it. Runner presets: `opencode` is the session runner (`host: 'opencode'`); a `{ command }` runner is `host: 'cli'` |
 | `daemon.ts` | 158 | `factory daemon`: runs working phases, skips issues waiting for approval or owned by an automation, respects `maxAttempts`, and starts a run only when a machine run slot is free |
 | `slots.ts` | 142 | Machine-wide run slots: `<n>.lock` files under `$XDG_STATE_HOME/opencode-factory/run-slots` (`FACTORY_SLOTS_DIR`), limit `maxRuns` from `factory.json` (default 2), or `FACTORY_MAX_RUNS` to override it on one machine. A process uses slots 1 to its own limit. Every phase run holds one; `runPhase` takes it unless the caller passes `runSlot: 'held'`. A dead holder's slot is taken over |
 | `types.ts` | 138 | Shared types |
-| `process.ts`, `approvals.ts`, `json.ts`, `state.ts`, `git.ts` | small | Process groups, the approvals store, atomic JSON and JSONL, event log path (the common Git directory is resolved once per directory per process; `readJsonLinesCached` reparses only on an mtime or size change), git calls |
+| `process.ts`, `approvals.ts`, `json.ts`, `state.ts`, `git.ts` | small | Process groups (`spawnGroup` settles `KILL_GRACE_MS` after a kill even if an escaped grandchild holds its pipes), the approvals store, atomic JSON (unique temporary name, removed on failure) and JSONL, event log path (the common Git directory is resolved once per directory per process; `readJsonLinesCached` reparses only on an mtime or size change), git calls |
 
 ## OpenCode adapters (`src/opencode/`, about 990 lines)
 
@@ -148,10 +148,11 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-session-runner.test.mjs` | 7 | Session runner preset, tool prompt, phase-agent reporting, headless attribution and issue guard, event log parsing |
 | `factory-intake.test.mjs` | 10 | Intake and claims |
 | `factory-limits.test.mjs` | 9 | Child session limits |
-| `factory-e2e.test.mjs` | 8 | CLI flows end to end, with fake Beads and runner |
+| `factory-e2e.test.mjs` | 9 | CLI flows end to end, with fake Beads and runner |
 | `factory-slots.test.mjs` | 4 | Run-slot pool: limit, stale holders, `maxRuns` and its environment override, daemon gating |
 | `factory-harness.test.mjs` | 8 | Harness library core and OpenCode tools |
 | `factory-repro.test.mjs` | 7 | Repro and fix stations, receipts |
+| `factory-hardening.test.mjs` | 7 | Process kill grace, fail-closed headless guards (plugin and CLI), Beads lock takeover and release, `.factory` symlink refusal, atomic JSON cleanup, web headers and body limits |
 | `bench-analyze.test.mjs` | 6 | Benchmark report builder |
 | `collect-board-perf.test.mjs` | 5 | Parallel board collect, Beads show cache, events log cache, state root and runs log caches, read-only async `bd` |
 | `check-host.test.mjs` | 9 | Local host inspection, `plugin.use` policy matching, Beads version, `integrate` without `setup` note |
@@ -193,6 +194,8 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 - **The benchmark spends tokens** and depends on the local OpenCode config, so CI does not run it.
 - **Skill routing replay cases** (`opencode-workflow/SKILL-ROUTING-REPLAYS.md`) are specified but have never run against a model. The asset tests do not stand in for them.
 
+- **Concurrent session runs can hit OpenCode's database lock.** On 2026-12-19 in a real repository, five parallel `opencode run` phases sharing one OpenCode store ended one run with `SQLiteError: database is locked` ("Failed to execute statement"). Factory now records that error, but still counts the run as a failed attempt toward `maxAttempts`, and does not retry or continue the session. Under the same load, `bd` calls failed for minutes (cause not captured then; it is now in the message).
+- **An interrupted `factory auto` leaves its runs unrecorded.** On 2026-12-19 the process owning two runs died (likely with the OpenCode server it was started from; not confirmed). Its phase runs keep going and can still report, but nobody records their end in `runs.jsonl`. Rerunning `factory auto` resumes the board state.
 - **Run slots count agents, not load.** The merge queue's `integrate` command and the plugin's own child sessions take no slot. The pool is per user (`$XDG_STATE_HOME`), and a slot whose holder's PID was reused stays busy until that process exits. `factory run` with a full pool fails instead of waiting.
 
 ## Improvement candidates

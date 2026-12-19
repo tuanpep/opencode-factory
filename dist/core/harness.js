@@ -5,7 +5,7 @@
 // Following Harness² (google-research/harness2), an adoption also records what each edit did
 // with a verdict, refuses edits whose probe delivered nothing or that hurt, and later reuse
 // reports whether an entry helped, so the index can flag entries that do not transfer.
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { tryGit } from './git.js';
 import { appendJsonLine, readJsonLines, writeJsonAtomic } from './json.js';
@@ -238,6 +238,9 @@ function factoryRoot(directory) {
     const rootRelative = relative(resolve(directory), root);
     if (rootRelative.startsWith('..') || rootRelative === '')
         throw new Error('refusing to write outside the checkout.');
+    // A committed `.factory` symlink could point anywhere; the library is written only into a real folder here.
+    if (existsSync(root) && !lstatSync(root).isDirectory())
+        throw new Error('refusing to use .factory: it is not a folder in the checkout (a symlink?).');
     return root;
 }
 function inside(root, target) {

@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pendingApprovals } from './approvals.js';
-import { claimBeadsIssueAs, isIssueID, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, realBeads, reopenBeadsIssue, validateSwarm } from './beads.js';
+import { claimBeadsIssueAs, isIssueID, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync } from './beads.js';
 import { decideApproval, moveIssue, parseVerdict, phaseOf } from './board.js';
 import { readFactoryConfig, uncommittedConfigNote } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
@@ -17,7 +17,7 @@ import { errorCode, errorMessage } from './types.js';
 import { addWorktree, changedFiles, checkRefName, checkedOutBranches, childBranch, claimsOverlap, commitAll, epicBranch, isTestFile, matchesAny, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit, worktreeRoot, } from './worktree.js';
 // Reads spawn `bd` asynchronously, so the scheduler (and the web board) keep serving running agents meanwhile.
 export const realAutoBeads = {
-    ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarm, reopen: reopenBeadsIssue,
+    ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync,
 };
 const AUTO_AGENT = 'factory-auto';
 /** Failed scheduler passes in a row, with nothing running, before the run gives up and waits for a person. */
@@ -395,7 +395,7 @@ function startPhase(rt, state, child, phase, release) {
         runEnv: { FACTORY_SLOT: String(child.slot), FACTORY_EPIC: state.epic },
         overrides: { config: rt.config, buildPrompt: (input) => `${buildPrompt(input)}\n${epicSection(state, child, input.phase, rt.config)}` },
     })
-        .then((run) => rt.log(`${child.issue} ${phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}`))
+        .then((run) => rt.log(`${child.issue} ${phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}${run.result === 'no-outcome' && run.error ? ` (${run.error})` : ''}`))
         .catch((error) => rt.log(`${child.issue} ${phase}: ${errorMessage(error)}`))
         .finally(() => {
         release();

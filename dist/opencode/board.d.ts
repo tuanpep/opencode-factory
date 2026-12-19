@@ -16,7 +16,7 @@ interface OutcomeCall {
     extra?: Record<string, unknown>;
     overrides?: BoardOverrides;
 }
-export declare function headlessActor(sessionID: string, issue: string, agent: string, env?: NodeJS.ProcessEnv): {
+export declare function headlessActor(sessionID: string, issue: string, agent: string, env?: NodeJS.ProcessEnv, phase?: string): {
     session: string;
     agent: string;
     extra: Record<string, unknown>;
