@@ -5,7 +5,9 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { autoManagedIssues, parseClaims, readAutoState, releaseChild, runAuto, startEpic } from '../dist/core/auto.js'
+import { autoManagedIssues, continueEpicAutoAfterBuild, parseClaims, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
+import { diffApi } from '../dist/core/api.js'
+import { checkState } from '../dist/core/ship.js'
 import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { readFactoryEvents } from '../dist/core/state.js'
@@ -165,7 +167,7 @@ test('a guarded change waits for a person, and a release lets it merge', async (
     assert.match(child.hold, /guarded paths \(package-lock\.json\)/)
     assert.match(child.hold, /outside its claim/)
     assert.equal(git('ls-tree', '--name-only', 'factory/ep'), 'check.js', 'nothing merged yet')
-    assert.match(await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads }), /Released ep\.1/)
+    assert.match(await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false }), /Released ep\.1/)
     const second = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
     assert.equal(second.finished, true)
     assert.deepEqual(git('ls-tree', '--name-only', 'factory/ep').split('\n').sort(), ['check.js', 'lib.js', 'package-lock.json'])
@@ -557,4 +559,145 @@ test('the live stream announces state changes and the log stream tails a run log
     close()
     cleanup()
   }
+})
+
+// ---- ship -------------------------------------------------------------------------------------------------------
+
+// A stand-in `gh`: answers each call the ship step makes and records it.
+function fakeGh({ required = true, views = [], mergeFails = false } = {}) {
+  const calls = []
+  let viewed = 0
+  const ok = (stdout) => ({ exit: 0, stdout, stderr: '' })
+  const gh = async (args) => {
+    calls.push(args)
+    const key = args.slice(0, 2).join(' ')
+    if (key === 'pr list') return ok('[]')
+    if (key === 'pr create') return ok('https://github.com/acme/app/pull/7\n')
+    if (args[0] === 'api' && args[1].includes('/rules/branches/')) return ok(required ? '[{"type":"required_status_checks"}]' : '[]')
+    if (args[0] === 'api') return ok('{"name":"main","protected":false}')
+    if (key === 'pr merge') return mergeFails ? { exit: 1, stdout: '', stderr: 'auto-merge is not allowed for this repository' } : ok('')
+    if (key === 'pr view') return ok(JSON.stringify(views[Math.min(viewed++, views.length - 1)]))
+    return { exit: 1, stdout: '', stderr: `unexpected gh ${args.join(' ')}` }
+  }
+  return { gh, calls }
+}
+
+const openView = { state: 'OPEN', autoMergeRequest: { mergeMethod: 'SQUASH' }, statusCheckRollup: [{ __typename: 'CheckRun', name: 'check', status: 'IN_PROGRESS', conclusion: '' }], mergeable: 'MERGEABLE', url: 'https://github.com/acme/app/pull/7' }
+const mergedView = { state: 'MERGED', mergedAt: '2026-12-19T10:00:00Z', mergeCommit: { oid: 'a'.repeat(40) }, statusCheckRollup: [{ __typename: 'CheckRun', name: 'check', status: 'COMPLETED', conclusion: 'SUCCESS' }], url: 'https://github.com/acme/app/pull/7' }
+
+function withRemote(root, directory, git) {
+  const remote = join(root, 'remote.git')
+  execFileSync('git', ['init', '-q', '--bare', remote])
+  git('remote', 'add', 'origin', remote)
+  return (...args) => execFileSync('git', ['--git-dir', remote, ...args], { encoding: 'utf8' }).trim()
+}
+
+async function finishedEpic(extraConfig, ghOptions) {
+  const env = project()
+  const remoteGit = withRemote(env.root, env.directory, env.git)
+  const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+  const config = configFor(extraConfig)
+  const fake = fakeGh(ghOptions)
+  const runPhase = fakeAgent(beads, (workdir) => writeFileSync(join(workdir, 'a.txt'), 'a\n'))
+  await startEpic(env.directory, 'ep', { approvedBy: 'tester', beads, config })
+  const lines = []
+  const summary = await runAuto(env.directory, 'ep', { beads, config, runPhase, gh: fake.gh, intervalSeconds: 0.02, log: (line) => lines.push(line) })
+  return { ...env, remoteGit, beads, config, fake, summary, lines }
+}
+
+test('ship config defaults, shorthand, and the draft rule', () => {
+  assert.equal(configFor().ship, undefined)
+  assert.deepEqual(configFor({ ship: true }).ship, { pr: 'ready', autoMerge: false, remote: 'origin', deleteBranch: true, requireChecks: true, watchMinutes: 60 })
+  assert.equal(configFor({ ship: { autoMerge: 'rebase' } }).ship.autoMerge, 'rebase')
+  assert.throws(() => configFor({ ship: { pr: 'draft', autoMerge: 'squash' } }), /draft pull request cannot auto-merge/)
+  assert.throws(() => configFor({ ship: { autoMerge: 'fast-forward' } }), /ship.autoMerge must be/)
+  assert.throws(() => configFor({ ship: { remote: '--upload-pack=x' } }), /ship.remote must name/)
+  assert.match(shipPromise(configFor({ ship: { autoMerge: 'squash' } }).ship, 'factory/ep', 'main'), /auto-merge \(squash\), but only if main requires status checks/)
+  assert.match(shipPromise(configFor({ ship: true }).ship, 'factory/ep', 'main'), /you merge it/)
+})
+
+test('a finished epic pushes its branch, opens a pull request, turns on auto-merge, and closes when it merges', async () => {
+  const { directory, git, remoteGit, beads, fake, summary, lines, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { views: [openView, mergedView] })
+  try {
+    assert.equal(summary.finished, true, lines.join('\n'))
+    const ship = summary.state.ship
+    assert.equal(ship.status, 'merged', lines.join('\n'))
+    assert.deepEqual(ship.pr, { number: 7, url: 'https://github.com/acme/app/pull/7' })
+    assert.equal(ship.mergeCommit, 'a'.repeat(40))
+    const create = fake.calls.find((args) => args[1] === 'create')
+    assert.deepEqual(create.slice(0, 6), ['pr', 'create', '--base', 'main', '--head', 'factory/ep'])
+    assert.match(create[create.indexOf('--body') + 1], /`ep\.1` \| A \| merged/)
+    const merge = fake.calls.find((args) => args[1] === 'merge')
+    assert.deepEqual(merge.slice(0, 4), ['pr', 'merge', '7', '--auto'])
+    assert.equal(merge[4], '--squash')
+    assert.equal(merge[6], ship.pushed, 'auto-merge is pinned to the pushed commit')
+    assert.equal(beads.db.get('ep').status, 'closed', 'the epic closes in Beads once it merges')
+    assert.throws(() => remoteGit('rev-parse', '--verify', 'refs/heads/factory/ep'), 'the remote epic branch is deleted after the merge')
+    assert.equal(git('branch', '--list', 'factory/ep'), '', 'the local epic branch is deleted after the merge')
+    assert.throws(() => remoteGit('rev-parse', '--verify', 'refs/heads/main'), 'Factory never pushes the base branch')
+    const outcomes = readFactoryEvents(directory).filter((event) => event.source === 'ship').map((event) => event.outcome)
+    assert.deepEqual(outcomes, ['ship-pushed', 'pr-opened', 'auto-merge-on', 'pr-merged'])
+    assert.match(summary.text, /Shipped: #7/)
+  } finally {
+    cleanup()
+  }
+})
+
+test('without required checks on the base branch, auto-merge stays off and the pull request waits for a person', async () => {
+  const { remoteGit, beads, fake, summary, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { required: false, views: [openView] })
+  try {
+    const ship = summary.state.ship
+    assert.equal(ship.status, 'waiting')
+    assert.match(ship.note, /requires no status checks/)
+    assert.equal(fake.calls.some((args) => args[1] === 'merge'), false, 'gh pr merge is never called')
+    assert.equal(remoteGit('rev-parse', 'refs/heads/factory/ep'), ship.pushed, 'the branch is still pushed and the pull request opened')
+    assert.equal(beads.db.get('ep').status, 'open')
+  } finally {
+    cleanup()
+  }
+})
+
+test('factory auto resumes shipping after the build is finished', async () => {
+  const { directory, beads, config, summary, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { mergeFails: true })
+  try {
+    const failing = { ...openView, statusCheckRollup: [{ __typename: 'CheckRun', name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE' }] }
+    const retry = fakeGh({ views: [failing] })
+    const text = await continueEpicAutoAfterBuild(directory, 'ep', { beads, config, gh: retry.gh, intervalSeconds: 0.02, log: () => {} })
+    assert.match(text, /checks fail \(lint\)/)
+    assert.equal(readAutoState(directory, 'ep').ship.checks, 'failing')
+  } finally {
+    cleanup()
+  }
+})
+
+test('auto-ship picks up where shipping stopped and reports failing checks', async () => {
+  const { directory, beads, config, summary, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { mergeFails: true })
+  try {
+    assert.equal(summary.state.ship.status, 'waiting')
+    assert.match(summary.state.ship.note, /auto-merge is not allowed/)
+    const failing = { ...openView, statusCheckRollup: [{ __typename: 'CheckRun', name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE' }] }
+    const retry = fakeGh({ views: [failing] })
+    const result = await shipAuto(directory, 'ep', { beads, config, gh: retry.gh, intervalSeconds: 0.02, log: () => {} })
+    assert.equal(retry.calls.some((args) => args[1] === 'create'), false, 'the open pull request is reused')
+    assert.equal(result.ship.status, 'waiting')
+    assert.equal(result.ship.checks, 'failing')
+    assert.match(result.ship.note, /checks fail \(lint\)/)
+    assert.equal(readAutoState(directory, 'ep').ship.status, 'waiting')
+  } finally {
+    cleanup()
+  }
+})
+
+test('check states fold the rollup, and the API reports ship changes', () => {
+  assert.equal(checkState([]), 'none')
+  assert.equal(checkState([{ status: 'COMPLETED', conclusion: 'SUCCESS' }, { state: 'SUCCESS' }]), 'passing')
+  assert.equal(checkState([{ status: 'QUEUED' }, { status: 'COMPLETED', conclusion: 'SUCCESS' }]), 'pending')
+  assert.equal(checkState([{ state: 'PENDING' }, { state: 'ERROR', context: 'ci' }]), 'failing')
+  const base = { events: [], approvals: [], active: [], runs: [] }
+  const epic = (ship) => ({ epic: 'ep', children: {}, ship })
+  const ship = { status: 'auto-merge', remote: 'origin', branch: 'factory/ep', base: 'main', updatedAt: '1' }
+  const { next } = diffApi(undefined, { ...base, epics: [epic(ship)] })
+  assert.deepEqual(diffApi(next, { ...base, epics: [epic({ ...ship, updatedAt: '2' })] }).events, [], 'a re-read that changes nothing is quiet')
+  const { events } = diffApi(next, { ...base, epics: [epic({ ...ship, status: 'merged' })] })
+  assert.deepEqual(events.map((item) => item.event), ['epic.ship'])
 })

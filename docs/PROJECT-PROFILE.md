@@ -72,7 +72,7 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 | Phase | Goal | Status |
 |---|---|---|
 | 1. Session runner | Each phase runs as its own OpenCode session under a hidden phase agent with enforced permissions; outcomes through tools; JSON event logs | Done in 0.10.0 |
-| 2. Ship stage | After review, open a draft PR. CI failures and review comments go back to building | Next |
+| 2. Ship stage | Slice 1 (0.11.0): a finished epic pushes its branch, opens a PR, and turns on GitHub auto-merge when the base requires checks. Next: CI failures and review comments go back to building; then single issues ship from their own worktree | In progress |
 | 3. Host integration | OpenCode automations for the daemon, push notifications for approvals, OpenCode's worktree domain for epic builds | Planned |
 | 4. Metrics | Live run activity (done in 0.10.0). Next, `factory stats`: run counts, durations, outcomes, attempts, and cost per phase, from the run records' `usage` | In progress |
 | 5. Console actions | Console phase 2: approve and reject from the console, and an OpenCode bridge for the run transcript, permission replies, and interrupt | Planned |
@@ -88,7 +88,7 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 | 2 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
 | 3 | Retire harness entries that hurt (`factory library-forget`, or an automatic rule) | The library only grows, and a flagged entry still loads | M |
 | 4 | Make the Beads ready check and the claim one step, or recheck after claiming | A dependency can change between them | M |
-| 5 | Ship stage (roadmap phase 2) | The board stops at review; the PR and CI loop is manual | L |
+| 5 | Ship stage slices 2 and 3 (roadmap phase 2) | Failing checks and review comments still need a person; single issues do not ship | L |
 | 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
 | 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only. Decisions still need `factory approve` or the built-in board | L |
 | 8 | Console phase 3: usage and cost views, an events view, and an OpenCode desktop launcher | Cost and events are in the API but have no screen | M |
@@ -99,6 +99,7 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-19 | Shipping uses `gh` and GitHub auto-merge, gated on the base branch requiring status checks; approving the epic plan approves shipping it, and the plan text says so | GitHub enforces the merge rules, so Factory never merges by itself. Without required checks `gh pr merge --auto` merges at once, which would skip CI |
 | 2026-12-19 | Factory Console lives in `console/` as an npm workspace run by Turborepo; the plugin stays at the root because npm cannot install a git subdirectory; the two-dependency rule covers the plugin package, not `console/` | The plugin installs from `github:tuanpep/opencode-factory`, so `package.json` must stay at the root. The console is a separate Next.js app that reads only the `/api/v1` API |
 | 2026-12-19 | OpenCode is the core harness. The `{ command }` runner is secondary | One runtime gives enforced permissions, sessions, and events instead of hand-rolled ones |
 | 2026-12-19 | Phase agents get deny-all profiles, opened per phase | Read-only triage and review were enforced only by instruction |

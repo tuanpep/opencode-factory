@@ -335,6 +335,14 @@ function usageText(run) {
         parts.push(formatCost(usage.cost));
     return `<br><span class="muted">${escape(parts.join(', '))}</span>`;
 }
+const SHIP_TONE = { merged: 'finished', 'auto-merge': 'running', open: 'idle', waiting: 'held', closed: 'held', failed: 'bad' };
+// The epic's pull request: a link only to an https URL gh returned, and where it stands.
+function shipLine(ship) {
+    const url = ship.pr && /^https:\/\/[^\s"'<>]+$/.test(ship.pr.url) ? ship.pr.url : undefined;
+    const pr = ship.pr ? (url ? `<a href="${escape(url)}" rel="noreferrer">#${ship.pr.number}</a>` : `#${ship.pr.number}`) : 'no pull request yet';
+    const checks = ship.checks && ship.checks !== 'none' ? ` <span class="muted">checks ${escape(ship.checks)}</span>` : '';
+    return `<p class="sub"><span>pull request ${pr} into <code>${escape(ship.base)}</code> ${badge(ship.status === 'auto-merge' ? `auto-merge (${ship.autoMerge ?? ''})` : ship.status, SHIP_TONE[ship.status] ?? 'idle')}${checks}</span>${ship.note ? `<span class="muted">${escape(ship.note)}</span>` : ''}</p>`;
+}
 function epicStatus(running, finished, stopped, approved) {
     if (running)
         return badge('running', 'running');
@@ -419,8 +427,8 @@ export function renderEpic(ctx, view) {
     if (view.preview && !view.preview.problems.length && (view.unapproved.length || !state || state.status === 'finished')) {
         controls.push(form(ctx, '/epic/start', { epic: view.epic }, `<button>${state ? `Approve ${plural(view.unapproved.length, 'new child issue')} and run` : 'Approve plan and start'}</button>`));
     }
-    else if (state && state.status !== 'finished' && !view.running) {
-        controls.push(form(ctx, '/epic/start', { epic: view.epic }, '<button>Resume</button>'));
+    else if (state && !view.running && (state.status !== 'finished' || view.shippingPending)) {
+        controls.push(form(ctx, '/epic/start', { epic: view.epic }, `<button>${view.shippingPending ? 'Resume shipping' : 'Resume'}</button>`));
     }
     if (view.running)
         controls.push(form(ctx, '/epic/stop', { epic: view.epic }, '<button class="danger" data-confirm="Stop this epic? Running agents finish first; nothing new starts.">Stop after running agents finish</button>'));
@@ -429,6 +437,7 @@ export function renderEpic(ctx, view) {
     const live = `<div class="page-head"><div>
 <h1><span class="id">${escape(view.epic)}</span> ${escape(view.title)} ${epicStatus(view.running, state?.status === 'finished', view.stopped, Boolean(state))}</h1>
 ${state ? `<p class="sub"><span>branch <code>${escape(state.branch)}</code> from <code>${escape(state.baseRef)}</code></span><span>approved by ${escape(state.approvedBy)}</span></p>` : '<p class="sub">Not approved yet. Review the plan below, then approve it to start building.</p>'}
+${state?.ship ? shipLine(state.ship) : ''}
 </div><div class="actions">${controls.join('')}</div></div>
 ${view.stopped ? '<div class="banner"><div>The automation is not running, but children are still open. Resume to continue.</div></div>' : ''}
 ${view.problems.map((problem) => `<div class="banner"><div>${escape(problem)}</div></div>`).join('')}

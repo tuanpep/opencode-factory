@@ -1,13 +1,11 @@
 "use client";
 
-import { Alert, Button, Skeleton, Stack, Text } from "@mantine/core";
+import { Alert, Button, Paper, Skeleton, Stack, Text } from "@mantine/core";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { FactoryError } from "@/lib/factory/client";
-
-import classes from "./ui.module.css";
 
 export function ErrorNotice({
   error,
@@ -61,9 +59,18 @@ export function Loading() {
 
 export function Empty({ children }: { children: ReactNode }) {
   return (
-    <p className={classes.empty} role="note">
+    <Paper
+      withBorder
+      radius="md"
+      p="md"
+      role="note"
+      ta="center"
+      c="dimmed"
+      fz="sm"
+      style={{ borderStyle: "dashed", borderColor: "var(--f-line-strong)" }}
+    >
       {children}
-    </p>
+    </Paper>
   );
 }
 

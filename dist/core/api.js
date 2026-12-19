@@ -2,7 +2,7 @@
 // `opencode-factory/api`. This file has no side effects: the diff and the ring buffer are pure, so tests need no HTTP.
 export const API_VERSION = 1;
 export function snapshotOf(input) {
-    const snapshot = { eventCount: input.events.length, approvals: {}, runs: {}, activity: {}, stuck: {}, children: {} };
+    const snapshot = { eventCount: input.events.length, approvals: {}, runs: {}, activity: {}, stuck: {}, children: {}, ships: {} };
     for (const approval of input.approvals)
         snapshot.approvals[approval.id] = approval.status;
     for (const run of input.active) {
@@ -15,6 +15,9 @@ export function snapshotOf(input) {
     for (const state of input.epics)
         for (const child of Object.values(state.children))
             snapshot.children[`${state.epic}/${child.issue}`] = JSON.stringify(child);
+    for (const state of input.epics)
+        if (state.ship)
+            (snapshot.ships ??= {})[state.epic] = JSON.stringify({ ...state.ship, updatedAt: undefined });
     return snapshot;
 }
 const text = (value) => (typeof value === 'string' ? value : undefined);
@@ -70,6 +73,8 @@ export function diffApi(prev, input) {
             if (before !== next.children[`${state.epic}/${child.issue}`])
                 events.push({ event: 'epic.child', data: { epic: state.epic, issue: child.issue, child } });
         }
+        if (state.ship && prev.ships?.[state.epic] !== next.ships?.[state.epic])
+            events.push({ event: 'epic.ship', data: { epic: state.epic, ship: state.ship } });
     }
     return { events, next };
 }

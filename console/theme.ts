@@ -22,8 +22,6 @@ import {
   type MantineColorsTuple,
 } from "@mantine/core";
 
-import classes from "./theme.module.css";
-
 // The console wears the same clothes as the built-in monitor (`factory serve`, src/core/web-views.ts):
 // warm neutrals, one teal accent, soft status tints, 8px corners, system fonts. Keep the two in step.
 
@@ -88,7 +86,6 @@ const teal: MantineColorsTuple = [
   "#134e4a",
 ];
 
-// Mantine's dark ramp drives its own dark-mode surfaces; point it at the monitor's dark neutrals.
 const dark: MantineColorsTuple = [
   "#ececea",
   "#c9c9c4",
@@ -159,6 +156,7 @@ export const theme = createTheme({
   black: tokens.light.fg,
   fontFamily: sansFamily,
   fontFamilyMonospace: monoFamily,
+  focusRing: "auto",
   fontSizes: {
     xs: rem(12),
     sm: rem(13),
@@ -200,30 +198,64 @@ export const theme = createTheme({
   },
   colors: { teal, dark },
   cursorType: "pointer",
+  other: {
+    logBg: "#111110",
+    logFg: "#e4e4df",
+    logMuted: "#8a8a84",
+    logBorder: "#2a2a27",
+  },
   components: {
     Title: Title.extend({
-      classNames: { root: classes.title },
+      styles: {
+        root: {
+          color: "var(--f-fg)",
+          letterSpacing: "-0.01em",
+        },
+      },
     }),
     Anchor: Anchor.extend({
       defaultProps: { underline: "hover" },
     }),
     Button: Button.extend({
       defaultProps: { variant: "default", radius: "sm" },
-      classNames: { root: classes.button },
+      styles: {
+        root: {
+          fontWeight: 550,
+          "&[dataVariant='default']": {
+            borderColor: "var(--f-line-strong)",
+            backgroundColor: "var(--f-card)",
+            color: "var(--f-fg)",
+            "&:hover": {
+              backgroundColor: "var(--f-sunk)",
+            },
+          },
+        },
+      },
     }),
     ActionIcon: ActionIcon.extend({
       defaultProps: { variant: "subtle", color: "gray", radius: "sm" },
     }),
     Input: Input.extend({
       defaultProps: { radius: "sm" },
-      classNames: { input: classes.input },
+      styles: {
+        input: {
+          borderColor: "var(--f-line-strong)",
+          backgroundColor: "var(--f-card)",
+          color: "var(--f-fg)",
+          "&:focus, &:focusWithin": {
+            borderColor: "var(--f-accent)",
+            outline: "none",
+            boxShadow:
+              "0 0 0 3px color-mix(in srgb, var(--f-accent) 20%, transparent)",
+          },
+        },
+      },
     }),
     Checkbox: Checkbox.extend({
       defaultProps: { size: "xs", radius: "xs" },
     }),
     Badge: Badge.extend({
       defaultProps: { variant: "light", radius: "xl" },
-      classNames: { root: classes.badge },
       vars: (_theme, props) => {
         const tone = toneOf(props.color);
         if (tone === "neutral")
@@ -242,18 +274,56 @@ export const theme = createTheme({
           },
         };
       },
+      styles: (_theme, props) => {
+        const status = (props as { "data-status"?: string })["data-status"];
+        return {
+          root: {
+            height: "auto",
+            padding: "0 8px",
+            fontSize: rem(11),
+            fontWeight: 600,
+            lineHeight: 1.6,
+            letterSpacing: "0.01em",
+            textTransform: "none",
+            ...(status === "running"
+              ? {
+                  "&::before": {
+                    content: '""',
+                    display: "inline-block",
+                    width: rem(6),
+                    height: rem(6),
+                    marginInlineEnd: rem(4),
+                    borderRadius: "50%",
+                    background: "currentcolor",
+                    animation: "factoryPulse 1.6s ease-in-out infinite",
+                  },
+                }
+              : {}),
+            ...(status === "canceled" ? { opacity: 0.65 } : {}),
+          },
+        };
+      },
     }),
     Card: Card.extend({
       defaultProps: { withBorder: true, radius: "md", shadow: "xs" },
-      classNames: { root: classes.surface },
+      styles: {
+        root: {
+          borderColor: "var(--f-line)",
+          backgroundColor: "var(--f-card)",
+        },
+      },
     }),
     Paper: Paper.extend({
       defaultProps: { radius: "md" },
-      classNames: { root: classes.surface },
+      styles: {
+        root: {
+          borderColor: "var(--f-line)",
+          backgroundColor: "var(--f-card)",
+        },
+      },
     }),
     Alert: Alert.extend({
       defaultProps: { variant: "light", radius: "md" },
-      classNames: { root: classes.alert, title: classes["alert-title"] },
       vars: (_theme, props) => {
         const tone = toneOf(props.color);
         return {
@@ -265,22 +335,71 @@ export const theme = createTheme({
           },
         };
       },
+      styles: {
+        root: { padding: "10px 14px" },
+        title: { fontSize: rem(13), fontWeight: 600 },
+      },
     }),
     Table: Table.extend({
-      classNames: { th: classes.th, td: classes.td, tr: classes.tr },
       styles: {
         table: {
           "--table-border-color": "var(--f-line)",
           "--table-hover-color":
             "color-mix(in srgb, var(--f-sunk) 60%, transparent)",
         },
+        th: {
+          padding: "8px 12px",
+          borderBottom: `${rem(1)} solid var(--f-line)`,
+          background: "var(--f-sunk)",
+          color: "var(--f-muted)",
+          fontSize: rem(11),
+          fontWeight: 600,
+          letterSpacing: "0.05em",
+          textAlign: "start",
+          textTransform: "uppercase",
+          whiteSpace: "nowrap",
+        },
+        td: {
+          padding: "9px 12px",
+          fontSize: rem(13),
+          verticalAlign: "top",
+        },
+        tr: {
+          "& + tr": {
+            borderTop: `${rem(1)} solid var(--f-line)`,
+          },
+        },
       },
     }),
     Code: Code.extend({
-      classNames: { root: classes.code },
+      styles: {
+        root: {
+          padding: "0 4px",
+          border: `${rem(1)} solid var(--f-line)`,
+          borderRadius: rem(4),
+          background: "var(--f-sunk)",
+          color: "var(--f-fg)",
+          fontSize: rem(12),
+          overflowWrap: "anywhere",
+          "&[dataBlock]": {
+            padding: "12px 14px",
+            borderRadius: "var(--f-radius)",
+            background: "var(--f-card)",
+            lineHeight: 1.55,
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+          },
+        },
+      },
     }),
     Skeleton: Skeleton.extend({
-      classNames: { root: classes.skeleton },
+      styles: {
+        root: {
+          "&[dataVisible]::after": {
+            backgroundColor: "var(--f-sunk)",
+          },
+        },
+      },
     }),
     Loader: Loader.extend({
       defaultProps: { size: "sm", color: "teal" },
@@ -290,3 +409,10 @@ export const theme = createTheme({
     }),
   },
 });
+
+export const logPanelColors = {
+  bg: "#111110",
+  fg: "#e4e4df",
+  muted: "#8a8a84",
+  border: "#2a2a27",
+} as const;

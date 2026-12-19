@@ -1,10 +1,13 @@
 "use client";
 
+import { Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
-
-import classes from "./ui.module.css";
 
 export function ReadOnlyNote() {
   const t = useTranslations("Common");
-  return <p className={classes.note}>{t("readOnly")}</p>;
+  return (
+    <Text size="xs" c="dimmed" mt="sm">
+      {t("readOnly")}
+    </Text>
+  );
 }

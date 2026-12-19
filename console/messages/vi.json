@@ -9,10 +9,14 @@
   },
   "Nav": {
     "label": "Chính",
+    "menuToggle": "Mở điều hướng",
     "overview": "Tổng quan",
     "board": "Bảng",
     "runs": "Lượt chạy",
     "epics": "Epic"
+  },
+  "Breadcrumbs": {
+    "detail": "{id}"
   },
   "Live": {
     "live": "Trực tiếp",

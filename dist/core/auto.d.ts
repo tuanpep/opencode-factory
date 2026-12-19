@@ -1,6 +1,7 @@
 import { type SwarmPlan } from './beads.ts';
-import { type FactoryConfig } from './config.ts';
+import { type FactoryConfig, type ShipConfig } from './config.ts';
 import { type RunPhaseOptions } from './runner.ts';
+import { type Gh, type GitNet, type ShipState } from './ship.ts';
 import { runCommand } from './stations.ts';
 import { type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from './types.ts';
 export interface ChildState {
@@ -18,7 +19,7 @@ export interface ChildState {
     startedAt: string;
     merged?: string;
     dropped?: string;
-    /** Why the child waits for a person; `factory auto release` clears it. */
+    /** Why the child waits for a person; `factory auto <epic> --release <issue>` clears it. */
     hold?: string;
     /** approval: a decision autoApprove makes on its own; failure: something only a fix can move. */
     holdKind?: HoldKind;
@@ -42,6 +43,8 @@ export interface AutoState {
     /** The open children the person approved; a child added later needs a new approval. */
     planned: string[];
     children: Record<string, ChildState>;
+    /** The pull request Factory opened for the finished epic, when the committed config ships it. */
+    ship?: ShipState;
 }
 export interface AutoBeads extends BeadsClient {
     children(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
@@ -60,6 +63,10 @@ export interface AutoDeps {
     runCommand?: typeof runCommand;
     now?: Clock;
     log?: Log;
+    /** `gh` for the ship step; tests pass a fake. */
+    gh?: Gh;
+    /** `git` for push and branch delete in the ship step; tests may pass a fake. */
+    gitNet?: GitNet;
 }
 export declare function readAutoState(directory: string, epic: string): AutoState | undefined;
 export declare function readAutoStates(directory: string): AutoState[];
@@ -79,6 +86,8 @@ export interface EpicPreview {
 /** Who approved the plan when the committed config approves it. */
 export declare const CONFIG_APPROVER = "factory auto (autoApprove in the committed Factory config)";
 export declare function previewEpic(directory: string, epic: string, deps?: AutoDeps): Promise<EpicPreview>;
+/** What approving the plan lets Factory do once every child lands, in the plan text the person approves. */
+export declare function shipPromise(ship: ShipConfig, branch: string, base: string): string;
 export interface StartOptions extends AutoDeps {
     approvedBy: string;
 }
@@ -100,11 +109,45 @@ export interface AutoSummary {
     text: string;
 }
 export declare function runAuto(directory: string, epic: string, { intervalSeconds, signal, ...deps }?: AutoRunOptions): Promise<AutoSummary>;
+export interface ShipAutoOptions extends AutoDeps {
+    intervalSeconds?: number;
+    signal?: AbortSignal | undefined;
+    /** Keep reading the pull request while auto-merge is on, up to the config's watchMinutes. Default true. */
+    watch?: boolean;
+}
+/** The pull request body: the epic, each child and the commit it landed as, and the check that gated every merge. */
+export declare function pullRequestBody(state: AutoState, config: FactoryConfig): string;
+/**
+ * Ships a finished epic: pushes its branch, opens the pull request, turns on auto-merge when the committed config asks
+ * and the gate allows, then watches it while auto-merge is on. When the pull request merges, the epic closes in
+ * Beads. Safe to run again: each step picks up where the last one stopped.
+ */
+export declare function shipAuto(directory: string, epic: string, { intervalSeconds, signal, watch, ...deps }?: ShipAutoOptions): Promise<{
+    ship: ShipState | undefined;
+    text: string;
+}>;
+export interface ContinueEpicAutoOptions extends AutoDeps {
+    intervalSeconds?: number;
+    signal?: AbortSignal;
+    watch?: boolean;
+    log?: (line: string) => void;
+}
+/** True when the epic build finished but push, pull request, or auto-merge is still in progress. */
+export declare function epicShippingPending(state: AutoState | undefined, config: FactoryConfig): boolean;
+/**
+ * After every child lands, `factory auto` ships when the committed config asks. Rerunning it resumes shipping.
+ * Returns a summary when the build is done; undefined when the build loop should run.
+ */
+export declare function continueEpicAutoAfterBuild(directory: string, epic: string, { intervalSeconds, signal, watch, log, ...deps }?: ContinueEpicAutoOptions): Promise<string | undefined>;
 export declare function describeAuto(state: AutoState, finished?: boolean): string;
-export declare function releaseChild(directory: string, epic: string, issueID: string, { by, beads, now }?: {
+/** CLI form for clearing a held child under epic automation. */
+export declare const autoReleaseCommand: (epic: string, issue: string) => string;
+export declare function releaseChild(directory: string, epic: string, issueID: string, { by, beads, now, resume, env }?: {
     by?: string;
     beads?: AutoBeads;
     now?: Clock;
+    resume?: boolean;
+    env?: NodeJS.ProcessEnv;
 }): Promise<string>;
 /** True while an automation process holds the epic's lock. */
 export declare function autoRunning(directory: string, epic: string): boolean;

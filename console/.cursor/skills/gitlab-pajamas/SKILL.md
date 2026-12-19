@@ -12,7 +12,7 @@ description: >-
 
 # GitLab Pajamas — Principles · Layout · Navigation
 
-Source: [Pajamas](https://design.gitlab.com/). Implement with this repo’s Mantine + `theme.ts` / `pajamas.module.css`. Do not add `@gitlab/ui` unless asked.
+Source: [Pajamas](https://design.gitlab.com/). Implement with Mantine and `console/theme.ts` (monitor tokens via `cssVariablesResolver`). No custom CSS modules. Do not add `@gitlab/ui` unless asked.
 
 This product follows **GitLab’s IA**, not GitHub’s repo-tab chrome: large modules live in the **left sidebar**; facets of the same module use **in-page tabs**.
 

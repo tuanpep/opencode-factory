@@ -61,6 +61,26 @@ export function parseRunner(value, path = CONFIG_PATH) {
     const host = typeof value === 'string' && spec.host === 'opencode' ? 'opencode' : 'cli';
     return { name: typeof value === 'string' ? value : 'command', command, stdin, env, host };
 }
+export function parseShip(value, path = CONFIG_PATH) {
+    if (value === undefined || value === null || value === false)
+        return undefined;
+    const spec = value === true ? {} : value;
+    if (!isRecord(spec))
+        throw new Error(`${path} ship must be an object such as { "autoMerge": "squash" }, or true.`);
+    const methods = `${path} ship.autoMerge must be "squash", "merge", "rebase", or false.`;
+    const schema = z.object({
+        pr: orDefault(z.enum(['ready', 'draft'], { error: `${path} ship.pr must be "ready" or "draft".` }), 'ready'),
+        autoMerge: orDefault(z.union([z.enum(['squash', 'merge', 'rebase']), z.literal(false)], { error: methods }), false),
+        remote: orDefault(z.string({ error: `${path} ship.remote must name a Git remote.` }).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, { error: `${path} ship.remote must name a Git remote.` }), 'origin'),
+        deleteBranch: orDefault(z.boolean({ error: `${path} ship.deleteBranch must be true or false.` }), true),
+        requireChecks: orDefault(z.boolean({ error: `${path} ship.requireChecks must be true or false.` }), true),
+        watchMinutes: integer(path, 'ship.watchMinutes', 0, 1440, 60),
+    });
+    const ship = parseWith(schema, spec);
+    if (ship.pr === 'draft' && ship.autoMerge)
+        throw new Error(`${path} ship: a draft pull request cannot auto-merge. Set "pr": "ready" or "autoMerge": false.`);
+    return ship;
+}
 export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = true } = {}) {
     let config;
     try {
@@ -90,7 +110,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         guardedPaths: orDefault(z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }), DEFAULT_GUARDED_PATHS),
     });
     const parsed = parseWith(schema, config);
-    return { path, ...parsed, runner: parseRunner(config.runner, path) };
+    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path) };
 }
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });

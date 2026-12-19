@@ -1,5 +1,6 @@
 // OpenCode adapter for epic automation in core/auto.ts.
-import { CONFIG_APPROVER, autoLogPath, autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, spawnAutoDetached, startEpic } from '../core/auto.js';
+import { CONFIG_APPROVER, autoLogPath, autoRunning, describeAuto, epicShippingPending, previewEpic, readAutoState, readAutoStates, spawnAutoDetached, startEpic } from '../core/auto.js';
+import { readFactoryConfig } from '../core/config.js';
 import { sessionDirectory } from './board.js';
 import { addFactoryTool, assertAction } from './tool.js';
 export async function factoryAuto(ctx, { sessionID, input, context, overrides = {} }) {
@@ -22,12 +23,17 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
     // A headless phase run has nobody to approve a plan and must not start other work.
     if (env.FACTORY_RUN)
         throw new Error('A Factory phase run cannot start epic automation.');
+    const existing = readAutoState(directory, epic);
+    const config = overrides.deps?.config ?? readFactoryConfig(directory, { requireTest: false });
+    if (existing && epicShippingPending(existing, config)) {
+        const { pid, log } = (overrides.spawn ?? spawnAutoDetached)(directory, epic, env);
+        return `Factory auto is shipping ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}. Check progress with factory_auto action status.\n\n${describeAuto(existing, true)}`;
+    }
     const preview = await previewEpic(directory, epic, overrides.deps);
     if (preview.problems.length)
         throw new Error(preview.text);
-    const existing = readAutoState(directory, epic);
     const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id));
-    if (!existing || existing.status === 'finished' || unapproved.length) {
+    if (!existing || unapproved.length) {
         if (preview.autoApprove) {
             // Full auto: the committed config approves the plan; nobody is asked.
             await startEpic(directory, epic, { ...overrides.deps, approvedBy: CONFIG_APPROVER });
@@ -39,12 +45,15 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
         }
     }
     const { pid, log } = (overrides.spawn ?? spawnAutoDetached)(directory, epic, env);
-    return `Factory auto is building ${epic} in the background (process ${pid ?? 'unknown'}). Children merge into factory/${epic}; nothing is pushed and your branch is untouched. Log: ${log}. Check progress with factory_auto action status.\n\n${preview.text}`;
+    const shipNote = config.ship
+        ? 'When every child lands, the same process ships per the committed ship setting; your branch is untouched until then.'
+        : 'Nothing is pushed and your branch is untouched.';
+    return `Factory auto is building ${epic} in the background (process ${pid ?? 'unknown'}). Children merge into factory/${epic}; ${shipNote} Log: ${log}. Check progress with factory_auto action status.\n\n${preview.text}`;
 }
 export async function registerFactoryAuto(ctx, overrides = {}) {
     await addFactoryTool(ctx, {
         name: 'factory_auto',
-        description: 'Automate a Beads epic whose children and dependencies are the plan. plan: show the waves, Files: claims, and blockers. start: the person approves the plan once, then a background process builds ready children in parallel git worktrees, reviews each, and merges it into factory/<epic> through a serial merge queue that runs the committed integrate check. status: progress and what waits for the person.',
+        description: 'Automate a Beads epic whose children and dependencies are the plan. plan: show the waves, Files: claims, and blockers. start: the person approves the plan once, then a background process builds ready children in parallel git worktrees, reviews each, merges it into factory/<epic> through a serial merge queue that runs the committed integrate check, and ships when factory.json has a ship setting. Rerun start to resume building or shipping. status: progress and what waits for the person.',
         agents: ['factory'],
         properties: {
             action: { type: 'string', enum: ['plan', 'start', 'status'] },

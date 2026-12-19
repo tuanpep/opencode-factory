@@ -8,12 +8,11 @@ import type { EpicView } from "opencode-factory/api";
 import { groupByWave } from "@/lib/factory/epic";
 import { useEpic } from "@/lib/factory/queries";
 import { IdLink } from "@/modules/ui/components/id-link";
+import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
 import { PageTitle, Section } from "@/modules/ui/components/page-title";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
 import { TableFrame } from "@/modules/ui/components/table-frame";
-import ui from "@/modules/ui/components/ui.module.css";
-
 export function EpicDetails({ view }: { view: EpicView }) {
   const t = useTranslations("Epics");
   const groups = groupByWave(view.rows);
@@ -23,12 +22,13 @@ export function EpicDetails({ view }: { view: EpicView }) {
   const total = view.rows.length;
   return (
     <>
+      <DetailBreadcrumbs section="epics" id={view.epic} />
       <PageTitle
         title={
           <>
-            <span className={ui.id} style={{ fontSize: "0.8em" }}>
+            <Text span ff="monospace" fz="0.85em" fw={600}>
               {view.epic}
-            </span>{" "}
+            </Text>{" "}
             {view.title}{" "}
             <StatusBadge
               status={

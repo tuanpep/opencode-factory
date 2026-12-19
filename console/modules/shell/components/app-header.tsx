@@ -2,8 +2,11 @@
 
 import {
   ActionIcon,
+  Anchor,
+  Group,
   NativeSelect,
   Text,
+  ThemeIcon,
   useComputedColorScheme,
   useMantineColorScheme,
 } from "@mantine/core";
@@ -15,17 +18,34 @@ import { useState, useTransition } from "react";
 
 import { setLocale } from "@/lib/i18n/actions";
 
-import { AppNav } from "./app-nav";
 import { ConnectionIndicator } from "./connection-indicator";
-import classes from "./shell.module.css";
 
-export function AppHeader() {
+export function BrandLink() {
+  const t = useTranslations("App");
+  return (
+    <Anchor
+      component={Link}
+      href="/"
+      underline="never"
+      fw={650}
+      c="var(--f-fg)"
+    >
+      <Group gap="xs" wrap="nowrap">
+        <ThemeIcon size={28} radius="sm" color="teal" variant="filled">
+          F
+        </ThemeIcon>
+        {t("name")}
+      </Group>
+    </Anchor>
+  );
+}
+
+export function HeaderToolbar() {
   const t = useTranslations("App");
   const locale = useLocale();
   const [pending, startTransition] = useTransition();
   const [languageError, setLanguageError] = useState(false);
   const mounted = useMounted();
-  // The scheme follows the system, like the monitor, until the toggle pins one.
   const { toggleColorScheme } = useMantineColorScheme();
   const dark =
     useComputedColorScheme("light", { getInitialValueInEffect: true }) ===
@@ -33,18 +53,7 @@ export function AppHeader() {
 
   return (
     <>
-      <a href="#main-content" className={classes.skip}>
-        {t("skipToContent")}
-      </a>
-      <header className={classes.top}>
-        <Link href="/" className={classes.brand}>
-          <span className={classes.mark} aria-hidden>
-            F
-          </span>
-          {t("name")}
-        </Link>
-        <AppNav />
-        <span className={classes.spacer} />
+      <Group gap="xs" wrap="nowrap">
         <NativeSelect
           aria-label={t("language")}
           value={locale}
@@ -74,9 +83,9 @@ export function AppHeader() {
           {dark ? <IconSun size={16} /> : <IconMoon size={16} />}
         </ActionIcon>
         <ConnectionIndicator />
-      </header>
+      </Group>
       {languageError && (
-        <Text role="alert" c="red" size="sm" px="md" pt="xs">
+        <Text role="alert" c="red" size="sm">
           {t("languageError")}
         </Text>
       )}

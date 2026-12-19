@@ -1,6 +1,6 @@
 "use client";
 
-import { Alert } from "@mantine/core";
+import { Alert, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import type { Board } from "opencode-factory/api";
 
@@ -19,15 +19,13 @@ import {
   stoppedEpics,
   stuckRuns,
 } from "@/lib/factory/summary";
-import { PHASE_COLUMNS } from "@/lib/factory/status";
-import board from "@/modules/board/components/board.module.css";
+import { PhasePreviewBoard } from "@/modules/board/components/board-columns";
 import { ActiveRunsTable } from "@/modules/runs/components/active-runs-table";
 import { IdLink } from "@/modules/ui/components/id-link";
-import { Count, PageTitle, Section } from "@/modules/ui/components/page-title";
+import { PageTitle, Section } from "@/modules/ui/components/page-title";
 import { QueryBoundary } from "@/modules/ui/components/query-boundary";
 
 import { WaitingList } from "./approval-list";
-import classes from "./overview.module.css";
 
 function Stat({
   label,
@@ -39,49 +37,33 @@ function Stat({
   hot?: boolean;
 }) {
   return (
-    <div className={classes.stat} data-hot={hot || undefined}>
-      <b data-kpi={label}>{value}</b>
-      <span>{label}</span>
-    </div>
+    <Paper
+      withBorder
+      shadow="xs"
+      p="sm"
+      bg={hot ? "var(--f-warn-soft)" : undefined}
+    >
+      <Text
+        size="xl"
+        fw={650}
+        lh={1.2}
+        ff="tabular-nums"
+        c={hot ? "var(--f-warn)" : undefined}
+        data-kpi={label}
+        component="div"
+      >
+        {value}
+      </Text>
+      <Text size="xs" c="dimmed">
+        {label}
+      </Text>
+    </Paper>
   );
 }
 
-const PREVIEW = 3;
-
 /** The board at a glance: each column's count and its first few IDs. */
 export function PhaseSummary({ board: data }: { board: Board }) {
-  const phase = useTranslations("Status");
-  const t = useTranslations("Overview");
-  return (
-    <div className={board.board}>
-      {PHASE_COLUMNS.map((name) => {
-        const cards = data.columns[name] ?? [];
-        return (
-          <section
-            key={name}
-            className={board.column}
-            data-terminal={name === "done" || undefined}
-            aria-label={phase(name)}
-          >
-            <h3 className={board.heading}>
-              {phase(name)} <Count value={cards.length} />
-            </h3>
-            {cards.slice(0, PREVIEW).map((card) => (
-              <div key={card.id} className={board.peek} title={card.title}>
-                <IdLink href={`/issues/${card.id}`}>{card.id}</IdLink>
-                <span>{card.title}</span>
-              </div>
-            ))}
-            {cards.length > PREVIEW && (
-              <span className={board.more}>
-                {t("more", { count: cards.length - PREVIEW })}
-              </span>
-            )}
-          </section>
-        );
-      })}
-    </div>
-  );
+  return <PhasePreviewBoard board={data} />;
 }
 
 export function OverviewScreen() {
@@ -102,7 +84,7 @@ export function OverviewScreen() {
   return (
     <>
       <PageTitle title={t("title")}>
-        <div className={classes.stats}>
+        <SimpleGrid cols={{ base: 2, sm: 4 }} spacing="sm" maw={680}>
           <Stat
             label={t("kpiWaiting")}
             value={waiting ?? "-"}
@@ -117,11 +99,11 @@ export function OverviewScreen() {
             label={t("kpiCost")}
             value={runs.data ? formatCost(costToday(runs.data)) : "-"}
           />
-        </div>
+        </SimpleGrid>
       </PageTitle>
 
       {(stuck.length > 0 || stopped.length > 0) && (
-        <div className={classes.banners}>
+        <Stack gap="sm" mb="md">
           {stuck.map((run) => (
             <Alert
               key={run.id}
@@ -142,7 +124,7 @@ export function OverviewScreen() {
               </IdLink>
             </Alert>
           ))}
-        </div>
+        </Stack>
       )}
 
       <Section title={t("waiting")} count={waiting}>

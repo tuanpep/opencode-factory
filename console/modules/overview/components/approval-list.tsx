@@ -1,5 +1,6 @@
 "use client";
 
+import { Card, Group, Stack, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import type { Approval } from "opencode-factory/api";
 
@@ -9,26 +10,35 @@ import { IdLink } from "@/modules/ui/components/id-link";
 import { Empty } from "@/modules/ui/components/query-boundary";
 import { ReadOnlyNote } from "@/modules/ui/components/read-only-note";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
-import ui from "@/modules/ui/components/ui.module.css";
 
 export function ApprovalLine({ approval }: { approval: Approval }) {
   const { report } = approval;
   return (
-    <li className={ui.row}>
-      <div>
-        <div className={ui.move}>
-          <IdLink href={`/issues/${report.issue}`}>{report.issue}</IdLink>
-          <StatusBadge status={report.phase} />
-          <span className={ui.arrow} aria-hidden>
-            →
-          </span>
-          <strong>{report.to ?? report.outcome}</strong>
-          <StatusBadge status={approval.status} />
-        </div>
-        {report.reason && <p className={ui.reason}>{report.reason}</p>}
-      </div>
-      <span className={ui.muted}>{formatTime(approval.requestedAt)}</span>
-    </li>
+    <Card withBorder shadow="xs" padding="sm" component="li">
+      <Group justify="space-between" align="flex-start" wrap="wrap" gap="md">
+        <Stack gap={4} maw="100%" style={{ flex: "1 1 300px", minWidth: 0 }}>
+          <Group gap="xs" wrap="wrap">
+            <IdLink href={`/issues/${report.issue}`}>{report.issue}</IdLink>
+            <StatusBadge status={report.phase} />
+            <Text span c="dimmed" aria-hidden>
+              →
+            </Text>
+            <Text span fw={600}>
+              {report.to ?? report.outcome}
+            </Text>
+            <StatusBadge status={approval.status} />
+          </Group>
+          {report.reason && (
+            <Text size="sm" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+              {report.reason}
+            </Text>
+          )}
+        </Stack>
+        <Text size="sm" c="dimmed" style={{ flexShrink: 0 }}>
+          {formatTime(approval.requestedAt)}
+        </Text>
+      </Group>
+    </Card>
   );
 }
 
@@ -44,24 +54,47 @@ export function WaitingList({
     return <Empty>{t("nothingWaiting")}</Empty>;
   return (
     <>
-      <ul className={ui.list}>
+      <Stack gap="sm" component="ul" p={0} m={0} style={{ listStyle: "none" }}>
         {approvals.map((approval) => (
           <ApprovalLine key={approval.id} approval={approval} />
         ))}
         {held.map(({ epic, child }) => (
-          <li key={`${epic}/${child.issue}`} className={ui.row}>
-            <div>
-              <div className={ui.move}>
-                <IdLink href={`/issues/${child.issue}`}>{child.issue}</IdLink>
-                <span>{child.title}</span>
-                <StatusBadge status="held" />
-              </div>
-              {child.hold && <p className={ui.reason}>{child.hold}</p>}
-            </div>
-            <IdLink href={`/epics/${epic}`}>{epic}</IdLink>
-          </li>
+          <Card
+            key={`${epic}/${child.issue}`}
+            withBorder
+            shadow="xs"
+            padding="sm"
+            component="li"
+          >
+            <Group
+              justify="space-between"
+              align="flex-start"
+              wrap="wrap"
+              gap="md"
+            >
+              <Stack gap={4} style={{ flex: "1 1 300px", minWidth: 0 }}>
+                <Group gap="xs" wrap="wrap">
+                  <IdLink href={`/issues/${child.issue}`}>{child.issue}</IdLink>
+                  <Text span size="sm">
+                    {child.title}
+                  </Text>
+                  <StatusBadge status="held" />
+                </Group>
+                {child.hold && (
+                  <Text
+                    size="sm"
+                    c="dimmed"
+                    style={{ overflowWrap: "anywhere" }}
+                  >
+                    {child.hold}
+                  </Text>
+                )}
+              </Stack>
+              <IdLink href={`/epics/${epic}`}>{epic}</IdLink>
+            </Group>
+          </Card>
         ))}
-      </ul>
+      </Stack>
       <ReadOnlyNote />
     </>
   );

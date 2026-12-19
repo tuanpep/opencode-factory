@@ -9,6 +9,7 @@ import { isAbsolute } from './git.js';
 import { realFiles } from './intake.js';
 import { writeJsonAtomic } from './json.js';
 import { CLI_PATH, buildPrompt, failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.js';
+import { describeShip, refreshShip, shipDone, shipEpic } from './ship.js';
 import { commandEnv, runCommand } from './stations.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
@@ -166,15 +167,25 @@ export async function previewEpic(directory, epic, deps = {}) {
     }
     for (const warning of swarm.warnings ?? [])
         lines.push(`! ${warning}`);
+    const base = runGit(directory, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim() || 'the current commit';
+    const shipping = config.ship ? shipPromise(config.ship, epicBranch(epic), base) : 'It never pushes and never touches your current branch.';
     if (problems.length)
         lines.push('', 'Cannot start:', ...problems.map((problem) => `  - ${problem}`));
     else if (config.autoApprove) {
-        lines.push('', `autoApprove is on in ${config.path}: Factory starts without asking and decides every approval itself. It claims these issues, builds each in a worktree beside this checkout, reviews it, commits it, and merges it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result, guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…) and deleted tests included.`, `It stops only when nothing can move: a child that keeps failing its runs or its merge, or a failing setup command. It never pushes and never touches your current branch.`);
+        lines.push('', `autoApprove is on in ${config.path}: Factory starts without asking and decides every approval itself. It claims these issues, builds each in a worktree beside this checkout, reviews it, commits it, and merges it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result, guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…) and deleted tests included.`, `It stops only when nothing can move: a child that keeps failing its runs or its merge, or a failing setup command. ${shipping}`);
     }
     else {
-        lines.push('', `Approving lets Factory, without asking again: claim these issues, build each in a worktree beside this checkout, review it, commit it, and merge it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result.`, `It holds for you: changes to guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…), deleted tests, edits outside a child's Files: claim, and children that keep failing. It never pushes and never touches your current branch.`);
+        lines.push('', `Approving lets Factory, without asking again: claim these issues, build each in a worktree beside this checkout, review it, commit it, and merge it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result.`, `It holds for you: changes to guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…), deleted tests, edits outside a child's Files: claim, and children that keep failing. ${shipping}`);
     }
     return { epic: issue, swarm, children: open, problems, text: lines.join('\n'), autoApprove: config.autoApprove };
+}
+/** What approving the plan lets Factory do once every child lands, in the plan text the person approves. */
+export function shipPromise(ship, branch, base) {
+    const pr = `When every child lands, it pushes ${branch} to ${ship.remote} and opens a ${ship.pr === 'draft' ? 'draft ' : ''}pull request into ${base}`;
+    if (!ship.autoMerge)
+        return `${pr}; you merge it. It never pushes ${base} and never touches your current branch.`;
+    const gate = ship.requireChecks ? `, but only if ${base} requires status checks` : '';
+    return `${pr}, and turns on GitHub auto-merge (${ship.autoMerge})${gate}: GitHub merges it once ${base}'s requirements pass. It never pushes ${base} itself and never touches your current branch.`;
 }
 // Records the person's approval and creates the epic branch from the current HEAD. Resuming keeps the state.
 export async function startEpic(directory, epic, { approvedBy, ...deps }) {
@@ -197,7 +208,11 @@ export async function startEpic(directory, epic, { approvedBy, ...deps }) {
     const at = now().toISOString();
     const planned = preview.children.map((child) => child.id);
     const state = existing
-        ? { ...existing, status: 'running', approvedBy, approvedAt: at, planned: [...new Set([...(existing.planned ?? []), ...planned])] }
+        ? {
+            ...existing, status: 'running', approvedBy, approvedAt: at, planned: [...new Set([...(existing.planned ?? []), ...planned])],
+            // A merged or closed pull request belongs to the last round; new children ship in a new one.
+            ship: shipDone(existing.ship) ? undefined : existing.ship,
+        }
         : {
             epic, title: preview.epic.title ?? '', branch, base: head, baseRef, approvedBy, approvedAt: at, status: 'running',
             integration: join(worktreeRoot(toplevel), `${epic}.integrate`), planned, children: {},
@@ -467,7 +482,7 @@ async function autoTick(rt) {
                 await returnToBuilding(rt, child, issue, phase, last?.reason);
                 continue;
             }
-            hold(rt, child, `moved to ${phase}${last?.reason ? `: ${String(last.reason).slice(0, 300)}` : ''}. Edit the issue if needed, then run factory auto release.`, rt.config.autoApprove ? 'failure' : 'approval');
+            hold(rt, child, `moved to ${phase}${last?.reason ? `: ${String(last.reason).slice(0, 300)}` : ''}. Edit the issue if needed, then run ${autoReleaseCommand(state.epic, child.issue)}.`, rt.config.autoApprove ? 'failure' : 'approval');
         }
     }
     const running = () => [...rt.running.keys()].map((id) => state.children[id]).filter((child) => Boolean(child));
@@ -567,7 +582,7 @@ async function mergeChild(rt, id) {
             });
         }
         else if (reasons.length)
-            return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run factory auto release ${state.epic} ${id} to merge it.`, 'approval');
+            return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run ${autoReleaseCommand(state.epic, id)} to merge it.`, 'approval');
     }
     resetIntegration(rt.toplevel, state.integration, tip);
     const merge = mergeInto(state.integration, head, `Merge ${id}: ${child.title}`);
@@ -629,7 +644,7 @@ async function sendBack(rt, state, child, approval, closed, finding, prepare, ti
         runGit(child.worktree, ['merge', '--no-ff', '--no-edit', '-m', `Merge ${state.branch} into ${child.branch}`, tip]);
     rt.log(`${child.issue} went back to building: ${finding.split('\n')[0]}`);
     if (child.mergeAttempts >= rt.config.maxMergeAttempts) {
-        hold(rt, child, `failed to merge ${child.mergeAttempts} time(s). Fix it in ${child.worktree}, then run factory auto release ${state.epic} ${child.issue}.`);
+        hold(rt, child, `failed to merge ${child.mergeAttempts} time(s). Fix it in ${child.worktree}, then run ${autoReleaseCommand(state.epic, child.issue)}.`);
     }
 }
 async function reopenToBuilding(rt, child, finding, tip) {
@@ -719,8 +734,103 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
         removeWorktree(rt.toplevel, state.integration);
         save(rt);
         appendFactoryEvent(directory, { at: rt.now().toISOString(), issue: epic, ...autoActor, source: 'auto', outcome: 'auto-finished', reason: `Every child landed on ${state.branch}.` });
+        if (rt.config.ship && !signal?.aborted) {
+            const { ship } = await shipAuto(directory, epic, { ...deps, config: rt.config, beads: rt.beads, now: rt.now, log: rt.log, intervalSeconds, signal });
+            if (ship)
+                state.ship = ship;
+        }
     }
     return { state, finished, text: describeAuto(state, finished) };
+}
+/** The pull request body: the epic, each child and the commit it landed as, and the check that gated every merge. */
+export function pullRequestBody(state, config) {
+    const children = Object.values(state.children);
+    return [
+        `Factory auto built epic \`${state.epic}\` (${state.title}) on \`${state.branch}\`, from \`${state.baseRef}\` at \`${state.base.slice(0, 12)}\`. The plan was approved by ${state.approvedBy}.`,
+        '',
+        '| Issue | Title | Result |',
+        '|---|---|---|',
+        ...children.map((child) => `| \`${child.issue}\` | ${child.title.replace(/\|/g, '\\|')} | ${child.merged ? `merged \`${child.merged.slice(0, 12)}\`` : (child.dropped ?? 'not merged')} |`),
+        '',
+        config.integrate ? `Every merge passed \`${config.integrate.join(' ')}\` on the merged result before the epic branch moved.` : '',
+        '',
+        '_Opened by opencode-factory._',
+    ].join('\n');
+}
+/**
+ * Ships a finished epic: pushes its branch, opens the pull request, turns on auto-merge when the committed config asks
+ * and the gate allows, then watches it while auto-merge is on. When the pull request merges, the epic closes in
+ * Beads. Safe to run again: each step picks up where the last one stopped.
+ */
+export async function shipAuto(directory, epic, { intervalSeconds = 15, signal, watch = true, ...deps } = {}) {
+    const state = readAutoState(directory, epic);
+    if (!state)
+        throw new Error(`${epic} is not automated.`);
+    if (state.status !== 'finished')
+        throw new Error(`${epic} is still running; Factory ships it once every child lands.`);
+    const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
+    if (!config.ship)
+        return { ship: state.ship, text: `${config.path} has no ship setting, so Factory does not push ${state.branch}. Add "ship": { "autoMerge": "squash" } and commit it to ship epics.` };
+    const now = deps.now ?? (() => new Date());
+    const log = deps.log ?? console.log;
+    const beads = deps.beads ?? realAutoBeads;
+    const toplevel = mustGit(directory, ['rev-parse', '--show-toplevel']).trim();
+    const input = {
+        directory, toplevel, epic, title: state.title, branch: state.branch, baseRef: state.baseRef, body: pullRequestBody(state, config),
+        config: config.ship, gh: deps.gh, git: deps.gitNet, now,
+    };
+    const record = async (ship) => {
+        const wasDone = shipDone(state.ship);
+        const changed = JSON.stringify({ ...state.ship, updatedAt: '' }) !== JSON.stringify({ ...ship, updatedAt: '' });
+        state.ship = ship;
+        saveAutoState(directory, state);
+        if (changed)
+            log(describeShip(ship, epic));
+        if (ship.status === 'merged' && !wasDone) {
+            try {
+                const issue = await beads.show(directory, epic);
+                if (issue.status !== 'closed')
+                    await beads.close(directory, epic, `Shipped: ${ship.pr?.url ?? state.branch} merged into ${ship.base}.`);
+            }
+            catch (error) {
+                log(`The pull request merged, but closing ${epic} in Beads failed: ${errorMessage(error)}`);
+            }
+        }
+        return ship;
+    };
+    let ship = await record(await shipEpic({ ...input, previous: state.ship }));
+    const deadline = now().getTime() + config.ship.watchMinutes * 60000;
+    while (watch && ship.status === 'auto-merge' && !signal?.aborted && now().getTime() < deadline) {
+        await new Promise((resolve) => {
+            const timer = setTimeout(resolve, intervalSeconds * 1000);
+            signal?.addEventListener('abort', () => {
+                clearTimeout(timer);
+                resolve();
+            }, { once: true });
+        });
+        if (signal?.aborted)
+            break;
+        ship = await record(await refreshShip({ ...input, previous: ship }));
+    }
+    return { ship, text: describeShip(ship, epic) };
+}
+/** True when the epic build finished but push, pull request, or auto-merge is still in progress. */
+export function epicShippingPending(state, config) {
+    return state?.status === 'finished' && Boolean(config.ship) && !shipDone(state.ship);
+}
+/**
+ * After every child lands, `factory auto` ships when the committed config asks. Rerunning it resumes shipping.
+ * Returns a summary when the build is done; undefined when the build loop should run.
+ */
+export async function continueEpicAutoAfterBuild(directory, epic, { intervalSeconds = 15, signal, watch = true, log, ...deps } = {}) {
+    const state = readAutoState(directory, epic);
+    if (!state || state.status !== 'finished')
+        return undefined;
+    const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
+    if (!config.ship || shipDone(state.ship))
+        return describeAuto(state, true);
+    const { text } = await shipAuto(directory, epic, { intervalSeconds, signal, watch, log, config, ...deps });
+    return text;
 }
 export function describeAuto(state, finished = state.status === 'finished') {
     const children = Object.values(state.children);
@@ -731,11 +841,13 @@ export function describeAuto(state, finished = state.status === 'finished') {
         const status = child.merged ? `merged ${child.merged.slice(0, 12)}` : child.dropped ? child.dropped : child.hold ? `waits: ${child.hold}` : 'in progress';
         lines.push(`  ${child.issue}  ${child.title}  — ${status}`);
     }
-    lines.push(finished
-        ? `Every child landed. Review ${state.branch}, then merge it into ${state.baseRef} yourself; Factory does not push or touch ${state.baseRef}.`
-        : held.length
-            ? `Resolve what waits, then run factory auto ${state.epic} again to continue.`
-            : `Run factory auto ${state.epic} again to continue.`);
+    lines.push(finished && state.ship
+        ? describeShip(state.ship, state.epic)
+        : finished
+            ? `Every child landed. Review ${state.branch}, then merge it into ${state.baseRef} yourself; Factory does not push or touch ${state.baseRef}.`
+            : held.length
+                ? `Resolve what waits, then run factory auto ${state.epic} again to continue.`
+                : `Run factory auto ${state.epic} again to continue.`);
     return lines.join('\n');
 }
 const releasesPath = (directory, epic) => factoryStatePath(directory, `auto/${epic}.releases`);
@@ -759,8 +871,32 @@ function applyReleases(rt) {
     }
     save(rt);
 }
+/** CLI form for clearing a held child under epic automation. */
+export const autoReleaseCommand = (epic, issue) => `factory auto ${epic} --release ${issue}`;
+function resumeEpicAutoAfterRelease(directory, epic, env) {
+    if (autoRunning(directory, epic))
+        return '';
+    const state = readAutoState(directory, epic);
+    if (!state)
+        return '';
+    const config = readFactoryConfig(directory, { requireTest: false });
+    if (state.status === 'finished') {
+        if (!epicShippingPending(state, config))
+            return '';
+    }
+    else if (state.status !== 'running') {
+        return '';
+    }
+    try {
+        const { pid, log } = spawnAutoDetached(directory, epic, env);
+        return `\nFactory auto resumed ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}`;
+    }
+    catch (error) {
+        return `\n${errorMessage(error)}`;
+    }
+}
 // A person's go-ahead for a held child: merge its guarded changes, or retry it after a fix.
-export async function releaseChild(directory, epic, issueID, { by = 'person', beads = realAutoBeads, now = () => new Date() } = {}) {
+export async function releaseChild(directory, epic, issueID, { by = 'person', beads = realAutoBeads, now = () => new Date(), resume = true, env = process.env } = {}) {
     const state = readAutoState(directory, epic);
     const child = state?.children[issueID];
     if (!state || !child)
@@ -781,7 +917,8 @@ export async function releaseChild(directory, epic, issueID, { by = 'person', be
     });
     mkdirSync(releasesPath(directory, epic), { recursive: true });
     writeFileSync(join(releasesPath(directory, epic), issueID), JSON.stringify({ by, at: now().toISOString() }));
-    return `Released ${issueID}${was ? ` (was: ${was})` : ''}. Run factory auto ${epic} to continue.`;
+    const tail = resume ? resumeEpicAutoAfterRelease(directory, epic, env) : `\nRun ${autoReleaseCommand(epic, issueID)} or factory auto ${epic} to continue.`;
+    return `Released ${issueID}${was ? ` (was: ${was})` : ''}.${tail}`;
 }
 /** True while an automation process holds the epic's lock. */
 export function autoRunning(directory, epic) {
@@ -795,8 +932,13 @@ export const autoLogPath = (directory, epic) => factoryStatePath(directory, `aut
 // Continues an approved epic in a detached process that outlives the caller, logging to the Git directory.
 export function spawnAutoDetached(directory, epic, env = process.env) {
     const state = readAutoState(directory, epic);
-    if (!state || state.status === 'finished')
-        throw new Error(`${epic} has no approved, unfinished automation. A person approves it with factory auto ${epic} at a terminal.`);
+    if (!state)
+        throw new Error(`${epic} has no approved automation. A person approves it with factory auto ${epic} at a terminal.`);
+    if (state.status === 'finished') {
+        const config = readFactoryConfig(directory, { requireTest: false });
+        if (!epicShippingPending(state, config))
+            throw new Error(`${epic} is finished. Run factory auto ${epic} for status.`);
+    }
     if (autoRunning(directory, epic))
         throw new Error(`Factory auto is already running for ${epic}.`);
     const log = autoLogPath(directory, epic);

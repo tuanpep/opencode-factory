@@ -1,7 +1,5 @@
-import { Title } from "@mantine/core";
+import { Badge, Group, Stack, Title } from "@mantine/core";
 import type { ReactNode } from "react";
-
-import classes from "./ui.module.css";
 
 /** The page heading: title with inline badges, an optional subline, and an aside on the right. */
 export function PageTitle({
@@ -14,21 +12,33 @@ export function PageTitle({
   children?: ReactNode;
 }) {
   return (
-    <div className={classes["page-head"]}>
-      <div>
-        <Title order={1} className={classes.h1}>
-          {title}
-        </Title>
-        {sub && <div className={classes.sub}>{sub}</div>}
-      </div>
+    <Group
+      justify="space-between"
+      align="flex-end"
+      wrap="wrap"
+      mb="lg"
+      gap="md"
+    >
+      <Stack gap={6}>
+        <Title order={1}>{title}</Title>
+        {sub && (
+          <Group gap="sm" c="dimmed" wrap="wrap">
+            {sub}
+          </Group>
+        )}
+      </Stack>
       {children}
-    </div>
+    </Group>
   );
 }
 
 /** A count pill, as next to section titles. */
 export function Count({ value }: { value: number }) {
-  return <span className={classes.count}>{value}</span>;
+  return (
+    <Badge variant="outline" color="gray" size="sm" radius="xl">
+      {value}
+    </Badge>
+  );
 }
 
 export function SectionTitle({
@@ -41,22 +51,26 @@ export function SectionTitle({
   aside?: ReactNode;
 }) {
   return (
-    <div className={classes["section-head"]}>
-      <Title order={2} className={classes.h2}>
-        {children}
-        {count !== undefined && (
-          <>
-            {" "}
-            <Count value={count} />
-          </>
-        )}
+    <Group justify="space-between" align="center" mb="sm" gap="sm">
+      <Title
+        order={2}
+        size="xs"
+        tt="uppercase"
+        c="dimmed"
+        lts="0.06em"
+        fw={650}
+      >
+        <Group gap="xs" component="span">
+          {children}
+          {count !== undefined && <Count value={count} />}
+        </Group>
       </Title>
       {aside}
-    </div>
+    </Group>
   );
 }
 
-/** A titled block with the monitor's spacing. */
+/** A titled block with consistent spacing. */
 export function Section({
   title,
   count,
@@ -69,11 +83,11 @@ export function Section({
   children: ReactNode;
 }) {
   return (
-    <section className={classes.section}>
+    <Stack gap="sm" mt="xl">
       <SectionTitle count={count} aside={aside}>
         {title}
       </SectionTitle>
       {children}
-    </section>
+    </Stack>
   );
 }

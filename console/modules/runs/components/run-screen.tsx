@@ -1,6 +1,6 @@
 "use client";
 
-import { Code } from "@mantine/core";
+import { Code, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import type { RunActivity, RunHealth, RunRecord } from "opencode-factory/api";
@@ -15,6 +15,7 @@ import {
 import { useActiveRuns, useRuns } from "@/lib/factory/queries";
 import { CopyButton } from "@/modules/ui/components/copy-button";
 import { IdLink } from "@/modules/ui/components/id-link";
+import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
 import { PageTitle, Section } from "@/modules/ui/components/page-title";
 import {
   Empty,
@@ -25,7 +26,6 @@ import { StatusBadge } from "@/modules/ui/components/status-badge";
 
 import { activityStatus } from "./active-runs-table";
 import { RunLog } from "./run-log";
-import classes from "./runs.module.css";
 
 function Fact({
   label,
@@ -37,10 +37,19 @@ function Fact({
   children: React.ReactNode;
 }) {
   return (
-    <div className={classes.fact} data-wide={wide || undefined}>
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
+    <Stack gap={2} style={{ gridColumn: wide ? "1 / -1" : undefined }}>
+      <Text size="xs" tt="uppercase" c="dimmed" fw={600} lts="0.05em">
+        {label}
+      </Text>
+      <Text
+        component="div"
+        size="sm"
+        ff="tabular-nums"
+        style={{ overflowWrap: "anywhere" }}
+      >
+        {children}
+      </Text>
+    </Stack>
   );
 }
 
@@ -64,71 +73,77 @@ export function RunDetails({
 
   return (
     <>
+      <DetailBreadcrumbs section="runs" id={id} />
       <PageTitle
         title={
-          <>
-            <span className={classes.id}>{id}</span>
+          <Group gap="sm" wrap="wrap">
+            <Text span ff="monospace" fz="0.85em" fw={600}>
+              {id}
+            </Text>
             <StatusBadge
               status={active ? activityStatus(active) : record?.result}
             />
-          </>
+          </Group>
         }
       />
-      <dl className={classes.facts}>
-        <Fact label={t("issue")}>
-          {issue ? <IdLink href={`/issues/${issue}`}>{issue}</IdLink> : "-"}
-        </Fact>
-        <Fact label={t("phase")}>
-          {<StatusBadge status={active?.phase ?? record?.phase} />}
-        </Fact>
-        <Fact label={t("startedAt")}>
-          {formatTime(active?.startedAt ?? record?.startedAt)}
-        </Fact>
-        <Fact label={t("duration")}>
-          {formatDuration(
-            active
-              ? active.elapsedSeconds
-              : secondsBetween(record?.startedAt, record?.endedAt),
+      <Paper withBorder shadow="xs" p="md" mb="xl">
+        <SimpleGrid cols={{ base: 1, xs: 2, sm: 3, md: 4 }} spacing="lg">
+          <Fact label={t("issue")}>
+            {issue ? <IdLink href={`/issues/${issue}`}>{issue}</IdLink> : "-"}
+          </Fact>
+          <Fact label={t("phase")}>
+            <StatusBadge status={active?.phase ?? record?.phase} />
+          </Fact>
+          <Fact label={t("startedAt")}>
+            {formatTime(active?.startedAt ?? record?.startedAt)}
+          </Fact>
+          <Fact label={t("duration")}>
+            {formatDuration(
+              active
+                ? active.elapsedSeconds
+                : secondsBetween(record?.startedAt, record?.endedAt),
+            )}
+          </Fact>
+          <Fact label={t("steps")}>
+            {activity?.steps ?? usage?.steps ?? "-"}
+          </Fact>
+          <Fact label={t("tools")}>
+            {activity
+              ? `${activity.tools} (${activity.toolErrors} ${t("errors")})`
+              : usage
+                ? `${usage.tools} (${usage.toolErrors} ${t("errors")})`
+                : "-"}
+          </Fact>
+          <Fact label={t("tokens")}>{formatTokens(tokens)}</Fact>
+          <Fact label={t("cost")}>{formatCost(cost)}</Fact>
+          {active && (
+            <Fact label={t("idle")}>{formatDuration(active.idleSeconds)}</Fact>
           )}
-        </Fact>
-        <Fact label={t("steps")}>{activity?.steps ?? usage?.steps ?? "-"}</Fact>
-        <Fact label={t("tools")}>
-          {activity
-            ? `${activity.tools} (${activity.toolErrors} ${t("errors")})`
-            : usage
-              ? `${usage.tools} (${usage.toolErrors} ${t("errors")})`
-              : "-"}
-        </Fact>
-        <Fact label={t("tokens")}>{formatTokens(tokens)}</Fact>
-        <Fact label={t("cost")}>{formatCost(cost)}</Fact>
-        {active && (
-          <Fact label={t("idle")}>{formatDuration(active.idleSeconds)}</Fact>
-        )}
-        {record && <Fact label={t("outcome")}>{record.outcome ?? "-"}</Fact>}
-        {activity?.tool && (
-          <Fact
-            label={t("lastTool")}
-            wide
-          >{`${activity.tool.name} (${activity.tool.status})${activity.tool.detail ? `: ${activity.tool.detail}` : ""}`}</Fact>
-        )}
-        {activity?.text && (
-          <Fact label={t("lastText")} wide>
-            {activity.text}
-          </Fact>
-        )}
-        {(active?.stuck ?? activity?.error ?? record?.error) && (
-          <Fact label={t("problem")} wide>
-            {active?.stuck ?? activity?.error ?? record?.error}
-          </Fact>
-        )}
-      </dl>
+          {record && <Fact label={t("outcome")}>{record.outcome ?? "-"}</Fact>}
+          {activity?.tool && (
+            <Fact label={t("lastTool")} wide>
+              {`${activity.tool.name} (${activity.tool.status})${activity.tool.detail ? `: ${activity.tool.detail}` : ""}`}
+            </Fact>
+          )}
+          {activity?.text && (
+            <Fact label={t("lastText")} wide>
+              {activity.text}
+            </Fact>
+          )}
+          {(active?.stuck ?? activity?.error ?? record?.error) && (
+            <Fact label={t("problem")} wide>
+              {active?.stuck ?? activity?.error ?? record?.error}
+            </Fact>
+          )}
+        </SimpleGrid>
+      </Paper>
 
       <Section title={t("session")}>
         {session ? (
-          <div className={classes.command}>
+          <Group gap="sm" wrap="wrap">
             <Code>{`opencode --session ${session}`}</Code>
             <CopyButton value={`opencode --session ${session}`} />
-          </div>
+          </Group>
         ) : (
           <Empty>{t("noSession")}</Empty>
         )}

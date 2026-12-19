@@ -61,6 +61,8 @@ export interface EpicView {
     preview: EpicPreview | undefined;
     /** Open children the person has not approved yet. */
     unapproved: string[];
+    /** Build finished; push or pull request still needs factory auto. */
+    shippingPending: boolean;
     problems: string[];
 }
 export declare function collectEpic(directory: string, epic: string, deps?: MonitorDeps): Promise<EpicView>;

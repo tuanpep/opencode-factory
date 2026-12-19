@@ -1,5 +1,4 @@
 import "@mantine/core/styles.css";
-import "@/theme.module.css";
 
 import { ColorSchemeScript, mantineHtmlProps } from "@mantine/core";
 import type { Metadata } from "next";

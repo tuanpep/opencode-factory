@@ -41,9 +41,27 @@ export interface FactoryConfig {
      * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
      */
     autoApprove: boolean;
+    /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
+    ship?: ShipConfig | undefined;
+}
+export type MergeMethod = 'squash' | 'merge' | 'rebase';
+export interface ShipConfig {
+    /** `ready` opens a pull request ready for review; `draft` opens a draft, which cannot auto-merge. */
+    pr: 'ready' | 'draft';
+    /** The merge method GitHub uses once the base branch's requirements pass; `false` leaves the merge to a person. */
+    autoMerge: MergeMethod | false;
+    /** The Git remote Factory pushes the epic branch to. */
+    remote: string;
+    /** Delete the epic branch, here and on the remote, once the pull request merges. */
+    deleteBranch: boolean;
+    /** Turn on auto-merge only when the base branch requires status checks; without them GitHub merges at once. */
+    requireChecks: boolean;
+    /** Minutes `factory auto` keeps watching an open pull request before it stops; run it again to keep watching. */
+    watchMinutes: number;
 }
 export declare const DEFAULT_GUARDED_PATHS: string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;
+export declare function parseShip(value: unknown, path?: string): ShipConfig | undefined;
 export interface ParseConfigOptions {
     path?: string;
     requireTest?: boolean;

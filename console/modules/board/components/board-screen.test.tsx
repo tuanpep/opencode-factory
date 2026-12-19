@@ -5,7 +5,8 @@ import { board } from "@/test-utils/fixtures";
 import { mockFactory } from "@/test-utils/mock-factory";
 import { render } from "@/test-utils/render";
 
-import { BoardScreen, filterCards } from "./board-screen";
+import { filterCards } from "./board-columns";
+import { BoardScreen } from "./board-screen";
 
 afterEach(() => {
   cleanup();

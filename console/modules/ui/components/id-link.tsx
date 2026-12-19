@@ -1,8 +1,6 @@
 import { Anchor } from "@mantine/core";
 import Link from "next/link";
 
-import classes from "./ui.module.css";
-
 /** An issue, run, or epic ID, in monospace, linking to its page. */
 export function IdLink({
   href,
@@ -14,7 +12,14 @@ export function IdLink({
   title?: string;
 }) {
   return (
-    <Anchor component={Link} href={href} className={classes.id} title={title}>
+    <Anchor
+      component={Link}
+      href={href}
+      title={title}
+      ff="monospace"
+      fz="sm"
+      fw={600}
+    >
       {children}
     </Anchor>
   );

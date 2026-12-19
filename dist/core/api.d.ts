@@ -3,9 +3,10 @@ import type { AutoState, ChildState } from './auto.ts';
 import type { Board, Card } from './daemon.ts';
 import type { EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts';
 import type { ActiveRun } from './runner.ts';
+import type { ShipState } from './ship.ts';
 import type { Approval, FactoryEvent, RunRecord } from './types.ts';
 export declare const API_VERSION = 1;
-export type { ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord };
+export type { ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord, ShipState };
 /** GET /api/v1/health */
 export interface HealthResponse {
     version: typeof API_VERSION;
@@ -63,6 +64,10 @@ export interface EpicChildChanged {
     issue: string;
     child: ChildState;
 }
+export interface EpicShipChanged {
+    epic: string;
+    ship: ShipState;
+}
 /** Event name to payload. `resync` has no payload: the client refetches every snapshot. */
 export interface ApiEventMap {
     'phase.moved': PhaseMoved;
@@ -73,6 +78,7 @@ export interface ApiEventMap {
     'run.activity': RunActivityChanged;
     'run.stuck': RunStuck;
     'epic.child': EpicChildChanged;
+    'epic.ship': EpicShipChanged;
     resync: undefined;
 }
 export type ApiEventName = keyof ApiEventMap;
@@ -109,6 +115,8 @@ export interface ApiSnapshot {
     activity: Record<string, string>;
     stuck: Record<string, string>;
     children: Record<string, string>;
+    /** Epic to its pull request state, without the time it was last read. */
+    ships?: Record<string, string>;
 }
 export declare function snapshotOf(input: ApiInput): ApiSnapshot;
 /** A board move: it names the phase it ends in and is not an approval request or a rejection. */

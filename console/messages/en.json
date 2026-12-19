@@ -9,10 +9,14 @@
   },
   "Nav": {
     "label": "Main",
+    "menuToggle": "Open navigation",
     "overview": "Overview",
     "board": "Board",
     "runs": "Runs",
     "epics": "Epics"
+  },
+  "Breadcrumbs": {
+    "detail": "{id}"
   },
   "Live": {
     "live": "Live",

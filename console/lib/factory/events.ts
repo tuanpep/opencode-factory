@@ -17,6 +17,7 @@ export const EVENT_NAMES: ApiEventName[] = [
   "run.activity",
   "run.stuck",
   "epic.child",
+  "epic.ship",
   "resync",
 ];
 
@@ -61,6 +62,11 @@ export function planEvent<K extends ApiEventName>(
     case "run.activity":
       // Patched in place; the recent-runs list does not change while a run works.
       break;
+    case "epic.ship": {
+      const epic = typeof payload.epic === "string" ? payload.epic : undefined;
+      plan.invalidate.push(keys.epics(), keys.epic(epic));
+      break;
+    }
     case "epic.child": {
       const epic = typeof payload.epic === "string" ? payload.epic : undefined;
       plan.invalidate.push(

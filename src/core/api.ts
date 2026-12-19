@@ -3,6 +3,7 @@ import type { AutoState, ChildState } from './auto.ts'
 import type { Board, Card } from './daemon.ts'
 import type { EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts'
 import type { ActiveRun } from './runner.ts'
+import type { ShipState } from './ship.ts'
 import type { Approval, FactoryEvent, RunRecord } from './types.ts'
 
 // The versioned JSON and SSE API of `factory serve` (/api/v1). A console imports these types from
@@ -10,7 +11,7 @@ import type { Approval, FactoryEvent, RunRecord } from './types.ts'
 
 export const API_VERSION = 1
 
-export type { ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord }
+export type { ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord, ShipState }
 
 /** GET /api/v1/health */
 export interface HealthResponse {
@@ -77,6 +78,11 @@ export interface EpicChildChanged {
   child: ChildState
 }
 
+export interface EpicShipChanged {
+  epic: string
+  ship: ShipState
+}
+
 /** Event name to payload. `resync` has no payload: the client refetches every snapshot. */
 export interface ApiEventMap {
   'phase.moved': PhaseMoved
@@ -87,6 +93,7 @@ export interface ApiEventMap {
   'run.activity': RunActivityChanged
   'run.stuck': RunStuck
   'epic.child': EpicChildChanged
+  'epic.ship': EpicShipChanged
   resync: undefined
 }
 
@@ -117,10 +124,12 @@ export interface ApiSnapshot {
   activity: Record<string, string>
   stuck: Record<string, string>
   children: Record<string, string>
+  /** Epic to its pull request state, without the time it was last read. */
+  ships?: Record<string, string>
 }
 
 export function snapshotOf(input: ApiInput): ApiSnapshot {
-  const snapshot: ApiSnapshot = { eventCount: input.events.length, approvals: {}, runs: {}, activity: {}, stuck: {}, children: {} }
+  const snapshot: ApiSnapshot = { eventCount: input.events.length, approvals: {}, runs: {}, activity: {}, stuck: {}, children: {}, ships: {} }
   for (const approval of input.approvals) snapshot.approvals[approval.id] = approval.status
   for (const run of input.active) {
     snapshot.runs[run.id] = run.issue
@@ -128,6 +137,7 @@ export function snapshotOf(input: ApiInput): ApiSnapshot {
     if (run.stuck) snapshot.stuck[run.id] = run.stuck
   }
   for (const state of input.epics) for (const child of Object.values(state.children)) snapshot.children[`${state.epic}/${child.issue}`] = JSON.stringify(child)
+  for (const state of input.epics) if (state.ship) (snapshot.ships ??= {})[state.epic] = JSON.stringify({ ...state.ship, updatedAt: undefined })
   return snapshot
 }
 
@@ -180,6 +190,7 @@ export function diffApi(prev: ApiSnapshot | undefined, input: ApiInput): { event
       const before = prev.children[`${state.epic}/${child.issue}`]
       if (before !== next.children[`${state.epic}/${child.issue}`]) events.push({ event: 'epic.child', data: { epic: state.epic, issue: child.issue, child } })
     }
+    if (state.ship && prev.ships?.[state.epic] !== next.ships?.[state.epic]) events.push({ event: 'epic.ship', data: { epic: state.epic, ship: state.ship } })
   }
   return { events, next }
 }

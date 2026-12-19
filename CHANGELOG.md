@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+## 0.11.0
+
+### Added
+
+- Epic automation can ship. Commit a `ship` setting in `factory.json`, for example `"ship": { "autoMerge": "squash" }`. When every child has landed, `factory auto` pushes `factory/<epic>` to the remote, opens a pull request into the branch the epic started from, and turns on GitHub auto-merge. GitHub then merges it once the base branch's required checks and reviews pass. Factory watches the pull request (up to `watchMinutes`, default 60). When it merges, Factory closes the epic in Beads and deletes the epic branch. Settings: `pr` (`ready` or `draft`), `autoMerge` (`squash`, `merge`, `rebase`, or `false`), `remote` (default `origin`), `deleteBranch` (default true), `requireChecks` (default true), `watchMinutes`. `"ship": true` opens the pull request and leaves the merge to you.
+- Auto-merge stays off when the base branch requires no status checks, because GitHub would merge at once and skip CI. The pull request still opens and waits for you. Set `"requireChecks": false` to allow it anyway.
+- `factory auto <epic> [--release <issue>] [--no-watch]` is the one epic command: build, merge, ship, release held children, and rerun to resume. `factory auto-release` and `factory auto-ship` stay as aliases for scripts. Releasing a held child resumes the epic in the background when nothing is already running.
+- The plan a person approves says what shipping will do. Factory still never pushes the base branch itself, and uses the `gh` command and your own Git credentials.
+- The epic page shows the pull request, its status, and its checks. The web board can resume shipping. The `/api/v1` stream has a new `epic.ship` event, and `AutoState` carries `ship`. The console refreshes epics on it.
+
 ## 0.10.0
 
 ### Added

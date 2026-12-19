@@ -5,6 +5,7 @@ import { pendingApprovals } from './approvals.ts'
 import {
   autoManagedIssues,
   autoRunning,
+  epicShippingPending,
   previewEpic,
   readAutoState,
   readAutoStates,
@@ -170,6 +171,8 @@ export interface EpicView {
   preview: EpicPreview | undefined
   /** Open children the person has not approved yet. */
   unapproved: string[]
+  /** Build finished; push or pull request still needs factory auto. */
+  shippingPending: boolean
   problems: string[]
 }
 
@@ -238,9 +241,11 @@ export async function collectEpic(directory: string, epic: string, deps: Monitor
     }
   }
   const open = Object.values(state?.children ?? {}).some((child) => !child.merged && !child.dropped && !child.hold)
+  const config = deps.config ?? readFactoryConfig(directory, { requireTest: false })
+  const shippingPending = epicShippingPending(state, config)
   return {
     epic, title: issue?.title ?? state?.title ?? '', state, running, stopped: state?.status === 'running' && !running && open,
-    rows, waves: Math.max(0, ...rows.map((row) => row.wave ?? 0)), preview, unapproved, problems,
+    rows, waves: Math.max(0, ...rows.map((row) => row.wave ?? 0)), preview, unapproved, shippingPending, problems,
   }
 }
 
@@ -365,9 +370,15 @@ export interface WebStart {
 
 // The web board's "approve and start": the person saw the plan on the epic page; the board token is their key.
 export async function approveAndStart(directory: string, epic: string, { spawn = spawnAutoDetached, ...deps }: WebStart = {}): Promise<string> {
+  const existing = readAutoState(directory, epic)
+  const config = deps.config ?? readFactoryConfig(directory, { requireTest: false })
+  if (existing && epicShippingPending(existing, config)) {
+    if (autoRunning(directory, epic)) return `Factory auto is already running for ${epic}.`
+    const { pid, log } = spawn(directory, epic)
+    return `Resumed shipping for ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}`
+  }
   const preview = await previewEpic(directory, epic, deps)
   if (preview.problems.length) throw new Error(preview.text)
-  const existing = readAutoState(directory, epic)
   const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id))
   let approved = false
   if (!existing || existing.status === 'finished' || unapproved.length) {

@@ -1,11 +1,11 @@
 "use client";
 
+import { Paper, ScrollArea, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useEffect, useState } from "react";
 
 import { apiPath } from "@/lib/factory/client";
-
-import classes from "./runs.module.css";
+import { logPanelColors } from "@/theme";
 
 const CAP = 200_000;
 
@@ -49,18 +49,32 @@ export function RunLog({ run }: { run: string }) {
 
   return (
     <>
-      <p className={classes["log-state"]} role="status">
+      <Text size="sm" c="dimmed" mb="xs" role="status">
         {t(`log_${state}`)}
-      </p>
+      </Text>
       {/* Logs are untrusted: they render as text inside a <pre>, never as HTML. */}
-      <pre
-        className={classes.log}
-        data-empty={text ? undefined : true}
-        aria-label={t("log")}
-        tabIndex={0}
-      >
-        {text || t("logEmpty")}
-      </pre>
+      <ScrollArea mah={520} type="auto" offsetScrollbars>
+        <Paper
+          component="pre"
+          p="md"
+          m={0}
+          ff="monospace"
+          fz={12}
+          lh={1.55}
+          tabIndex={0}
+          aria-label={t("log")}
+          withBorder
+          style={{
+            whiteSpace: "pre-wrap",
+            overflowWrap: "anywhere",
+            background: logPanelColors.bg,
+            color: text ? logPanelColors.fg : logPanelColors.muted,
+            borderColor: logPanelColors.border,
+          }}
+        >
+          {text || t("logEmpty")}
+        </Paper>
+      </ScrollArea>
     </>
   );
 }

@@ -59,6 +59,25 @@ export interface FactoryConfig {
    * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
    */
   autoApprove: boolean
+  /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
+  ship?: ShipConfig | undefined
+}
+
+export type MergeMethod = 'squash' | 'merge' | 'rebase'
+
+export interface ShipConfig {
+  /** `ready` opens a pull request ready for review; `draft` opens a draft, which cannot auto-merge. */
+  pr: 'ready' | 'draft'
+  /** The merge method GitHub uses once the base branch's requirements pass; `false` leaves the merge to a person. */
+  autoMerge: MergeMethod | false
+  /** The Git remote Factory pushes the epic branch to. */
+  remote: string
+  /** Delete the epic branch, here and on the remote, once the pull request merges. */
+  deleteBranch: boolean
+  /** Turn on auto-merge only when the base branch requires status checks; without them GitHub merges at once. */
+  requireChecks: boolean
+  /** Minutes `factory auto` keeps watching an open pull request before it stops; run it again to keep watching. */
+  watchMinutes: number
 }
 
 // Changes that wait for a person before `factory auto` merges them: lockfiles, CI, migrations, auth, the Factory
@@ -112,6 +131,24 @@ export function parseRunner(value: unknown, path: string = CONFIG_PATH): Runner 
   return { name: typeof value === 'string' ? value : 'command', command, stdin, env, host }
 }
 
+export function parseShip(value: unknown, path: string = CONFIG_PATH): ShipConfig | undefined {
+  if (value === undefined || value === null || value === false) return undefined
+  const spec = value === true ? {} : value
+  if (!isRecord(spec)) throw new Error(`${path} ship must be an object such as { "autoMerge": "squash" }, or true.`)
+  const methods = `${path} ship.autoMerge must be "squash", "merge", "rebase", or false.`
+  const schema = z.object({
+    pr: orDefault(z.enum(['ready', 'draft'], { error: `${path} ship.pr must be "ready" or "draft".` }), 'ready'),
+    autoMerge: orDefault(z.union([z.enum(['squash', 'merge', 'rebase']), z.literal(false)], { error: methods }), false),
+    remote: orDefault(z.string({ error: `${path} ship.remote must name a Git remote.` }).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/, { error: `${path} ship.remote must name a Git remote.` }), 'origin'),
+    deleteBranch: orDefault(z.boolean({ error: `${path} ship.deleteBranch must be true or false.` }), true),
+    requireChecks: orDefault(z.boolean({ error: `${path} ship.requireChecks must be true or false.` }), true),
+    watchMinutes: integer(path, 'ship.watchMinutes', 0, 1440, 60),
+  })
+  const ship = parseWith(schema, spec)
+  if (ship.pr === 'draft' && ship.autoMerge) throw new Error(`${path} ship: a draft pull request cannot auto-merge. Set "pr": "ready" or "autoMerge": false.`)
+  return ship
+}
+
 export interface ParseConfigOptions {
   path?: string
   requireTest?: boolean
@@ -147,7 +184,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     ),
   })
   const parsed = parseWith(schema, config)
-  return { path, ...parsed, runner: parseRunner(config.runner, path) }
+  return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path) }
 }
 
 export function readCommittedFile(directory: string, path: string): string | undefined {

@@ -1,6 +1,17 @@
 "use client";
 
-import { Alert, Code, List, Stack } from "@mantine/core";
+import {
+  Alert,
+  Box,
+  Code,
+  Divider,
+  Group,
+  List,
+  Paper,
+  ScrollArea,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import type { IssueView } from "opencode-factory/api";
@@ -10,30 +21,39 @@ import { useIssue } from "@/lib/factory/queries";
 import { buildTimeline, type TimelineItem } from "@/lib/factory/timeline";
 import { ApprovalLine } from "@/modules/overview/components/approval-list";
 import { IdLink } from "@/modules/ui/components/id-link";
+import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
 import { PageTitle, Section } from "@/modules/ui/components/page-title";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { ReadOnlyNote } from "@/modules/ui/components/read-only-note";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
-import ui from "@/modules/ui/components/ui.module.css";
-
-import classes from "./issues.module.css";
 
 function TimelineEntry({ item }: { item: TimelineItem }) {
   const t = useTranslations("Issue");
   return (
-    <li className={classes.entry}>
-      <time dateTime={item.at}>{formatTime(item.at)}</time>
-      <div className={classes.what}>
+    <Group align="baseline" wrap="wrap" gap="md">
+      <Text
+        component="time"
+        dateTime={item.at}
+        size="sm"
+        c="dimmed"
+        ff="tabular-nums"
+        miw={150}
+      >
+        {formatTime(item.at)}
+      </Text>
+      <Group gap="xs" wrap="wrap" style={{ flex: 1, minWidth: 0 }}>
         {item.kind === "event" && (
           <>
-            <span>
+            <Text span size="sm">
               {t("eventMove", {
                 from: item.event.phase ?? "-",
                 to: item.event.to ?? item.event.outcome ?? "-",
               })}
-            </span>
+            </Text>
             {item.event.reason && (
-              <span className={ui.muted}>{item.event.reason}</span>
+              <Text span size="sm" c="dimmed">
+                {item.event.reason}
+              </Text>
             )}
           </>
         )}
@@ -41,23 +61,23 @@ function TimelineEntry({ item }: { item: TimelineItem }) {
           <>
             <StatusBadge status={item.run.result} />
             <IdLink href={`/runs/${item.run.id}`}>{item.run.id}</IdLink>
-            <span className={ui.muted}>
+            <Text span size="sm" c="dimmed">
               {`${item.run.phase} · ${formatCost(item.run.usage?.cost)}`}
-            </span>
+            </Text>
           </>
         )}
         {item.kind === "approval" && (
           <>
             <StatusBadge status={item.approval.status} />
-            <span>
+            <Text span size="sm">
               {t("approvalFor", {
                 to: item.approval.report.to ?? item.approval.report.outcome,
               })}
-            </span>
+            </Text>
           </>
         )}
-      </div>
-    </li>
+      </Group>
+    </Group>
   );
 }
 
@@ -82,7 +102,48 @@ export function diffLines(diff: string): { kind: string; text: string }[] {
     }));
 }
 
-/** Text from an issue, a plan, or a diff is untrusted: it renders as plain text in a <pre>. */
+const diffLineStyle: Record<string, { bg?: string; c?: string; fw?: number }> =
+  {
+    add: { bg: "var(--f-ok-soft)", c: "var(--f-ok)" },
+    del: { bg: "var(--f-bad-soft)", c: "var(--f-bad)" },
+    hunk: { bg: "var(--f-accent-soft)", c: "var(--f-accent)" },
+    file: { bg: "var(--f-sunk)", c: "var(--f-fg)", fw: 700 },
+  };
+
+function DiffBlock({ text }: { text: string }) {
+  return (
+    <ScrollArea mah={720}>
+      <Paper
+        withBorder
+        p={0}
+        ff="monospace"
+        fz={12}
+        style={{ whiteSpace: "pre" }}
+      >
+        {diffLines(text).map((line, index) => {
+          const tone = line.kind ? diffLineStyle[line.kind] : undefined;
+          return (
+            <Box
+              key={index}
+              component="span"
+              display="block"
+              px="md"
+              py={2}
+              bg={tone?.bg}
+              c={tone?.c}
+              fw={tone?.fw}
+              style={{ minHeight: "1.55em" }}
+            >
+              {line.text}
+            </Box>
+          );
+        })}
+      </Paper>
+    </ScrollArea>
+  );
+}
+
+/** Text from an issue, a plan, or a diff is untrusted: it renders as plain text. */
 function Preformatted({
   label,
   text,
@@ -98,20 +159,13 @@ function Preformatted({
       {!text ? (
         <Empty>{t("none")}</Empty>
       ) : diff ? (
-        <pre className={`${classes.pre} ${classes.diff}`} tabIndex={0}>
-          {diffLines(text).map((line, index) => (
-            <span
-              key={index}
-              className={line.kind ? classes[line.kind] : undefined}
-            >
-              {line.text}
-            </span>
-          ))}
-        </pre>
+        <DiffBlock text={text} />
       ) : (
-        <pre className={classes.pre} tabIndex={0}>
-          {text}
-        </pre>
+        <ScrollArea mah={520}>
+          <Code block tabIndex={0}>
+            {text}
+          </Code>
+        </ScrollArea>
       )}
     </Section>
   );
@@ -125,10 +179,14 @@ export function IssueDetails({ view }: { view: IssueView }) {
   );
   return (
     <>
+      <DetailBreadcrumbs section="issues" id={view.id} />
       <PageTitle
         title={
           <>
-            <span className={classes.id}>{view.id}</span> {view.issue?.title}
+            <Text span ff="monospace" fz="0.85em" fw={600}>
+              {view.id}
+            </Text>{" "}
+            {view.issue?.title}
           </>
         }
         sub={
@@ -144,7 +202,7 @@ export function IssueDetails({ view }: { view: IssueView }) {
         }
       />
       {view.problems.length > 0 && (
-        <Alert color="red" title={t("problems")}>
+        <Alert color="red" title={t("problems")} mb="md">
           <List size="sm">
             {view.problems.map((problem) => (
               <List.Item key={problem}>{problem}</List.Item>
@@ -154,11 +212,17 @@ export function IssueDetails({ view }: { view: IssueView }) {
       )}
       {pending.length > 0 && (
         <Section title={t("approvals")} count={pending.length}>
-          <ul className={ui.list}>
+          <Stack
+            gap="sm"
+            component="ul"
+            p={0}
+            m={0}
+            style={{ listStyle: "none" }}
+          >
             {pending.map((approval) => (
               <ApprovalLine key={approval.id} approval={approval} />
             ))}
-          </ul>
+          </Stack>
           <ReadOnlyNote />
         </Section>
       )}
@@ -166,11 +230,20 @@ export function IssueDetails({ view }: { view: IssueView }) {
         {timeline.length === 0 ? (
           <Empty>{t("noTimeline")}</Empty>
         ) : (
-          <ol className={classes.timeline}>
+          <Paper
+            withBorder
+            shadow="xs"
+            p={0}
+            component="ol"
+            style={{ listStyle: "none", margin: 0 }}
+          >
             {timeline.map((item, index) => (
-              <TimelineEntry key={`${item.kind}-${index}`} item={item} />
+              <Box key={`${item.kind}-${index}`} component="li" p="sm">
+                {index > 0 && <Divider mb="sm" />}
+                <TimelineEntry item={item} />
+              </Box>
             ))}
-          </ol>
+          </Paper>
         )}
       </Section>
       <Preformatted label={t("plan")} text={view.plan} />

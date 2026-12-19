@@ -5,7 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { pendingApprovals } from '../core/approvals.js';
-import { CONFIG_APPROVER, autoRunning, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.js';
+import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, shipAuto, startEpic } from '../core/auto.js';
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.js';
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict } from '../core/board.js';
 import { CONFIG_PATH } from '../core/config.js';
@@ -40,11 +40,15 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
 
 Epic automation (a Beads epic whose children and dependencies are the plan):
   factory auto-plan <epic>                   show the waves, claims, and anything that blocks a start
-  factory auto <epic> [--interval 15]        approve the plan once (interactive terminal), then build children in
-                                             parallel worktrees and merge each into factory/<epic>; rerun to resume.
-                                             With "autoApprove": true committed in factory.json, no person is asked
+  factory auto <epic> [--release <issue>] [--interval 15] [--no-watch]
+                                             one epic command: approve the plan once (interactive terminal), build
+                                             children in parallel worktrees, merge into factory/<epic>, ship when
+                                             "ship" is in factory.json, and rerun to resume any phase. --release clears
+                                             a held child after you confirm; Factory resumes the epic. With
+                                             "autoApprove": true, no person is asked for the plan or approval holds.
   factory auto-status [epic]                 show each automated epic and what waits for you
-  factory auto-release <epic> <issue>        let a held child merge or retry (interactive terminal only)
+  factory auto-release <epic> <issue>        alias for factory auto <epic> --release <issue>
+  factory auto-ship <epic> [--no-watch]        alias when the build is finished (kept for scripts)
 
 Commands agents run to end a phase:
   factory report <issue> <phase> <outcome> --reason <text> [--summary-file <path>] [--artifact <path>]
@@ -86,6 +90,8 @@ const options = {
     edit: { type: 'string', multiple: true },
     outcome: { type: 'string' },
     'no-outcome': { type: 'boolean' },
+    'no-watch': { type: 'boolean' },
+    release: { type: 'string' },
     file: { type: 'string', multiple: true },
     'body-file': { type: 'string', multiple: true },
     ran: { type: 'string' },
@@ -176,6 +182,15 @@ function need(args, count, usage) {
     if (values.length < count || values.some((value) => !value))
         throw new Error(`Usage: ${usage}`);
     return values;
+}
+async function epicAutoRelease(directory, epic, issue, env) {
+    if (!interactive(env))
+        throw new Error('factory auto --release needs a person at an interactive terminal.');
+    const hold = readAutoState(directory, epic)?.children[issue]?.hold;
+    const answer = await ask(`Release ${issue}${hold ? ` (waits: ${hold})` : ''}? Type the issue ID to confirm: `);
+    if (answer !== issue)
+        throw new Error('Not confirmed; nothing changed.');
+    return releaseChild(directory, epic, issue, { by: 'person (terminal)', env });
 }
 const minutes = (seconds) => (seconds < 90 ? `${seconds}s` : `${Math.round(seconds / 60)}m`);
 function printRunning(runs) {
@@ -362,17 +377,31 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             if (env.FACTORY_RUN)
                 throw new Error('A phase run cannot start epic automation.');
             const [epic] = need(args, 1, 'factory auto <epic>');
+            if (values.release)
+                return epicAutoRelease(directory, epic, values.release, env);
+            const controller = new AbortController();
+            process.once('SIGINT', () => controller.abort());
+            process.once('SIGTERM', () => controller.abort());
+            const shipOpts = {
+                intervalSeconds: Number(values.interval ?? 15),
+                signal: controller.signal,
+                watch: !values['no-watch'],
+                log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
+            };
+            const afterBuild = await continueEpicAutoAfterBuild(directory, epic, shipOpts);
+            if (afterBuild !== undefined)
+                return afterBuild;
             const existing = readAutoState(directory, epic);
             const preview = await previewEpic(directory, epic);
             if (preview.problems.length)
                 throw new Error(preview.text);
             const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id));
-            if ((!existing || existing.status === 'finished' || unapproved.length) && preview.autoApprove) {
+            if ((!existing || unapproved.length) && preview.autoApprove) {
                 // Full auto: the committed config approves the plan, so no person is asked.
                 console.log(preview.text);
                 await startEpic(directory, epic, { approvedBy: CONFIG_APPROVER });
             }
-            else if (!existing || existing.status === 'finished' || unapproved.length) {
+            else if (!existing || unapproved.length) {
                 // Approving the plan is a person's decision, made once per epic (and again for children added later).
                 if (!interactive(env)) {
                     throw new Error(`${epic} needs a person to approve its plan${existing ? ` (${unapproved.map((child) => child.id).join(', ')} not yet approved)` : ''}. Run factory auto ${epic} at an interactive terminal.`);
@@ -383,14 +412,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                     throw new Error('Not approved; nothing changed.');
                 await startEpic(directory, epic, { approvedBy: 'person (terminal)' });
             }
-            const controller = new AbortController();
-            process.once('SIGINT', () => controller.abort());
-            process.once('SIGTERM', () => controller.abort());
-            const summary = await runAuto(directory, epic, {
-                intervalSeconds: Number(values.interval ?? 15),
-                signal: controller.signal,
-                log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
-            });
+            const summary = await runAuto(directory, epic, shipOpts);
             return summary.text;
         }
         case 'auto-status': {
@@ -400,15 +422,27 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 return epic ? `${epic} is not automated.` : 'No automated epics.';
             return states.map((state) => `${describeAuto(state)}${autoRunning(directory, state.epic) ? '\n(running now)' : ''}`).join('\n\n');
         }
+        case 'auto-ship': {
+            if (env.FACTORY_RUN)
+                throw new Error('A phase run cannot ship an epic.');
+            const [epic] = need(args, 1, 'factory auto-ship <epic>');
+            const controller = new AbortController();
+            process.once('SIGINT', () => controller.abort());
+            process.once('SIGTERM', () => controller.abort());
+            const shipOpts = {
+                intervalSeconds: Number(values.interval ?? 15),
+                signal: controller.signal,
+                watch: !values['no-watch'],
+                log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
+            };
+            const afterBuild = await continueEpicAutoAfterBuild(directory, epic, shipOpts);
+            if (afterBuild !== undefined)
+                return afterBuild;
+            return (await shipAuto(directory, epic, shipOpts)).text;
+        }
         case 'auto-release': {
-            if (!interactive(env))
-                throw new Error('factory auto-release needs a person at an interactive terminal.');
             const [epic, issue] = need(args, 2, 'factory auto-release <epic> <issue>');
-            const hold = readAutoState(directory, epic)?.children[issue]?.hold;
-            const answer = await ask(`Release ${issue}${hold ? ` (waits: ${hold})` : ''}? Type the issue ID to confirm: `);
-            if (answer !== issue)
-                throw new Error('Not confirmed; nothing changed.');
-            return releaseChild(directory, epic, issue, { by: 'person (terminal)' });
+            return epicAutoRelease(directory, epic, issue, env);
         }
         case 'status':
             return printBoard(await collectBoard(directory), runHealth(directory));
