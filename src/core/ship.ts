@@ -8,11 +8,14 @@ import { checkedOutBranches, revParse, runGit } from './worktree.ts'
 // started from, and turn on GitHub auto-merge so GitHub merges it once the base branch's requirements pass.
 // Factory pushes only its own epic branch. It never pushes, merges into, or force-moves the base branch itself.
 
-export type ShipStatus = 'open' | 'auto-merge' | 'waiting' | 'merged' | 'closed' | 'failed'
+export type ShipStatus = 'open' | 'auto-merge' | 'waiting' | 'fixing' | 'merged' | 'closed' | 'failed'
 export type CheckState = 'none' | 'pending' | 'passing' | 'failing'
 
 export interface ShipState {
-  /** open: a person merges it; auto-merge: GitHub merges it when checks pass; waiting: it needs a person. */
+  /**
+   * open: a person merges it; auto-merge: GitHub merges it when checks pass; waiting: it needs a person; fixing: full
+   * auto sent the epic back to building to fix a failing check or a conflict, and pushes again once the fix lands.
+   */
   status: ShipStatus
   remote: string
   branch: string
@@ -24,11 +27,26 @@ export interface ShipState {
   /** The method auto-merge was turned on with. */
   autoMerge?: MergeMethod
   checks?: CheckState
+  /** The failing checks at the last read, with their details links. */
+  failing?: FailingCheck[]
+  /** The pull request conflicted with its base at the last read. */
+  conflict?: boolean
+  /** The pull request's head commit at the last read; a fix round runs only when it is the commit Factory pushed. */
+  head?: string
+  /** Fix rounds full auto has started for this pull request; `ship.fixAttempts` bounds them. */
+  fixRounds?: number
+  /** The issue the last fix round created. */
+  fixIssue?: string
   /** Why it waits or failed, in one or two sentences. */
   note?: string
   updatedAt: string
   mergedAt?: string
   mergeCommit?: string
+}
+
+export interface FailingCheck {
+  name: string
+  url?: string
 }
 
 export interface GhResult {
@@ -187,13 +205,17 @@ export async function refreshShip(input: ShipInput): Promise<ShipState> {
   const previous = input.previous
   if (!previous?.pr || shipDone(previous)) return previous ?? { status: 'failed', remote: input.config.remote, branch: input.branch, base: input.baseRef, updatedAt: now().toISOString(), note: 'Nothing shipped yet.' }
   const state: ShipState = { ...previous, updatedAt: now().toISOString() }
-  const view = await gh(['pr', 'view', String(previous.pr.number), '--json', 'state,mergedAt,mergeCommit,autoMergeRequest,statusCheckRollup,mergeable,url'], { cwd: input.toplevel })
+  const view = await gh(['pr', 'view', String(previous.pr.number), '--json', 'state,mergedAt,mergeCommit,autoMergeRequest,statusCheckRollup,mergeable,headRefOid,url'], { cwd: input.toplevel })
   const data = view.exit === 0 ? parseJson(view.stdout) : undefined
   if (!isRecord(data)) {
     const note = `gh could not read #${previous.pr.number}: ${tail(view)}`
     return { ...state, note }
   }
   state.checks = checkState(data.statusCheckRollup)
+  state.head = typeof data.headRefOid === 'string' && SHA.test(data.headRefOid) ? data.headRefOid : undefined
+  const failing = failingChecks(data.statusCheckRollup)
+  state.failing = failing.length ? failing : undefined
+  state.conflict = data.mergeable === 'CONFLICTING' ? true : undefined
   if (data.state === 'MERGED') {
     state.status = 'merged'
     state.note = undefined
@@ -216,8 +238,8 @@ export async function refreshShip(input: ShipInput): Promise<ShipState> {
   const autoOn = isRecord(data.autoMergeRequest)
   if (state.autoMerge && !autoOn) state.autoMerge = undefined
   const problems = [
-    state.checks === 'failing' ? `checks fail (${failingChecks(data.statusCheckRollup).slice(0, 5).join(', ')})` : '',
-    data.mergeable === 'CONFLICTING' ? `it conflicts with ${previous.base}` : '',
+    state.checks === 'failing' ? `checks fail (${failing.slice(0, 5).map((check) => check.name).join(', ')})` : '',
+    state.conflict ? `it conflicts with ${previous.base}` : '',
   ].filter(Boolean)
   if (problems.length) {
     state.status = 'waiting'
@@ -258,10 +280,33 @@ export function checkState(rollup: unknown): CheckState {
   return results.includes('failing') ? 'failing' : results.includes('pending') ? 'pending' : 'passing'
 }
 
-function failingChecks(rollup: unknown): string[] {
+function failingChecks(rollup: unknown): FailingCheck[] {
   return (Array.isArray(rollup) ? rollup.filter(isRecord) : [])
     .filter((item) => checkResult(item) === 'failing')
-    .map((item) => String(item.name ?? item.context ?? 'check'))
+    .map((item) => {
+      const url = typeof item.detailsUrl === 'string' ? item.detailsUrl : typeof item.targetUrl === 'string' ? item.targetUrl : undefined
+      return { name: String(item.name ?? item.context ?? 'check'), ...(url ? { url } : {}) }
+    })
+}
+
+/** True when the pull request needs a fix round: a failing check or a conflict on the commit Factory pushed. */
+export function shipNeedsFix(ship: ShipState | undefined): boolean {
+  if (!ship?.pr || ship.status !== 'waiting' || (ship.checks !== 'failing' && !ship.conflict)) return false
+  return !ship.head || !ship.pushed || ship.head === ship.pushed
+}
+
+/**
+ * The tail of the failed steps' logs for failing GitHub Actions checks, through `gh run view --log-failed`, at most
+ * `max` characters. Checks from other CI systems have no log here; their names and links still reach the fix.
+ */
+export async function failedCheckLogs(gh: Gh, cwd: string, failing: FailingCheck[], max = 3000): Promise<string> {
+  const runs = [...new Set(failing.map((check) => /\/actions\/runs\/(\d+)/.exec(check.url ?? '')?.[1]).filter((id): id is string => Boolean(id)))].slice(0, 3)
+  const parts: string[] = []
+  for (const id of runs) {
+    const log = await gh(['run', 'view', id, '--log-failed'], { cwd })
+    if (log.exit === 0 && log.stdout.trim()) parts.push(`run ${id}:\n${log.stdout.trim().slice(-Math.floor(max / runs.length))}`)
+  }
+  return parts.join('\n\n').slice(-max)
 }
 
 /**
@@ -296,6 +341,8 @@ export function describeShip(ship: ShipState, epic = '<epic>'): string {
       return `Pull request ${pr} into ${ship.base} is open${checks}; merge it when you are ready.`
     case 'waiting':
       return `Pull request ${pr} waits for you${checks}: ${ship.note ?? ''}`
+    case 'fixing':
+      return `Pull request ${pr} into ${ship.base}: ${ship.note ?? `fix round ${ship.fixRounds ?? 1} in progress.`}`
     case 'failed':
       return `Shipping failed: ${ship.note ?? ''} Fix it, then run factory auto ${epic} again.`
   }

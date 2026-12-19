@@ -4,7 +4,7 @@ import { boardBeadsShow, readBeadsIssuesAsync } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
-import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.js';
+import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
 import { readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
@@ -74,6 +74,8 @@ export function runnable(board, { maxAttempts }) {
 // parallel up to the configured concurrency.
 export async function tick(directory, { running = new Map(), overrides = {}, log = () => { } } = {}) {
     const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
+    for (const run of recoverOrphanRuns(directory))
+        log(`${run.issue} ${run.phase}: recorded run ${run.id}, cut off when its Factory process ended (${run.result}).`);
     const board = await (overrides.collectBoard ?? collectBoard)(directory);
     const started = [];
     // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.
@@ -86,6 +88,16 @@ export async function tick(directory, { running = new Map(), overrides = {}, log
             continue;
         if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building'))
             continue;
+        // After a transient failure (a locked store, the network, a provider limit) the next run waits out a backoff.
+        let wait = 0;
+        try {
+            wait = retryDelay(directory, card.id, card.phase, Date.now());
+        }
+        catch { }
+        if (wait > 0) {
+            log(`${card.id} ${card.phase} retries in ${Math.ceil(wait / 1000)}s after a transient failure.`);
+            continue;
+        }
         // The machine's slots are shared with epic automation and manual runs; a full pool waits for the next pass.
         const release = slots.tryAcquire(`${card.id} ${card.phase}`);
         if (!release) {

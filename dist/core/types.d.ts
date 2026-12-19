@@ -84,6 +84,13 @@ export interface RunRecord {
     session?: string;
     /** What the session runner saw: model steps, tool calls, and cost in USD as OpenCode priced it. */
     usage?: RunUsage;
+    /**
+     * A no-outcome run that failed for a passing reason (a locked database, the network, a provider limit) or was cut
+     * off when the process running it ended. It is retried with backoff and counts as an attempt only past an allowance.
+     */
+    transient?: boolean;
+    /** The Factory process running it ended before the run did; recorded later by `recoverOrphanRuns`. */
+    interrupted?: boolean;
 }
 export interface RunUsage {
     steps: number;

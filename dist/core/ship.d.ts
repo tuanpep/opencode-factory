@@ -1,9 +1,12 @@
 import type { MergeMethod, ShipConfig } from './config.ts';
 import { type Clock } from './types.ts';
-export type ShipStatus = 'open' | 'auto-merge' | 'waiting' | 'merged' | 'closed' | 'failed';
+export type ShipStatus = 'open' | 'auto-merge' | 'waiting' | 'fixing' | 'merged' | 'closed' | 'failed';
 export type CheckState = 'none' | 'pending' | 'passing' | 'failing';
 export interface ShipState {
-    /** open: a person merges it; auto-merge: GitHub merges it when checks pass; waiting: it needs a person. */
+    /**
+     * open: a person merges it; auto-merge: GitHub merges it when checks pass; waiting: it needs a person; fixing: full
+     * auto sent the epic back to building to fix a failing check or a conflict, and pushes again once the fix lands.
+     */
     status: ShipStatus;
     remote: string;
     branch: string;
@@ -18,11 +21,25 @@ export interface ShipState {
     /** The method auto-merge was turned on with. */
     autoMerge?: MergeMethod;
     checks?: CheckState;
+    /** The failing checks at the last read, with their details links. */
+    failing?: FailingCheck[];
+    /** The pull request conflicted with its base at the last read. */
+    conflict?: boolean;
+    /** The pull request's head commit at the last read; a fix round runs only when it is the commit Factory pushed. */
+    head?: string;
+    /** Fix rounds full auto has started for this pull request; `ship.fixAttempts` bounds them. */
+    fixRounds?: number;
+    /** The issue the last fix round created. */
+    fixIssue?: string;
     /** Why it waits or failed, in one or two sentences. */
     note?: string;
     updatedAt: string;
     mergedAt?: string;
     mergeCommit?: string;
+}
+export interface FailingCheck {
+    name: string;
+    url?: string;
 }
 export interface GhResult {
     exit: number | null;
@@ -65,6 +82,13 @@ export declare function shipEpic(input: ShipInput): Promise<ShipState>;
 export declare function refreshShip(input: ShipInput): Promise<ShipState>;
 /** The combined state of a pull request's checks, from `statusCheckRollup`. */
 export declare function checkState(rollup: unknown): CheckState;
+/** True when the pull request needs a fix round: a failing check or a conflict on the commit Factory pushed. */
+export declare function shipNeedsFix(ship: ShipState | undefined): boolean;
+/**
+ * The tail of the failed steps' logs for failing GitHub Actions checks, through `gh run view --log-failed`, at most
+ * `max` characters. Checks from other CI systems have no log here; their names and links still reach the fix.
+ */
+export declare function failedCheckLogs(gh: Gh, cwd: string, failing: FailingCheck[], max?: number): Promise<string>;
 /**
  * True when the base branch requires status checks, through a ruleset or classic branch protection. Without one,
  * `gh pr merge --auto` merges a clean pull request at once, so auto-merge would skip CI.

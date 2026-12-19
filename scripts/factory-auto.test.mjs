@@ -65,6 +65,11 @@ function memoryBeads(issues) {
     reopen: (_dir, id) => {
       get(id).status = 'open'
     },
+    create: (_dir, { parent, title, description, priority }) => {
+      const id = `${parent}.${children(parent).length + 1}`
+      db.set(id, { id, parent, title, description, priority, issue_type: 'task', status: 'open', labels: [], deps: [] })
+      return id
+    },
     children: (_dir, epic) => children(epic).map((issue) => structuredClone(issue)),
     ready: (_dir, epic) =>
       children(epic)
@@ -292,7 +297,7 @@ test('a failed Beads read with nothing running is retried instead of ending the 
     const lines = []
     const summary = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
     assert.equal(summary.finished, true, lines.join('\n'))
-    assert.ok(lines.some((line) => /tick failed \(2\/5\): database is locked/.test(line)))
+    assert.ok(lines.some((line) => /tick failed \(2\/8\): database is locked/.test(line)))
 
     beads.children = () => {
       throw new Error('database is locked')
@@ -317,7 +322,8 @@ test('a released child whose worktree setup failed gets its worktree and phase b
     beads.addLabel = (dir, id, label) => {
       if (id === 'ep.2' && !beads.db.get(id).refusedOnce) {
         beads.db.get(id).refusedOnce = true
-        throw new Error('database is locked')
+        // Not a passing failure, so Factory does not retry it by itself: a person releases it.
+        throw new Error('bd label refused')
       }
       return addLabel(dir, id, label)
     }
@@ -326,7 +332,7 @@ test('a released child whose worktree setup failed gets its worktree and phase b
     await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
     const held = readAutoState(directory, 'ep').children
     assert.match(held['ep.1'].hold, /could not set up its worktree/)
-    assert.match(held['ep.2'].hold, /could not set up its worktree: database is locked/)
+    assert.match(held['ep.2'].hold, /could not set up its worktree: bd label refused/)
     assert.deepEqual(beads.db.get('ep.2').labels, [], 'the refused label left ep.2 off the board')
 
     await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false })
@@ -809,7 +815,7 @@ test('the live stream announces state changes and the log stream tails a run log
 // ---- ship -------------------------------------------------------------------------------------------------------
 
 // A stand-in `gh`: answers each call the ship step makes and records it.
-function fakeGh({ required = true, views = [], mergeFails = false } = {}) {
+function fakeGh({ required = true, views = [], mergeFails = false, logs = '' } = {}) {
   const calls = []
   let viewed = 0
   const ok = (stdout) => ({ exit: 0, stdout, stderr: '' })
@@ -822,6 +828,7 @@ function fakeGh({ required = true, views = [], mergeFails = false } = {}) {
     if (args[0] === 'api') return ok('{"name":"main","protected":false}')
     if (key === 'pr merge') return mergeFails ? { exit: 1, stdout: '', stderr: 'auto-merge is not allowed for this repository' } : ok('')
     if (key === 'pr view') return ok(JSON.stringify(views[Math.min(viewed++, views.length - 1)]))
+    if (key === 'run view') return ok(logs)
     return { exit: 1, stdout: '', stderr: `unexpected gh ${args.join(' ')}` }
   }
   return { gh, calls }
@@ -837,13 +844,14 @@ function withRemote(root, directory, git) {
   return (...args) => execFileSync('git', ['--git-dir', remote, ...args], { encoding: 'utf8' }).trim()
 }
 
-async function finishedEpic(extraConfig, ghOptions) {
+async function finishedEpic(extraConfig, ghOptions, { edit = (workdir) => writeFileSync(join(workdir, 'a.txt'), 'a\n'), before } = {}) {
   const env = project()
   const remoteGit = withRemote(env.root, env.directory, env.git)
+  before?.(env)
   const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
   const config = configFor(extraConfig)
   const fake = fakeGh(ghOptions)
-  const runPhase = fakeAgent(beads, (workdir) => writeFileSync(join(workdir, 'a.txt'), 'a\n'))
+  const runPhase = fakeAgent(beads, edit)
   await startEpic(env.directory, 'ep', { approvedBy: 'tester', beads, config })
   const lines = []
   const summary = await runAuto(env.directory, 'ep', { beads, config, runPhase, gh: fake.gh, intervalSeconds: 0.02, log: (line) => lines.push(line) })
@@ -852,7 +860,8 @@ async function finishedEpic(extraConfig, ghOptions) {
 
 test('ship config defaults, shorthand, and the draft rule', () => {
   assert.equal(configFor().ship, undefined)
-  assert.deepEqual(configFor({ ship: true }).ship, { pr: 'ready', autoMerge: false, remote: 'origin', deleteBranch: true, requireChecks: true, watchMinutes: 60 })
+  assert.deepEqual(configFor({ ship: true }).ship, { pr: 'ready', autoMerge: false, remote: 'origin', deleteBranch: true, requireChecks: true, watchMinutes: 60, fixAttempts: 2 })
+  assert.throws(() => configFor({ ship: { fixAttempts: 11 } }), /ship.fixAttempts must be an integer from 0 to 10/)
   assert.equal(configFor({ ship: { autoMerge: 'rebase' } }).ship.autoMerge, 'rebase')
   assert.throws(() => configFor({ ship: { pr: 'draft', autoMerge: 'squash' } }), /draft pull request cannot auto-merge/)
   assert.throws(() => configFor({ ship: { autoMerge: 'fast-forward' } }), /ship.autoMerge must be/)
@@ -928,6 +937,114 @@ test('rerunning factory auto picks up where shipping stopped and reports failing
     assert.equal(result.ship.checks, 'failing')
     assert.match(result.ship.note, /checks fail \(lint\)/)
     assert.equal(readAutoState(directory, 'ep').ship.status, 'waiting')
+  } finally {
+    cleanup()
+  }
+})
+
+// Full auto: a pull request that cannot merge goes back to building as a new child of the epic.
+const failingView = { ...openView, statusCheckRollup: [{ __typename: 'CheckRun', name: 'lint', status: 'COMPLETED', conclusion: 'FAILURE', detailsUrl: 'https://github.com/acme/app/actions/runs/42/job/9' }] }
+const conflictView = { ...openView, statusCheckRollup: [{ __typename: 'CheckRun', name: 'check', status: 'COMPLETED', conclusion: 'SUCCESS' }], mergeable: 'CONFLICTING' }
+const fullAuto = (ship = {}) => ({ autoApprove: true, ship: { autoMerge: 'squash', ...ship } })
+const shipEvents = (directory) => readFactoryEvents(directory).filter((event) => event.source === 'ship').map((event) => event.outcome)
+
+test('full auto sends a failing check back to building, lands the fix, and pushes again', async () => {
+  const pushed = []
+  const edit = (workdir, issue) => {
+    if (issue === 'ep.1') writeFileSync(join(workdir, 'a.txt'), 'a\n')
+    else writeFileSync(join(workdir, 'lint-fix.txt'), `${issue}\n`)
+  }
+  const { directory, git, beads, fake, summary, lines, cleanup } = await finishedEpic(fullAuto(), { views: [failingView, openView, mergedView], logs: 'lint\tRun npm run lint\nsrc/a.js:1 no-unused-vars\n' }, { edit })
+  try {
+    assert.equal(summary.finished, true, lines.join('\n'))
+    const fix = beads.db.get('ep.2')
+    assert.ok(fix, 'a fix child is created on the epic')
+    assert.equal(fix.parent, 'ep')
+    assert.match(fix.title, /Fix failing checks on #7: lint/)
+    assert.match(fix.description, /fix round 1 of 2/)
+    assert.match(fix.description, /no-unused-vars/, 'the failed step log tail reaches the fix')
+    assert.match(fix.description, /actions\/runs\/42/)
+    assert.ok(fake.calls.some((args) => args.join(' ') === 'run view 42 --log-failed'))
+    assert.equal(fix.status, 'closed', 'the fix child landed')
+    const state = readAutoState(directory, 'ep')
+    assert.ok(state.children['ep.2'].merged, 'the fix merged into the epic branch')
+    assert.equal(state.shipFix, undefined)
+    assert.equal(state.ship.status, 'merged', lines.join('\n'))
+    assert.equal(state.ship.fixRounds, 1)
+    assert.equal(state.ship.fixIssue, 'ep.2')
+    for (const event of readFactoryEvents(directory)) if (event.outcome === 'ship-pushed') pushed.push(event.commit)
+    assert.equal(pushed.length, 2, 'the branch is pushed again after the fix')
+    assert.equal(git('show', `${pushed[1]}:lint-fix.txt`), 'ep.2', 'the second push carries the fix')
+    assert.deepEqual(shipEvents(directory), ['ship-pushed', 'pr-opened', 'auto-merge-on', 'ship-waiting', 'ship-fix', 'ship-pushed', 'pr-merged'])
+    assert.equal(fake.calls.filter((args) => args[1] === 'create').length, 1, 'the same pull request is reused')
+    assert.equal(beads.db.get('ep').status, 'closed')
+  } finally {
+    cleanup()
+  }
+})
+
+test('full auto resolves a conflict with the base in a fix child and pushes the merged branch', async () => {
+  let mainTip
+  const before = ({ directory, git }) => {
+    // Someone lands a conflicting a.txt on the remote base while the epic builds.
+    git('checkout', '-q', '-b', 'other')
+    writeFileSync(join(directory, 'a.txt'), 'main\n')
+    git('add', '-A')
+    git('commit', '-q', '-m', 'main change')
+    git('push', '-q', 'origin', 'other:main')
+    mainTip = git('rev-parse', 'HEAD')
+    git('checkout', '-q', 'main')
+    git('branch', '-q', '-D', 'other')
+  }
+  const seen = []
+  const edit = (workdir, issue) => {
+    if (issue === 'ep.1') return writeFileSync(join(workdir, 'a.txt'), 'a\n')
+    seen.push(readFileSync(join(workdir, 'a.txt'), 'utf8'))
+    writeFileSync(join(workdir, 'a.txt'), 'a\nmain\n')
+  }
+  const { directory, git, beads, summary, lines, cleanup } = await finishedEpic(fullAuto(), { views: [conflictView, mergedView] }, { edit, before })
+  try {
+    assert.equal(summary.finished, true, lines.join('\n'))
+    assert.match(beads.db.get('ep.2').title, /Resolve the conflict between factory\/ep and main/)
+    assert.match(seen[0] ?? '', /<<<<<<< /, 'the fix child starts with the base merged in, conflicts and all')
+    const state = readAutoState(directory, 'ep')
+    assert.equal(state.ship.status, 'merged', lines.join('\n'))
+    assert.equal(state.ship.fixRounds, 1)
+    const last = readFactoryEvents(directory).filter((event) => event.outcome === 'ship-pushed').at(-1).commit
+    git('merge-base', '--is-ancestor', mainTip, last)
+    assert.equal(git('show', `${last}:a.txt`), 'a\nmain', 'both sides hold after the fix')
+    assert.ok(shipEvents(directory).includes('ship-fix'))
+  } finally {
+    cleanup()
+  }
+})
+
+test('the fix round limit holds the pull request for a person', async () => {
+  const edit = (workdir, issue) => writeFileSync(join(workdir, issue === 'ep.1' ? 'a.txt' : `${issue}.txt`), `${issue}\n`)
+  const { directory, beads, summary, lines, cleanup } = await finishedEpic(fullAuto({ fixAttempts: 1 }), { views: [failingView] }, { edit })
+  try {
+    assert.equal(summary.finished, true, lines.join('\n'))
+    const ship = summary.state.ship
+    assert.equal(ship.status, 'waiting', lines.join('\n'))
+    assert.equal(ship.fixRounds, 1)
+    assert.match(ship.note, /still cannot merge after 1 fix round\(s\): failing checks \(lint\)/)
+    assert.equal(beads.db.has('ep.3'), false, 'no second round starts')
+    assert.equal(beads.db.get('ep.2').status, 'closed')
+    const outcomes = shipEvents(directory)
+    assert.equal(outcomes.filter((outcome) => outcome === 'ship-fix').length, 1)
+    assert.equal(outcomes.at(-1), 'ship-fix-limit')
+    assert.match(summary.text, /waits for you/)
+  } finally {
+    cleanup()
+  }
+})
+
+test('without autoApprove a failing check waits for a person and starts no fix round', async () => {
+  const { directory, beads, summary, cleanup } = await finishedEpic({ ship: { autoMerge: 'squash' } }, { views: [failingView] })
+  try {
+    assert.equal(summary.state.ship.status, 'waiting')
+    assert.equal(beads.db.has('ep.2'), false)
+    assert.equal(shipEvents(directory).includes('ship-fix'), false)
   } finally {
     cleanup()
   }

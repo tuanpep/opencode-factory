@@ -88,6 +88,7 @@ export function settingsFromForm(form, raw) {
     if (form.get('ship') === 'on') {
         const merge = form.get('ship.autoMerge') ?? '';
         const watch = form.get('ship.watchMinutes')?.trim() ?? '';
+        const fixes = form.get('ship.fixAttempts')?.trim() ?? '';
         const ship = {
             pr: form.get('ship.pr') === 'draft' ? 'draft' : 'ready',
             autoMerge: merge === 'squash' || merge === 'merge' || merge === 'rebase' ? merge : false,
@@ -97,6 +98,8 @@ export function settingsFromForm(form, raw) {
         };
         if (watch)
             ship.watchMinutes = Number.isFinite(Number(watch)) ? Number(watch) : watch;
+        if (fixes)
+            ship.fixAttempts = Number.isFinite(Number(fixes)) ? Number(fixes) : fixes;
         set('ship', ship);
     }
     else

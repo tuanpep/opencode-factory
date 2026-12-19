@@ -346,7 +346,7 @@ function usageText(run) {
         parts.push(formatCost(usage.cost));
     return `<br><span class="muted">${escape(parts.join(', '))}</span>`;
 }
-const SHIP_TONE = { merged: 'finished', 'auto-merge': 'running', open: 'idle', waiting: 'held', closed: 'held', failed: 'bad' };
+const SHIP_TONE = { merged: 'finished', 'auto-merge': 'running', fixing: 'running', open: 'idle', waiting: 'held', closed: 'held', failed: 'bad' };
 // The epic's pull request: a link only to an https URL gh returned, and where it stands.
 function shipLine(ship) {
     const url = ship.pr && /^https:\/\/[^\s"'<>]+$/.test(ship.pr.url) ? ship.pr.url : undefined;
@@ -561,6 +561,7 @@ ${field('ship.pr', 'Pull request', `<select name="ship.pr">${option('ready', 'Re
 ${field('ship.autoMerge', 'Auto-merge', `<select name="ship.autoMerge">${option('', 'Off', autoMerge)}${option('squash', 'Squash', autoMerge)}${option('merge', 'Merge commit', autoMerge)}${option('rebase', 'Rebase', autoMerge)}</select>`)}
 ${field('ship.remote', 'Remote', `<input name="ship.remote" value="${escape(text(ship.remote))}" placeholder="origin" spellcheck="false">`)}
 ${field('ship.watchMinutes', 'Watch (minutes)', `<input type="number" name="ship.watchMinutes" min="0" max="1440" step="1" value="${escape(text(ship.watchMinutes))}" placeholder="60">`, 'Default 60, 0 to 1440.')}
+${field('ship.fixAttempts', 'Fix rounds', `<input type="number" name="ship.fixAttempts" min="0" max="10" step="1" value="${escape(text(ship.fixAttempts))}" placeholder="2">`, 'Full auto only: rounds that send a failing check or a conflict back to building. Default 2, 0 turns them off.')}
 ${check('ship.deleteBranch', 'Delete the branch after merge', ship.deleteBranch !== false)}
 ${check('ship.requireChecks', 'Auto-merge only with required checks', ship.requireChecks !== false)}
 </fieldset>`;

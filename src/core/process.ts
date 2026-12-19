@@ -17,6 +17,19 @@ export interface SpawnGroupOptions {
   onOutput?: (chunk: Buffer) => void
   /** Text written to stdin, which is then closed. Needs `stdio[0]` to be 'pipe'. */
   input?: string
+  /** Called with the child's PID once it starts; on POSIX it also names the process group. */
+  onSpawn?: (pid: number) => void
+}
+
+/** Kills a whole process group by its leader's PID. Returns false when nothing was there to kill. */
+export function killProcessGroup(pid: number): boolean {
+  try {
+    if (process.platform === 'win32') process.kill(pid, 'SIGKILL')
+    else process.kill(-pid, 'SIGKILL')
+    return true
+  } catch {
+    return false
+  }
 }
 
 // Kills the whole process group, so a test runner's children die with it.
@@ -49,6 +62,11 @@ export function spawnGroup(command: string[], options: SpawnGroupOptions & { kil
     } catch (error) {
       resolve({ exit: null, signal: null, timedOut: false, error: error instanceof Error ? error.message : String(error) })
       return
+    }
+    if (child.pid !== undefined) {
+      try {
+        options.onSpawn?.(child.pid)
+      } catch {}
     }
     let timedOut = false
     let settled = false

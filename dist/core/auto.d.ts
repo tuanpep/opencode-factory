@@ -1,4 +1,4 @@
-import { type SwarmPlan } from './beads.ts';
+import { type NewChild, type SwarmPlan } from './beads.ts';
 import { type FactoryConfig, type ShipConfig } from './config.ts';
 import { type RunSlots } from './slots.ts';
 import { type RunPhaseOptions } from './runner.ts';
@@ -32,6 +32,12 @@ export interface ChildState {
     released?: boolean;
     /** Times full auto put it back to building after it left for planning, triage, or intake. */
     autoReturns?: number;
+    /** The hold came from a passing failure (Beads busy, a git lock, a setup download): Factory retries it itself. */
+    holdRetry?: boolean;
+    /** When the current hold began. */
+    heldAt?: string;
+    /** Retryable holds Factory has cleared by itself for this child. */
+    holdRetries?: number;
 }
 export type HoldKind = 'approval' | 'failure';
 export interface AutoState {
@@ -50,6 +56,15 @@ export interface AutoState {
     children: Record<string, ChildState>;
     /** The pull request Factory opened for the finished epic, when the committed config ships it. */
     ship?: ShipState;
+    /** The fix round in progress: the child that fixes the pull request, and for a conflict the base commit it merges. */
+    shipFix?: ShipFix;
+}
+export interface ShipFix {
+    issue: string;
+    kind: 'checks' | 'conflict';
+    round: number;
+    /** The pull request's base branch, fetched; a conflict fix starts with it merged into the child's worktree. */
+    baseCommit?: string;
 }
 export interface AutoBeads extends BeadsClient {
     children(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
@@ -59,6 +74,8 @@ export interface AutoBeads extends BeadsClient {
     /** Many issues in one read, for the board. Optional: without it, callers fall back to show per issue. */
     showMany?(directory: string, keys: string[]): MaybePromise<Map<string, BeadsIssue>>;
     reopen(directory: string, key: string, reason: string): MaybePromise<void>;
+    /** Creates a task under the epic and returns its id: the child a ship fix round builds. Without it, rounds wait for a person. */
+    create?(directory: string, input: NewChild): MaybePromise<string>;
 }
 export declare const realAutoBeads: AutoBeads;
 export type Log = (line: string) => void;
@@ -79,6 +96,10 @@ export interface AutoDeps {
     /** Wait before retrying a failed Beads read at startup, doubled each try; tests pass a few milliseconds. */
     readRetryMs?: number;
 }
+/** Retryable holds Factory clears by itself per child, waiting 1, 2, then 4 minutes, before a person must look. */
+export declare const MAX_HOLD_RETRIES = 3;
+/** The wait after `failures` failed scheduler passes in a row: the interval doubling, at most 5 minutes. */
+export declare const tickBackoffSeconds: (intervalSeconds: number, failures: number) => number;
 export declare function readAutoState(directory: string, epic: string): AutoState | undefined;
 export declare function readAutoStates(directory: string): AutoState[];
 /** Issues an unfinished epic run owns; the plain daemon leaves them alone. */
@@ -118,6 +139,8 @@ export interface StartOptions extends AutoDeps {
     approvedBy: string;
 }
 export declare function startEpic(directory: string, epic: string, { approvedBy, ...deps }: StartOptions): Promise<AutoState>;
+/** True when a hold's cause is worth retrying without a person. */
+export declare const isPassingFailure: (text: string) => boolean;
 /** A hold autoApprove decides by itself: an approval, a guard, or a child that left building. */
 export declare function isApprovalHold(child: ChildState): boolean;
 export interface TickResult {
@@ -151,6 +174,7 @@ export declare function pullRequestBody(state: AutoState, config: FactoryConfig)
 export declare function shipAuto(directory: string, epic: string, { intervalSeconds, signal, watch, ...deps }?: ShipAutoOptions): Promise<{
     ship: ShipState | undefined;
     text: string;
+    fixing?: boolean;
 }>;
 export interface ContinueEpicAutoOptions extends AutoDeps {
     intervalSeconds?: number;

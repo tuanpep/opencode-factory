@@ -32,6 +32,8 @@ export interface ActiveRun {
     pid: number;
     /** The OpenCode session, once the session runner has seen it. */
     session?: string;
+    /** The runner's process group, so a run whose owner died can be stopped instead of left running unrecorded. */
+    childPid?: number;
 }
 export declare function readActiveRuns(directory: string): ActiveRun[];
 export declare function readRuns(directory: string): RunRecord[];
@@ -39,7 +41,36 @@ export interface History {
     events?: FactoryEvent[];
     runs?: RunRecord[];
 }
+export declare const TRANSIENT_ERROR: RegExp;
+/** Transient no-outcome runs tolerated per phase entry before they count as attempts, so an outage still ends. */
+export declare const TRANSIENT_ALLOWANCE = 3;
+/** A no-outcome run that failed for a passing reason. A timeout is not one: the agent may be stuck on the task. */
+export declare function isTransientRun(run: RunRecord): boolean;
 export declare function failedAttempts(directory: string, issue: string, phase: string, { events, runs }?: History): number;
+/**
+ * Milliseconds to wait before the next run of this phase: after transient failures in a row, 30 s doubling up to
+ * 10 minutes from the end of the last one; 0 when nothing calls for a wait.
+ */
+export declare function retryDelay(directory: string, issue: string, phase: string, nowMs: number, { events, runs }?: History): number;
+/**
+ * True only when `pid` is still this run's runner, so a reused PID is never killed. On Linux the process must carry
+ * `FACTORY_RUN=<run>` in its environment; elsewhere the run must have started within the last 6 hours.
+ */
+export declare function isRunnerOf(pid: number, run: string, startedAt: string, { nowMs, platform, readEnviron }?: {
+    nowMs?: number;
+    platform?: string;
+    readEnviron?: (pid: number) => string;
+}): boolean;
+/**
+ * Records runs whose Factory process ended before they did (a killed `factory auto`, a closed terminal). Their
+ * runner is stopped if it still runs, since nobody reads its output, and the run is written to runs.jsonl with the
+ * outcome it reported, if any. A run cut off this way is transient: the next one continues the work.
+ */
+export declare function recoverOrphanRuns(directory: string, { now, kill, isRunner }?: {
+    now?: Clock;
+    kill?: (pid: number) => boolean;
+    isRunner?: (pid: number, run: string, startedAt: string) => boolean;
+}): RunRecord[];
 interface Slots {
     prompt: string;
     promptFile: string;
@@ -56,6 +87,8 @@ export interface RunnerInvocation extends Slots {
     eventsPath?: string;
     /** Called once the session runner learns the OpenCode session ID. */
     onSession?: (session: string) => void;
+    /** Called with the runner's PID once it starts. */
+    onSpawn?: (pid: number) => void;
     /** Where the session runner keeps the run's live activity, and the run it belongs to. */
     activity?: {
         path: string;
@@ -71,7 +104,7 @@ export interface RunnerResult {
     /** The last activity the session runner saw. */
     activity?: RunActivity;
 }
-export declare function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, activity, ...slots }: RunnerInvocation): Promise<RunnerResult>;
+export declare function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, ...slots }: RunnerInvocation): Promise<RunnerResult>;
 export interface RunPhaseOverrides {
     config?: FactoryConfig;
     show?: BeadsClient['show'];

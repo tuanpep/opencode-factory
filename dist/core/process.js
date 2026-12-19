@@ -1,4 +1,17 @@
 import { spawn } from 'node:child_process';
+/** Kills a whole process group by its leader's PID. Returns false when nothing was there to kill. */
+export function killProcessGroup(pid) {
+    try {
+        if (process.platform === 'win32')
+            process.kill(pid, 'SIGKILL');
+        else
+            process.kill(-pid, 'SIGKILL');
+        return true;
+    }
+    catch {
+        return false;
+    }
+}
 // Kills the whole process group, so a test runner's children die with it.
 function killGroup(child) {
     try {
@@ -32,6 +45,12 @@ export function spawnGroup(command, options) {
         catch (error) {
             resolve({ exit: null, signal: null, timedOut: false, error: error instanceof Error ? error.message : String(error) });
             return;
+        }
+        if (child.pid !== undefined) {
+            try {
+                options.onSpawn?.(child.pid);
+            }
+            catch { }
         }
         let timedOut = false;
         let settled = false;

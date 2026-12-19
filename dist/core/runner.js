@@ -1,12 +1,12 @@
 import { randomBytes } from 'node:crypto';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIssueID, readBeadsIssue } from './beads.js';
 import { BOARD, phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { appendJsonLine } from './json.js';
-import { spawnGroup } from './process.js';
+import { killProcessGroup, spawnGroup } from './process.js';
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity } from './activity.js';
 import { createSessionLog } from './session-log.js';
 import { machineRunSlots, RunSlotsBusyError } from './slots.js';
@@ -192,13 +192,127 @@ export function readRuns(directory) {
 function recordRun(directory, run) {
     appendJsonLine(factoryStatePath(directory, 'runs.jsonl'), run);
 }
-// Runs without an outcome since the issue last entered its current phase.
-export function failedAttempts(directory, issue, phase, { events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
+// Errors that pass on their own: OpenCode's store busy under parallel sessions, the network, a provider's limits.
+export const TRANSIENT_ERROR = /database is locked|SQLITE_BUSY|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|fetch failed|network error|rate.?limit|too many requests|\b429\b|overloaded|\b50[234]\b|bad gateway|service unavailable|temporarily unavailable|try again later/i;
+/** Transient no-outcome runs tolerated per phase entry before they count as attempts, so an outage still ends. */
+export const TRANSIENT_ALLOWANCE = 3;
+const RETRY_BASE_MS = 30_000;
+const RETRY_MAX_MS = 10 * 60_000;
+/** A no-outcome run that failed for a passing reason. A timeout is not one: the agent may be stuck on the task. */
+export function isTransientRun(run) {
+    if (run.result !== 'no-outcome' || run.timedOut)
+        return false;
+    return run.transient === true || run.interrupted === true || TRANSIENT_ERROR.test(run.error ?? '');
+}
+function phaseRuns(issue, phase, { events, runs }) {
     const entered = events.filter((event) => event.issue === issue && event.to === phase).map((event) => event.at ?? '').sort().at(-1) ?? '';
-    return runs.filter((run) => run.issue === issue && run.phase === phase && run.result === 'no-outcome' && run.startedAt >= entered).length;
+    return runs.filter((run) => run.issue === issue && run.phase === phase && run.startedAt >= entered);
+}
+// Runs without an outcome since the issue last entered its current phase. Transient failures count only past the
+// allowance, so a locked database or a provider outage does not use up a child's attempts.
+export function failedAttempts(directory, issue, phase, { events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
+    const failed = phaseRuns(issue, phase, { events, runs }).filter((run) => run.result === 'no-outcome');
+    const transient = failed.filter(isTransientRun).length;
+    return failed.length - transient + Math.max(0, transient - TRANSIENT_ALLOWANCE);
+}
+/**
+ * Milliseconds to wait before the next run of this phase: after transient failures in a row, 30 s doubling up to
+ * 10 minutes from the end of the last one; 0 when nothing calls for a wait.
+ */
+export function retryDelay(directory, issue, phase, nowMs, { events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
+    const list = phaseRuns(issue, phase, { events, runs });
+    let streak = 0;
+    for (let index = list.length - 1; index >= 0 && isTransientRun(list[index]); index--)
+        streak++;
+    if (!streak)
+        return 0;
+    const ended = Date.parse(list.at(-1).endedAt);
+    if (!Number.isFinite(ended))
+        return 0;
+    const wait = Math.min(RETRY_BASE_MS * 2 ** (streak - 1), RETRY_MAX_MS);
+    return Math.max(0, ended + wait - nowMs);
+}
+/** How long an orphaned runner can still be ours on a system where its environment cannot be read. */
+const ORPHAN_KILL_WINDOW_MS = 6 * 60 * 60_000;
+/**
+ * True only when `pid` is still this run's runner, so a reused PID is never killed. On Linux the process must carry
+ * `FACTORY_RUN=<run>` in its environment; elsewhere the run must have started within the last 6 hours.
+ */
+export function isRunnerOf(pid, run, startedAt, { nowMs = Date.now(), platform = process.platform, readEnviron = (target) => readFileSync(`/proc/${target}/environ`, 'latin1') } = {}) {
+    if (!Number.isInteger(pid) || pid <= 0)
+        return false;
+    if (platform === 'linux') {
+        try {
+            return readEnviron(pid).split('\0').includes(`FACTORY_RUN=${run}`);
+        }
+        catch {
+            return false;
+        }
+    }
+    const started = Date.parse(startedAt);
+    return Number.isFinite(started) && nowMs - started < ORPHAN_KILL_WINDOW_MS;
+}
+/**
+ * Records runs whose Factory process ended before they did (a killed `factory auto`, a closed terminal). Their
+ * runner is stopped if it still runs, since nobody reads its output, and the run is written to runs.jsonl with the
+ * outcome it reported, if any. A run cut off this way is transient: the next one continues the work.
+ */
+export function recoverOrphanRuns(directory, { now = () => new Date(), kill = killProcessGroup, isRunner = isRunnerOf } = {}) {
+    let dir;
+    let names;
+    try {
+        dir = runsDirectory(directory);
+        names = readdirSync(dir).filter((name) => name.endsWith('.active.json'));
+    }
+    catch {
+        return [];
+    }
+    const recovered = [];
+    for (const name of names) {
+        const path = join(dir, name);
+        let active;
+        try {
+            active = JSON.parse(readFileSync(path, 'utf8'));
+        }
+        catch {
+            continue;
+        }
+        if (!active?.id || !isIssueID(active.issue) || !Number.isInteger(active.pid) || processAlive(active.pid))
+            continue;
+        // Claim the record first, so two processes recovering at once write it once.
+        const claimed = `${path}.recovering.${process.pid}`;
+        try {
+            renameSync(path, claimed);
+        }
+        catch {
+            continue;
+        }
+        // Its PID may belong to another program by now: kill only a process that is still this run's runner.
+        if (Number.isInteger(active.childPid) && active.childPid > 0 && isRunner(active.childPid, active.id, active.startedAt))
+            kill(active.childPid);
+        const last = readFactoryEvents(directory).filter((event) => event.session === active.id && event.issue === active.issue && event.phase === active.phase).at(-1);
+        const result = last ? (last.status === 'pending' ? 'pending-approval' : 'moved') : 'no-outcome';
+        const endedAt = now().toISOString();
+        const run = {
+            id: active.id, issue: active.issue, phase: active.phase, runner: 'unknown', startedAt: active.startedAt, endedAt,
+            exit: null, timedOut: false, error: 'The Factory process running it ended before the run finished.',
+            result, ...(last ? { outcome: last.outcome, to: last.to } : {}), log: active.log,
+            ...(active.session ? { session: active.session } : {}), interrupted: true, ...(result === 'no-outcome' ? { transient: true } : {}),
+        };
+        recordRun(directory, run);
+        if (result === 'no-outcome') {
+            appendFactoryEvent(directory, {
+                at: endedAt, issue: active.issue, session: active.id, agent: 'runner', source: 'runner', phase: active.phase, outcome: 'no-outcome',
+                reason: 'The Factory process running it ended before the run finished; the next run continues the work.',
+            });
+        }
+        rmSync(claimed, { force: true });
+        recovered.push(run);
+    }
+    return recovered;
 }
 const fill = (command, values) => command.map((part) => part.replace(/\{(prompt|promptFile|issue|phase|directory|agent)\}/g, (_, key) => values[key]));
-export async function spawnRunner(runner, { env, timeoutSeconds, logPath, eventsPath, onSession, activity, ...slots }) {
+export async function spawnRunner(runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, ...slots }) {
     const native = runner.host === 'opencode';
     const live = native && activity ? createActivityWriter(activity.path, activity.run) : undefined;
     const onEvent = live ? (event) => live.update((current, now) => applyRunEvent(current, event, now)) : undefined;
@@ -209,6 +323,7 @@ export async function spawnRunner(runner, { env, timeoutSeconds, logPath, events
         timeoutSeconds,
         stdio: [runner.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
         ...(runner.stdin ? { input: slots.prompt } : {}),
+        ...(onSpawn ? { onSpawn } : {}),
         onOutput: (chunk) => {
             if (events)
                 return events.write(chunk);
@@ -241,6 +356,8 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         throw new Error(`${issueID} is not on the Factory board. Run \`factory intake ${issueID}\` first.`);
     if (!isWorkingPhase(phase))
         throw new Error(`${issueID} is in ${phase}, which waits for a person; nothing runs there.`);
+    // A run of this issue whose Factory process died is recorded (and its runner stopped) before a new one starts.
+    recoverOrphanRuns(directory, { now });
     const unlock = lockIssue(directory, issueID);
     if (!unlock)
         throw new Error(`A Factory run for ${issueID} is already in progress.`);
@@ -270,17 +387,21 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         writeFileSync(logPath, '');
         const active = { id, issue: issueID, phase, startedAt, log: logPath, workdir, pid: process.pid };
         writeFileSync(activePath(directory, issueID), JSON.stringify(active));
-        const onSession = (session) => {
+        let current = active;
+        const updateActive = (change) => {
+            current = { ...current, ...change };
             try {
-                writeFileSync(activePath(directory, issueID), JSON.stringify({ ...active, session }));
+                writeFileSync(activePath(directory, issueID), JSON.stringify(current));
             }
             catch { }
         };
+        const onSession = (session) => updateActive({ session });
+        const onSpawn = (childPid) => updateActive({ childPid });
         const passed = Object.fromEntries(runner.env.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]));
         const runEnv = { ...env, ...passed, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() };
         const result = await (overrides.spawn ?? spawnRunner)(runner, {
             prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
-            eventsPath: join(runs, `${id}.events.jsonl`), onSession, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
+            eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
         });
         const hostActivity = readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id)));
         const usage = runUsage(result.activity, hostActivity);
@@ -299,6 +420,8 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             ...(result.session ? { session: result.session } : {}),
             ...(usage ? { usage } : {}),
         };
+        if (isTransientRun(run))
+            run.transient = true;
         recordRun(directory, run);
         if (outcome === 'no-outcome') {
             appendFactoryEvent(directory, {

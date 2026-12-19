@@ -327,6 +327,22 @@ export function reopenBeadsIssue(directory: string, key: string, reason: string)
   runBeads(directory, ['reopen', key, '--reason', reason, ...actor, '--json', '--sandbox'])
 }
 
+export interface NewChild {
+  parent: string
+  title: string
+  description: string
+  /** 0 (highest) to 4. */
+  priority?: number
+}
+
+/** Creates a task under a parent issue and returns its id. */
+export function createBeadsChild(directory: string, { parent, title, description, priority = 2 }: NewChild): string {
+  const created = runBeads(directory, ['create', '--title', title, '--parent', parent, '--type', 'task', '--priority', String(priority), '--description', description, '--json', '--sandbox'])
+  const id = created && typeof created === 'object' && 'id' in created ? created.id : undefined
+  if (!isIssueID(id)) throw new Error('Beads did not return the new issue id.')
+  return id
+}
+
 export const realBeads: BeadsClient = {
   show: readBeadsIssue,
   isReady: isBeadsIssueReady,

@@ -4,7 +4,7 @@ import { boardBeadsShow, readBeadsIssuesAsync } from './beads.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
-import { failedAttempts, isWorkingPhase, readRuns, runPhase } from './runner.ts'
+import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.ts'
 import { readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts'
 
@@ -119,6 +119,7 @@ export interface TickOptions {
 // parallel up to the configured concurrency.
 export async function tick(directory: string, { running = new Map(), overrides = {}, log = () => {} }: TickOptions = {}): Promise<{ started: string[]; board: Board }> {
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
+  for (const run of recoverOrphanRuns(directory)) log(`${run.issue} ${run.phase}: recorded run ${run.id}, cut off when its Factory process ended (${run.result}).`)
   const board = await (overrides.collectBoard ?? collectBoard)(directory)
   const started: string[] = []
   // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.
@@ -128,6 +129,15 @@ export async function tick(directory: string, { running = new Map(), overrides =
     if (running.size >= config.concurrency) break
     if (running.has(card.id) || managed.has(card.id)) continue
     if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building')) continue
+    // After a transient failure (a locked store, the network, a provider limit) the next run waits out a backoff.
+    let wait = 0
+    try {
+      wait = retryDelay(directory, card.id, card.phase, Date.now())
+    } catch {}
+    if (wait > 0) {
+      log(`${card.id} ${card.phase} retries in ${Math.ceil(wait / 1000)}s after a transient failure.`)
+      continue
+    }
     // The machine's slots are shared with epic automation and manual runs; a full pool waits for the next pass.
     const release = slots.tryAcquire(`${card.id} ${card.phase}`)
     if (!release) {

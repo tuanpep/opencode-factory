@@ -63,6 +63,8 @@ export interface ShipConfig {
     requireChecks: boolean;
     /** Minutes `factory auto` keeps watching an open pull request before it stops; run it again to keep watching. */
     watchMinutes: number;
+    /** Full auto: fix rounds for a failing check or a conflict on the pull request before it waits for a person. 0 turns them off. */
+    fixAttempts: number;
 }
 export declare const DEFAULT_GUARDED_PATHS: string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;

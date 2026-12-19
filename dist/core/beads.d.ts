@@ -79,5 +79,14 @@ export declare function addBeadsLabel(directory: string, key: string, label: str
 export declare function removeBeadsLabel(directory: string, key: string, label: string): void;
 export declare function closeBeadsIssue(directory: string, key: string, reason: string): void;
 export declare function reopenBeadsIssue(directory: string, key: string, reason: string): void;
+export interface NewChild {
+    parent: string;
+    title: string;
+    description: string;
+    /** 0 (highest) to 4. */
+    priority?: number;
+}
+/** Creates a task under a parent issue and returns its id. */
+export declare function createBeadsChild(directory: string, { parent, title, description, priority }: NewChild): string;
 export declare const realBeads: BeadsClient;
 export {};

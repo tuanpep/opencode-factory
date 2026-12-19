@@ -83,6 +83,8 @@ export interface ShipConfig {
   requireChecks: boolean
   /** Minutes `factory auto` keeps watching an open pull request before it stops; run it again to keep watching. */
   watchMinutes: number
+  /** Full auto: fix rounds for a failing check or a conflict on the pull request before it waits for a person. 0 turns them off. */
+  fixAttempts: number
 }
 
 // Changes that wait for a person before `factory auto` merges them: lockfiles, CI, migrations, auth, the Factory
@@ -148,6 +150,7 @@ export function parseShip(value: unknown, path: string = CONFIG_PATH): ShipConfi
     deleteBranch: orDefault(z.boolean({ error: `${path} ship.deleteBranch must be true or false.` }), true),
     requireChecks: orDefault(z.boolean({ error: `${path} ship.requireChecks must be true or false.` }), true),
     watchMinutes: integer(path, 'ship.watchMinutes', 0, 1440, 60),
+    fixAttempts: integer(path, 'ship.fixAttempts', 0, 10, 2),
   })
   const ship = parseWith(schema, spec)
   if (ship.pr === 'draft' && ship.autoMerge) throw new Error(`${path} ship: a draft pull request cannot auto-merge. Set "pr": "ready" or "autoMerge": false.`)
