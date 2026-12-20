@@ -41,8 +41,13 @@ export function readSkill(name, root = PACKAGE_ROOT) {
     const text = readFileSync(join(root, 'opencode-workflow', 'skills', name, 'SKILL.md'), 'utf8');
     return text.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/<!--[\s\S]*?-->\n*/g, '').trim();
 }
+// The JavaScript runtime that runs the CLI. Inside OpenCode, process.execPath is the compiled opencode binary, which
+// cannot run a script, so anything other than node or bun falls back to node on PATH.
+export function cliRuntime(execPath = process.execPath) {
+    return /(^|[\\/])(node|nodejs|bun)(\.exe)?$/i.test(execPath) ? execPath : 'node';
+}
 export function cliCommand() {
-    return `"${process.execPath}" "${CLI_PATH}"`;
+    return `"${cliRuntime()}" "${CLI_PATH}"`;
 }
 const quote = (text) => text.split(/\r?\n/).map((line) => `> ${line}`).join('\n');
 function skillSection(skills) {

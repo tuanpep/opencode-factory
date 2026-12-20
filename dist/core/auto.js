@@ -9,7 +9,7 @@ import { describeRunSlots, machineRunSlots } from './slots.js';
 import { isAbsolute } from './git.js';
 import { realFiles } from './intake.js';
 import { writeJsonAtomic } from './json.js';
-import { CLI_PATH, TRANSIENT_ERROR, buildPrompt, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
+import { CLI_PATH, TRANSIENT_ERROR, buildPrompt, cliRuntime, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
 import { describeShip, failedCheckLogs, realGh, realGitNet, refreshShip, shipDone, shipEpic, shipNeedsFix } from './ship.js';
 import { commandEnv, runCommand } from './stations.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from './state.js';
@@ -1373,7 +1373,7 @@ export function spawnAutoDetached(directory, epic, env = process.env) {
     const log = autoLogPath(directory, epic);
     mkdirSync(dirname(log), { recursive: true });
     const out = openSync(log, 'a');
-    const child = spawn(process.execPath, [CLI_PATH, 'auto', epic, '--dir', directory], {
+    const child = spawn(cliRuntime(), [CLI_PATH, 'auto', epic, '--dir', directory], {
         cwd: directory, env: { ...env, FACTORY_RUN: '', FACTORY_ISSUE: '' }, detached: true, stdio: ['ignore', out, out], windowsHide: true,
     });
     child.unref();

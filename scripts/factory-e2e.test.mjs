@@ -11,7 +11,7 @@ import { PLAN_SECTIONS, decideApproval } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { collectBoard, tick } from '../dist/core/daemon.js'
 import { intakeIssue } from '../dist/core/intake.js'
-import { buildPrompt, runPhase } from '../dist/core/runner.js'
+import { buildPrompt, cliRuntime, runPhase } from '../dist/core/runner.js'
 import { readFactoryEvents } from '../dist/core/state.js'
 import { createWebBoard } from '../dist/core/web.js'
 
@@ -300,4 +300,11 @@ test('a failed bd call names its cause, and a session error reaches the run reco
   } finally {
     p.restore()
   }
+})
+
+test('the CLI runs on node or bun, never on the opencode binary that hosts the plugin', () => {
+  assert.equal(cliRuntime('/usr/local/bin/node'), '/usr/local/bin/node')
+  assert.equal(cliRuntime('/home/me/.bun/bin/bun'), '/home/me/.bun/bin/bun')
+  assert.equal(cliRuntime('C:\\Program Files\\nodejs\\node.exe'), 'C:\\Program Files\\nodejs\\node.exe')
+  assert.equal(cliRuntime('/home/me/.opencode/bin/opencode'), 'node')
 })

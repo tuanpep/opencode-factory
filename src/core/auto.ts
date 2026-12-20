@@ -9,7 +9,7 @@ import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
 import { isAbsolute } from './git.ts'
 import { realFiles } from './intake.ts'
 import { writeJsonAtomic } from './json.ts'
-import { CLI_PATH, TRANSIENT_ERROR, buildPrompt, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase, type PromptInput, type RunPhaseOptions } from './runner.ts'
+import { CLI_PATH, TRANSIENT_ERROR, buildPrompt, cliRuntime, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase, type PromptInput, type RunPhaseOptions } from './runner.ts'
 import { describeShip, failedCheckLogs, realGh, realGitNet, refreshShip, shipDone, shipEpic, shipNeedsFix, type Gh, type GitNet, type ShipState } from './ship.ts'
 import { commandEnv, runCommand } from './stations.ts'
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from './state.ts'
@@ -1574,7 +1574,7 @@ export function spawnAutoDetached(directory: string, epic: string, env: NodeJS.P
   const log = autoLogPath(directory, epic)
   mkdirSync(dirname(log), { recursive: true })
   const out = openSync(log, 'a')
-  const child = spawn(process.execPath, [CLI_PATH, 'auto', epic, '--dir', directory], {
+  const child = spawn(cliRuntime(), [CLI_PATH, 'auto', epic, '--dir', directory], {
     cwd: directory, env: { ...env, FACTORY_RUN: '', FACTORY_ISSUE: '' }, detached: true, stdio: ['ignore', out, out], windowsHide: true,
   })
   child.unref()

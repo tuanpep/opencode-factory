@@ -9,6 +9,7 @@ export declare const PHASE_ROLES: Record<WorkingPhase, string>;
 export declare const PHASE_AGENTS: Record<WorkingPhase, string>;
 export declare function isWorkingPhase(phase: unknown): phase is WorkingPhase;
 export declare function readSkill(name: string, root?: string): string;
+export declare function cliRuntime(execPath?: string): string;
 export declare function cliCommand(): string;
 export interface PromptInput {
     issue: BeadsIssue;
