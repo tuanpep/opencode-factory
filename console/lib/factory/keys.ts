@@ -15,6 +15,9 @@ export const keys = {
     "list",
     { issue: issue ?? null, limit: limit ?? null },
   ],
+  capacity: (): QueryKey => [ROOT, "capacity"],
+  trace: (run?: string): QueryKey =>
+    run ? [ROOT, "trace", run] : [ROOT, "trace"],
   epics: (): QueryKey => [ROOT, "epics"],
   epic: (id?: string): QueryKey => (id ? [ROOT, "epic", id] : [ROOT, "epic"]),
   issues: (id?: string): QueryKey =>

@@ -24,6 +24,7 @@ import {
   isStale,
   nextStream,
   patchActivity,
+  patchRunState,
   planEvent,
   pushEntry,
   retryDelayMs,
@@ -80,6 +81,14 @@ export function applyEvent<K extends ApiEventName>(
   if (event === "run.activity") {
     client.setQueryData<RunHealth[] | undefined>(keys.activeRuns(), (list) =>
       patchActivity(list, data as ApiEventMap["run.activity"]),
+    );
+  }
+  if (event === "run.permission" || event === "run.retry") {
+    client.setQueryData<RunHealth[] | undefined>(keys.activeRuns(), (list) =>
+      patchRunState(
+        list,
+        data as ApiEventMap["run.permission"] | ApiEventMap["run.retry"],
+      ),
     );
   }
   const plan = planEvent(event, data);

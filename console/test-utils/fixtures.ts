@@ -2,12 +2,14 @@ import type {
   ActiveRunsResponse,
   Approval,
   BoardResponse,
+  CapacityResponse,
   Card,
   EpicResponse,
   EpicsResponse,
   IssueResponse,
   RunRecord,
   RunsResponse,
+  RunTraceResponse,
 } from "opencode-factory/api";
 
 const now = new Date();
@@ -230,4 +232,73 @@ export const issue: IssueResponse = {
   diff: "diff --git a/a b/a\n+added",
   untracked: [],
   problems: [],
+};
+
+export const capacity: CapacityResponse = {
+  slots: {
+    limit: 4,
+    used: 1,
+    holders: [
+      {
+        slot: 1,
+        pid: 100,
+        owner: "bd-3 building",
+        run: "run-20261219100000-def456",
+        issue: "bd-3",
+        epic: undefined,
+      } as CapacityResponse["slots"]["holders"][number],
+    ],
+    stale: [],
+  },
+  epics: { running: 1, stopped: 0, total: 2 },
+  daemon: { alive: true, pid: 99 },
+};
+
+export const trace: RunTraceResponse = {
+  run: "run-20261219100000-def456",
+  session: "ses_def",
+  total: 4,
+  truncated: false,
+  spans: [
+    {
+      id: "s1",
+      kind: "step",
+      name: "step 1",
+      start: iso(10),
+      end: iso(8),
+      durationMs: 120_000,
+      status: "ok",
+      cost: 0.05,
+    },
+    {
+      id: "t1",
+      kind: "tool",
+      name: "bash",
+      parent: "s1",
+      start: iso(9.5),
+      end: iso(9),
+      durationMs: 30_000,
+      status: "error",
+      input: "npm test",
+      output: "exit 1",
+    },
+    {
+      id: "r1",
+      kind: "retry",
+      name: "retry 2",
+      start: iso(8),
+      end: iso(7),
+      durationMs: 60_000,
+      status: "waiting",
+      output: "provider overloaded",
+    },
+    {
+      id: "p1",
+      kind: "permission",
+      name: "edit",
+      start: iso(5),
+      status: "waiting",
+      input: "/etc/hosts",
+    },
+  ],
 };

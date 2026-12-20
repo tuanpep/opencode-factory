@@ -43,6 +43,8 @@ const ROUTES: Route[] = [
   { parts: ["issues", issue], params: {} },
   { parts: ["runs"], params: { issue, limit: (v) => COUNT.test(v) } },
   { parts: ["runs", "active"], params: {} },
+  { parts: ["capacity"], params: {} },
+  { parts: ["runs", run, "trace"], params: {} },
   { parts: ["runs", run, "log"], params: {}, stream: true },
   {
     parts: ["events"],

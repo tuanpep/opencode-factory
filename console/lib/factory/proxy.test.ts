@@ -27,6 +27,13 @@ describe("resolveUpstream", () => {
         ?.stream,
     ).toBe(true);
     expect(resolveUpstream(["stream"], q())?.stream).toBe(true);
+    expect(resolveUpstream(["capacity"], q())?.path).toBe("/api/v1/capacity");
+    expect(
+      resolveUpstream(["runs", "run-20261219090000-abc123", "trace"], q()),
+    ).toMatchObject({
+      path: "/api/v1/runs/run-20261219090000-abc123/trace",
+      stream: false,
+    });
   });
 
   it("keeps allowed query params only", () => {
@@ -47,6 +54,10 @@ describe("resolveUpstream", () => {
       [["runs", "bd-1"]],
       [["runs", "..", "log"]],
       [["runs", "nope", "log"]],
+      [["runs", "nope", "trace"]],
+      [["runs", "run-20261219090000-abc123", "trace", "x"]],
+      [["capacity", "x"]],
+      [["capacity"], "foo=1"],
       [["issues", "../board"]],
       [["issues", "a/b"]],
       [["epics", ".."]],

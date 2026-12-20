@@ -4,12 +4,14 @@ import { useQuery } from "@tanstack/react-query";
 import type {
   ActiveRunsResponse,
   BoardResponse,
+  CapacityResponse,
   EpicResponse,
   EpicsResponse,
   EventsResponse,
   HealthResponse,
   IssueResponse,
   RunsResponse,
+  RunTraceResponse,
 } from "opencode-factory/api";
 
 import { apiPath, getJson } from "./client";
@@ -93,5 +95,28 @@ export function useEvents(params: { issue?: string; limit?: number } = {}) {
     queryFn: ({ signal }) =>
       getJson<EventsResponse>(apiPath("events", params), signal),
     ...options,
+  });
+}
+
+export function useCapacity() {
+  return useQuery({
+    queryKey: keys.capacity(),
+    queryFn: ({ signal }) =>
+      getJson<CapacityResponse>(apiPath("capacity"), signal),
+    ...options,
+  });
+}
+
+/** The run's spans. Pass `live` for an active run so the trace keeps refetching while it grows. */
+export function useRunTrace(run: string, live = false) {
+  return useQuery({
+    queryKey: keys.trace(run),
+    queryFn: ({ signal }) =>
+      getJson<RunTraceResponse>(
+        apiPath(`runs/${encodeURIComponent(run)}/trace`),
+        signal,
+      ),
+    ...options,
+    refetchInterval: live ? 5_000 : false,
   });
 }

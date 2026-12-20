@@ -3,6 +3,8 @@ import type {
   ApiEventMap,
   ApiEventName,
   RunActivityChanged,
+  RunPermission,
+  RunRetry,
   RunHealth,
 } from "opencode-factory/api";
 
@@ -16,6 +18,8 @@ export const EVENT_NAMES: ApiEventName[] = [
   "run.ended",
   "run.activity",
   "run.stuck",
+  "run.permission",
+  "run.retry",
   "epic.child",
   "epic.ship",
   "resync",
@@ -58,6 +62,15 @@ export function planEvent<K extends ApiEventName>(
         keys.runsAll(),
         keys.issues(issue),
       );
+      // Slots are taken and freed by these two; a stuck run holds its slot.
+      if (event !== "run.stuck") plan.invalidate.push(keys.capacity());
+      break;
+    case "run.permission":
+    case "run.retry":
+      // Patched in place (see `patchRunState`); the trace gains a span, so refetch it.
+      plan.invalidate.push(
+        keys.trace(typeof payload.run === "string" ? payload.run : undefined),
+      );
       break;
     case "run.activity":
       // Patched in place; the recent-runs list does not change while a run works.
@@ -90,6 +103,30 @@ export function patchActivity(
   return list.map((run) =>
     run.id === change.run ? { ...run, activity: change.activity } : run,
   );
+}
+
+/** The active-run list with a run's permission wait or retry attempt set on its activity. */
+export function patchRunState(
+  list: RunHealth[] | undefined,
+  change: RunPermission | RunRetry,
+): RunHealth[] | undefined {
+  if (!list || !list.some((run) => run.id === change.run)) return list;
+  return list.map((run) => {
+    if (run.id !== change.run || !run.activity) return run;
+    const activity =
+      "permission" in change
+        ? {
+            ...run.activity,
+            state: "blocked" as const,
+            permission: change.permission,
+          }
+        : {
+            ...run.activity,
+            state: "retrying" as const,
+            retry: change.retry,
+          };
+    return { ...run, activity };
+  });
 }
 
 export type Connection = "connecting" | "live" | "reconnecting" | "unreachable";

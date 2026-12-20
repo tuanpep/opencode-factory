@@ -12,6 +12,7 @@ import {
   nextConnection,
   nextStream,
   patchActivity,
+  patchRunState,
   planEvent,
   pushEntry,
   retryDelayMs,
@@ -48,6 +49,23 @@ describe("planEvent", () => {
       expect(plan.invalidate).toContainEqual(keys.runsAll());
       expect(plan.invalidate).toContainEqual(keys.issues("bd-3"));
     }
+  });
+
+  it("refetches capacity when a run starts or ends, not when it is stuck", () => {
+    for (const name of ["run.started", "run.ended"] as const)
+      expect(
+        planEvent(name, { issue: "bd-3", run: "r" } as never).invalidate,
+      ).toContainEqual(keys.capacity());
+    expect(
+      planEvent("run.stuck", { issue: "bd-3", run: "r" } as never).invalidate,
+    ).not.toContainEqual(keys.capacity());
+  });
+
+  it("refetches the trace of the run for permission and retry events", () => {
+    for (const name of ["run.permission", "run.retry"] as const)
+      expect(
+        planEvent(name, { run: "r1", issue: "bd-3" } as never).invalidate,
+      ).toContainEqual(keys.trace("r1"));
   });
 
   it("patches run activity instead of refetching", () => {
@@ -91,6 +109,41 @@ describe("patchActivity", () => {
       activeRuns,
     );
     expect(patchActivity(undefined, change)).toBeUndefined();
+  });
+});
+
+describe("patchRunState", () => {
+  const run = activeRuns[0] as RunHealth;
+
+  it("marks the run blocked with its permission request", () => {
+    const permission = { action: "edit", resources: ["/x"], at: "t" };
+    const next = patchRunState(activeRuns, {
+      run: run.id,
+      issue: run.issue,
+      permission,
+    });
+    expect(next?.[0]?.activity?.state).toBe("blocked");
+    expect(next?.[0]?.activity?.permission).toEqual(permission);
+  });
+
+  it("marks the run retrying with its attempt", () => {
+    const next = patchRunState(activeRuns, {
+      run: run.id,
+      issue: run.issue,
+      retry: { attempt: 2, message: "busy" },
+    });
+    expect(next?.[0]?.activity?.state).toBe("retrying");
+    expect(next?.[0]?.activity?.retry?.attempt).toBe(2);
+  });
+
+  it("leaves the list alone for an unknown run", () => {
+    expect(
+      patchRunState(activeRuns, {
+        run: "other",
+        issue: "x",
+        retry: { attempt: 1, message: "" },
+      }),
+    ).toBe(activeRuns);
   });
 });
 
