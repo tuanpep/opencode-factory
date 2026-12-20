@@ -1,5 +1,5 @@
-import { DestinationEmpty } from "@/modules/shell/components/destination-empty";
+import { ShipScreen } from "@/modules/ship/components/ship-screen";
 
 export default function Page() {
-  return <DestinationEmpty destination="ship" />;
+  return <ShipScreen />;
 }
