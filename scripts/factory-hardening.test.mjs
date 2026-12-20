@@ -138,13 +138,16 @@ async function tamperRun(agent) {
   const r = repo()
   const state = join(r.dir, '.git', 'factory')
   mkdirSync(state, { recursive: true })
-  const config = parseFactoryConfig('{"runner": {"command": ["x", "{prompt}"]}}', { requireTest: false })
+  const { appendFactoryEvent } = await import('../dist/core/state.js')
+  const config = parseFactoryConfig('{"test": ["npm", "test", "{test}"], "runner": {"command": ["x", "{prompt}"]}}')
+  // An approved plan, so the building readiness check lets the run start.
+  appendFactoryEvent(r.dir, { at: new Date().toISOString(), issue: 'app-1', session: 's', agent: 'factory', source: 'cli', phase: 'planning', outcome: 'advance', to: 'building' })
   const show = async () => ({ id: 'app-1', title: 'T', status: 'open', labels: ['factory:building'], description: 'd' })
   const spawn = async (_runner, invocation) => {
     await agent({ dir: r.dir, state, env: invocation.env })
     return { exit: 0, timedOut: false }
   }
-  const run = await runPhase(r.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn } })
+  const run = await runPhase(r.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn, gitStatus: () => '' } })
   return { run, r, state }
 }
 
@@ -176,13 +179,17 @@ test('a run that truncates events.jsonl or forges a receipt is caught', async ()
     const { parseFactoryConfig } = await import('../dist/core/config.js')
     const dir = join(seeded.dir, '.git', 'factory')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'events.jsonl'), `${JSON.stringify({ issue: 'app-0', outcome: 'advance' })}\n${JSON.stringify({ issue: 'app-0', outcome: 'rest' })}\n`)
-    const config = parseFactoryConfig('{"runner": {"command": ["x", "{prompt}"]}}', { requireTest: false })
+    // app-1's approved plan lets the building readiness check pass; the truncating run removes it, so seed again.
+    const seed = () => writeFileSync(join(dir, 'events.jsonl'), `${JSON.stringify({ issue: 'app-0', outcome: 'advance' })}\n${JSON.stringify({ issue: 'app-1', phase: 'planning', outcome: 'advance', to: 'building' })}\n`)
+    seed()
+    const config = parseFactoryConfig('{"test": ["npm", "test", "{test}"], "runner": {"command": ["x", "{prompt}"]}}')
+    const gitStatus = () => ''
     const show = async () => ({ id: 'app-1', title: 'T', status: 'open', labels: ['factory:building'], description: 'd' })
-    const truncate = await runPhase(seeded.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn: async () => { writeFileSync(join(dir, 'events.jsonl'), ''); return { exit: 0, timedOut: false } } } })
+    const truncate = await runPhase(seeded.dir, 'app-1', { runSlot: 'held', overrides: { config, show, gitStatus, spawn: async () => { writeFileSync(join(dir, 'events.jsonl'), ''); return { exit: 0, timedOut: false } } } })
     assert.equal(truncate.result, 'tampered')
     assert.match(truncate.error, /events\.jsonl/)
-    const forge = await runPhase(seeded.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn: async () => { mkdirSync(join(dir, 'receipts'), { recursive: true }); writeFileSync(join(dir, 'receipts', 'app-1.fix.json'), '{"verdict":"fixed"}'); return { exit: 0, timedOut: false } } } })
+    seed()
+    const forge = await runPhase(seeded.dir, 'app-1', { runSlot: 'held', overrides: { config, show, gitStatus, spawn: async () => { mkdirSync(join(dir, 'receipts'), { recursive: true }); writeFileSync(join(dir, 'receipts', 'app-1.fix.json'), '{"verdict":"fixed"}'); return { exit: 0, timedOut: false } } } })
     assert.equal(forge.result, 'tampered')
     assert.match(forge.error, /receipts\/app-1\.fix\.json/)
   } finally {
