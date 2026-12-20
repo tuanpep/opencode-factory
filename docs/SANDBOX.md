@@ -1,0 +1,316 @@
+# Sandbox design
+
+How Factory puts an operating-system boundary around a phase run. This is the design for Beads issue `of-gci.1`. It changes no code. The build issues are `of-gci.2` (bwrap), `of-gci.3` (egress), and `of-gci.4` (limits), plus the new issues listed in [Rollout](#9-rollout). The direction comes from `H5` to `H7` in [PLATFORM-RESEARCH.md](PLATFORM-RESEARCH.md); the decision is in [PROJECT-PROFILE.md](PROJECT-PROFILE.md).
+
+## What we measured
+
+Facts from the maintainer's machine on 2026-12-20, so the design rests on what runs and not on what is typical.
+
+| Check | Result |
+|---|---|
+| OS and kernel | Ubuntu 26.04 on WSL2, kernel 6.18.33.2-microsoft-standard-WSL2 |
+| `bwrap --version` | bubblewrap 0.11.1, installed |
+| Unprivileged user namespaces | Work. `unshare -Ur true` succeeds; `/proc/sys/user/max_user_namespaces` is 156367 |
+| `bwrap --ro-bind / / --dev /dev true` | Works without root |
+| `--unshare-net` | Works. The sandbox has only a `lo` interface, up. A DNS lookup fails ("Could not resolve host") |
+| Read-only root, `--tmpfs $HOME` | A write to `/etc` fails with "Read-only file system"; `$HOME` is an empty writable tmpfs |
+| Binds back into the empty home | `opencode v2.6.4` starts from `~/.opencode/bin` with `~/.config/opencode` read-only and `~/.local/share/opencode` and `~/.cache/opencode` read-write |
+| `--overlay-src X --tmp-overlay X` | Works (bwrap 0.11): reads see the host files, writes are discarded at exit |
+| `/mnt/c` under `--ro-bind / /` | The Windows drive is visible and readable. `--tmpfs /mnt` hides it. A plain root bind leaks the Windows profile on WSL |
+| `systemd-run --user` | Available and ran a transient unit. Not yet tried with `-p` limits |
+| Docker | `docker` resolves to Docker Desktop's Windows binary under `/mnt/c`. Not tested. Podman: absent |
+| OpenCode state | `~/.local/share/opencode` holds `opencode.db` (SQLite, 446 MB here, with `-wal` and `-shm`), `snapshot/`, `tool-output/`, `shell/`, `repos/`, `log/`. `~/.config/opencode` holds `opencode.json`, `agents/`, `skills/`, `commands/` (1.6 MB). `~/.cache/opencode` is 13 MB. `~/.local/state/opencode` holds history, `model.json`, `locks/`, `service.json` |
+| OpenCode auth | The binary names an `auth.json`, but there is none in `~/.local/share/opencode` here, and no provider key is in the environment or in `opencode.json`. Where this machine keeps its provider credential is **not yet found**; the real-host test must settle it |
+| Secrets in reach of the agent today | `~/.config/gh/hosts.yml` exists and is readable. `~/.ssh` and `~/.aws` do not exist here, but `~/.aws` is an empty directory |
+
+What is not measured: OpenCode behind `HTTPS_PROXY`, `opencode run` under bwrap end to end, `systemd-run -p MemoryMax`, GitHub runner behavior, and macOS.
+
+## How a run starts today
+
+`runPhase` (`src/core/runner.ts`) builds the environment with `phaseEnvironment` (scrubbed by default), adds `FACTORY_RUN`, `FACTORY_ISSUE`, `FACTORY_PHASE`, `FACTORY_ROLE`, and `FACTORY_CLI`, and calls `spawnRunner`. `spawnRunner` fills the runner's command and calls `spawnGroup` (`src/core/process.ts`): no shell, its own process group, a hard timeout, and a kill of the whole group. The `opencode` preset is `opencode run --standalone --format json --agent factory-run-<phase> --title ... <prompt>`. `--standalone` gives the run a private server, but it still opens the shared store in `~/.local/share/opencode`.
+
+Inside the run, the agent reaches Factory state in three ways, all by writing `.git/factory/` directly:
+
+1. The plugin's tools (`factory_report_outcome` and the plan, verdict, repro, and fix tools) run in the OpenCode process.
+2. `$FACTORY_CLI report|submit-plan|verdict|repro|fix` run in a shell child of the agent.
+3. The plugin's activity watcher (`src/opencode/activity.ts`) writes `runs/<run>.host.json`.
+
+`runPhase` takes a snapshot of approvals, receipts, and log prefixes before the run, and `findTampering` (`src/core/tamper.ts`) compares after it, using a write ledger (`writes.jsonl`) that is itself a plain file in the same directory. The hash chain (`src/core/chain.ts`) covers `events.jsonl` and `runs.jsonl`. Both detect an honest mistake or a crude edit. A process that can write the directory can forge both. The Known gaps in the survey say so.
+
+## 1. Threat model
+
+The agent is a model that reads untrusted issue text, repository files, and web or tool output. It has a shell. A prompt injection or a bad guess can make it run any command as the user. The sandbox limits what that command can reach.
+
+| Must stop | How |
+|---|---|
+| Reading `~/.ssh`, `~/.aws`, `~/.config/gh`, `~/.npmrc`, `~/.netrc`, `~/.docker`, `~/.kube`, browser profiles, the Windows drive on WSL | `$HOME` is an empty tmpfs; only named paths are bound back |
+| Reading provider keys stored in files | Only the one provider credential OpenCode needs is bound, and only reachable hosts can receive it (see 4). Other files are absent |
+| Writing outside the run's worktree | Root is read-only; the worktree and a private `/tmp` are the only writable paths |
+| Writing Factory state (`.git/factory`, `.git/config`, `.git/hooks`, `factory.json`, Beads) | Not writable inside. Reports go through a channel (see 5) |
+| Planting a git hook or config key that runs later in Factory's own process | `.git/hooks` and `.git/config` are read-only inside |
+| Sending data to an attacker host | The network is off, or limited to the model provider through an allowlist proxy (see 4) |
+| Reading the holdout tests or the approver and API credentials | The paths are not mounted (see 6) |
+| Seeing or signaling other processes | A private PID namespace |
+
+The sandbox does **not** try to stop:
+
+- **A malicious diff.** The agent can write code that does harm when someone later runs it. Review, the guarded paths, and `integrate` own that. `setup`, `test`, and `integrate` still run on the host, outside the sandbox, on code the agent wrote. A later issue should run `integrate` in the sandbox too (see 9).
+- **Leaks to the model provider.** The prompt and tool output go to the provider by design. An allowlist cannot tell a legitimate request from one that carries stolen data to the same host.
+- **The provider key itself.** OpenCode needs it, so the agent can read it. The allowlist keeps it from leaving except to the provider.
+- **A kernel or bwrap escape.** bwrap is a namespace jail, not a virtual machine. Use the container mode with gVisor or Kata if that matters.
+- **A person with a shell.** The sandbox is for the agent, not for the user.
+- **Denial of service on the host.** Resource limits are `of-gci.4`, and they are a cap, not an isolation guarantee.
+
+## 2. Scope: the whole process or only its shell tool
+
+| Option | For | Against |
+|---|---|---|
+| Wrap only the shell tool | The agent process keeps its network, store, and config with no change | OpenCode runs the shell tool inside its own process. There is no supported hook to run just that child in a jail. The plugin tools, the file tools, and any MCP server stay unconfined. A prompt-injected `read` of `~/.ssh/id_rsa` goes through the file tool, not the shell. We would have to rewrite OpenCode's tools |
+| Wrap the whole `opencode run` process | One boundary covers every tool, the plugin, and any child. The command is a prefix on `spawnGroup`'s argv. No change inside OpenCode | The process needs the provider network and its own store, so those must be let in on purpose. The sandbox is only as tight as those holes |
+
+**Recommendation: wrap the whole `opencode run` process.** The shell-only option leaves the file tools open, and OpenCode's permission profiles already govern which tools exist. The OS boundary must hold when a tool is not the one the model used. The holes (provider network, OpenCode store, state channel) are small and named below. OpenCode's own permission profiles stay as the inner layer (decision rule 4).
+
+The wrapped command is `bwrap <flags> -- <runner argv>`. For the proxy in section 4 the argv is `bwrap <flags> -- node <entry> -- <runner argv>`, where the entry starts the in-sandbox forwarder and then starts the runner.
+
+## 3. Modes
+
+`sandbox` is a new `factory.json` setting (a committed file, so trusted like the rest). Values are `none` (the default for now), `bwrap`, and `container`. A later release may make `bwrap` the default where it works.
+
+| | `none` | `bwrap` | `container` |
+|---|---|---|---|
+| Platform | Any | Linux (and WSL2) | Any host with Docker or Podman |
+| Root | Host | Read-only bind, then `/mnt`, `/media`, `/root`, `/home` hidden by tmpfs | Image filesystem |
+| Worktree | Host | Read-write bind at the same path | Read-write bind at the same path |
+| `/tmp`, `/var/tmp` | Host | Private tmpfs | Private tmpfs |
+| `$HOME` | Real | Empty tmpfs, with named paths bound back | Empty |
+| OpenCode store | Shared | Per-run (see below) | Per-run volume |
+| Network | Full | Off or proxy-only | `--network none`, or a proxy network |
+| Cost | None | One fork, no daemon, about 10 ms | Image, daemon, slower start, file-ownership care |
+
+### The `bwrap` bind list
+
+The root is read-only. Then tmpfs hides `/home`, `/root`, `/mnt`, `/media`, and `/run/user`. Everything after that is bound back by name.
+
+| Path | Mode | Why |
+|---|---|---|
+| `/` | read-only | System programs and libraries |
+| `/dev`, `/proc` | `--dev`, `--proc` | A minimal device and process view |
+| `/tmp`, `/var/tmp` | tmpfs | Nothing shared with other runs |
+| `$HOME` | tmpfs | Hides everything in it |
+| The run's worktree (`workdir`) | read-write | The agent's work |
+| The repository's common git directory, except below | read-write | `git add`, `git commit`, and refs in a linked worktree live there (`objects/`, `refs/`, `worktrees/<name>/`, `index`) |
+| `<common git dir>/factory` | hidden (empty tmpfs) | Factory state is not visible, not just read-only |
+| `<common git dir>/hooks`, `<common git dir>/config`, `<common git dir>/info` | read-only | A hook or a config key (`core.hooksPath`, `core.fsmonitor`, an alias, `core.sshCommand`) runs later in Factory's own process, so the agent must not plant one |
+| `~/.config/opencode` | read-only | Agents, skills, plugin list, `opencode.json` |
+| `~/.cache/opencode` | overlay (read from host, writes dropped) | Plugin packages the process may extend; concurrent runs cannot clash |
+| `~/.local/share/opencode` | a per-run directory, read-write | See below |
+| `~/.local/state/opencode` | tmpfs | History and `model.json` are not needed |
+| The directory of the OpenCode binary, the Node install, and the Factory `dist/` | read-only | The program, the plugin, and `$FACTORY_CLI`. Taken from `process.execPath`, `PATH`, and `CLI_PATH`, only those under `$HOME` |
+| Entries of `PATH` under `$HOME` that the project needs (a Bun, Cargo, or nvm directory) | read-only | The agent runs the project's tools. Named by `sandbox.readOnly` in `factory.json`; Factory adds the `PATH` entries it finds |
+| Extra paths | per `sandbox.readOnly` and `sandbox.readWrite` | Package caches such as `~/.npm` (overlay recommended) |
+
+Namespaces and process flags: `--unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try`, `--new-session` (a TIOCSTI guard), `--die-with-parent`, and `--cap-drop ALL`. The network flag is in section 4. Environment: the scrubbed environment from `phaseEnvironment` is passed through `--clearenv` plus explicit `--setenv`, so the sandbox sees only what Factory chose. `HOME` stays the tmpfs path.
+
+### The OpenCode store and the SQLite lock
+
+Five parallel `opencode run` phases sharing one store ended one run with `database is locked`. The store here is 446 MB, so a per-run copy is too slow. Options:
+
+| Option | Result |
+|---|---|
+| Share `~/.local/share/opencode` read-write | Keeps the lock problem. Puts every other session's history, tool output, and snapshots in the agent's reach. A run can corrupt the main store |
+| Copy `opencode.db` per run | Correct, but 446 MB and growing, per run |
+| **A fresh empty store per run**, seeded with `auth.json` only if it exists | No lock contention between runs. The agent sees none of the user's other sessions. Costs: the run's session is not in the user's own `opencode` session list, and the console's planned launcher (backlog 8) cannot open it directly |
+
+**Recommendation: a fresh store per run**, at `<common git dir>/factory/runs/<run>.data/`, bound over `~/.local/share/opencode`. Factory already keeps the run's events (`<run>.events.jsonl`), log, activity, and usage, so the console loses nothing. The run is `--standalone`, so no server or database is shared. This also fixes the lock gap for sandboxed runs. The launcher can use `opencode import` of an export later; **to verify** on 2.6.x. The directory is removed on a schedule (`factory prune`) and kept when the run failed. Binding the directory path rather than setting `XDG_DATA_HOME` needs no OpenCode support for the variable.
+
+### Windows and macOS
+
+| Platform | Behavior |
+|---|---|
+| Windows | `bwrap` and `container` need Linux. `sandbox: "bwrap"` falls back to `none` with one warning in the run log and in `factory doctor`; it never runs a sandbox it cannot build. `container` works through Docker Desktop if the user sets it |
+| macOS | Same fallback. A later option is `sandbox-exec` with a generated profile (deprecated but working), with the same scope: deny reads of the home directories, allow the worktree. Not designed here |
+| WSL2 | Treated as Linux. The `/mnt` tmpfs is required, or the Windows drive leaks |
+
+A fallback must not be silent. An unsandboxed run says so in the run record (`sandbox: "none"`), so the console can show it.
+
+A strict option, `sandbox.required: true`, refuses to run when the requested mode cannot start. It is meant for `autoApprove` and unattended use. The default is to warn and fall back, so a stock install keeps working.
+
+## 4. Network
+
+| Mode | Policy | Use |
+|---|---|---|
+| `full` | The host network, as today | First release of `bwrap` and anywhere the proxy cannot work |
+| `provider` | A private network namespace plus an allowlist proxy | **Recommended target** |
+| `off` | A private namespace with only `lo` | Only for a run with a local model |
+
+The setting is `sandbox.network`: `"full"`, `"provider"` (default once `of-gci.3` lands), or `"off"`, with `sandbox.allowHosts` for extra hosts.
+
+### The proxy
+
+- A small `node:http` server in the Factory parent process, started before the run and closed after it. No new dependency.
+- It accepts only `CONNECT host:443`. It does no TLS interception, so the provider's certificate is untouched and no CA is installed.
+- It matches the host name against the allowlist (exact names and `*.suffix`), resolves the name itself, and rejects an address in a private, loopback, link-local (169.254.0.0/16, including cloud metadata), or unique-local range, which stops DNS rebinding to the local network. It connects to the address it checked.
+- It logs each allowed and denied host (never a path or a body) to the run log, so a denied provider is a one-line fix.
+- It listens on a Unix socket in the run's directory. A private network namespace has no route to the host's loopback, but a bind-mounted socket crosses it.
+- Inside the sandbox, a small forwarder (a Factory-shipped Node entry, started before the runner) listens on `127.0.0.1:<port>` in the sandbox's own `lo` and relays to that socket. The runner gets `HTTPS_PROXY` and `HTTP_PROXY` for that address. No `socat` is needed.
+
+**Does OpenCode honor `HTTPS_PROXY`?** OpenCode is a Bun program, and Bun's `fetch` reads the standard proxy variables. This is **not verified** for 2.6.x, for its provider SDKs, or for MCP clients. If a client ignores the variable, its calls fail at DNS, which is fail-closed and shows in the log. The real-host test (section 8) must prove one model call through the proxy before `provider` becomes the default.
+
+### How the provider hosts are learned
+
+1. The run's agent profile names a model, `provider/model`, in `opencode.json` (`agents.factory-run-*.model`, or the top-level `model`). Factory reads the same merged OpenCode config the run will use.
+2. For a configured provider with `options.baseURL`, the host is that URL's host.
+3. For a built-in provider, a small table in Factory maps the provider id to its API host (`anthropic`, `openai`, `google`, `openrouter`, `opencode`, and so on). The table is data, and a miss is not fatal.
+4. `sandbox.allowHosts` in `factory.json` adds more. A provider not in the table needs a line there.
+5. Anything else OpenCode fetches at start (a model catalog, a plugin package from npm) is **to verify** on a real run. If it is needed, the host joins the table, or the cache is pre-warmed on the host before the run, which is preferred because it removes a fetch from the agent's reach.
+
+The allowlist is derived from committed or user-level configuration, never from issue text.
+
+### Install
+
+`setup` (for example `npm ci`) runs before the agent, outside the sandbox, with the host network, exactly as today. It writes `node_modules` in the worktree, which the sandbox then sees. The agent runs with no registry access by default. A project that needs a registry during the build (a build that fetches) adds the registry host to `sandbox.allowHosts`. Package managers also need a cache: bind the cache directory through `sandbox.readWrite` or as an overlay.
+
+Network policy cannot hide a host that the model provider shares with an attacker. It narrows exfiltration to "through the model host," which is a large improvement and not a guarantee.
+
+## 5. The Factory state channel
+
+The sandbox cannot be useful if the agent can write `.git/factory`, and it cannot work if the agent cannot report. The fix is to stop reaching state by file write.
+
+### Design
+
+- **Server.** `runPhase` starts a small HTTP server on a Unix socket for the run's lifetime and closes it in the `finally` block where it frees the slot and the issue lock. The socket lives at `<common git dir>/factory/runs/<run>.sock`, mode 0600, and only that file is bind-mounted into the sandbox (at a fixed path such as `/run/factory/channel.sock`). The run's directory is otherwise hidden.
+- **Authentication.** A random per-run token, passed as `FACTORY_CHANNEL_TOKEN`, sent as a bearer header. The server rejects any request without it. The token is useful only for this run, and only while the server is up. The socket's file mode covers other host users, since a bind mount lives under the user's own directory.
+- **Authorization.** The server binds each request to the run: `FACTORY_RUN`, `FACTORY_ISSUE`, `FACTORY_PHASE`, and the role from `PHASE_ROLES`. Each request is checked against that role the way the CLI checks it today, and a request that names a different issue is refused. A plan, a verdict, and a report are the only endpoints. There is no endpoint that approves, no endpoint that reads other issues, and none that writes a file by path.
+- **Endpoints.** `POST /v1/report`, `/v1/submit-plan`, `/v1/verdict`, `/v1/repro`, `/v1/fix`, and `/v1/activity`, with the body the CLI parses today (outcome, reason, summary text, artifact text). Text and files travel in the body, not as a host path, because the sandbox's paths are not the host's.
+- **Handlers.** Each handler calls the same core function the CLI calls now (the report, the plan submit, the verdict, and the repro and fix stations), in the parent process. Receipts, the write ledger, `events.jsonl`, and `approvals.json` are written by Factory itself, with Factory's own lock.
+- **Clients.** `$FACTORY_CLI report ...` and the plugin's tools check `FACTORY_CHANNEL` (the socket path) first. When it is set, they send the request and print the answer. When it is not set, they write the state directly, as today. So `{ command }` runners and unsandboxed runs keep working with no change. The plugin's tools run inside the sandbox too, so they need the channel as well; that adapter change belongs to the same issue as the CLI.
+- **Activity.** The plugin's `runs/<run>.host.json` watcher posts to `/v1/activity`. The parent already writes `<run>.activity.json` from the runner's event stream. Both files stay Factory-written.
+
+### What this does to the two known weaknesses
+
+| Weakness today | After |
+|---|---|
+| The write ledger is a plain file the agent could also write, so a forged ledger line hides an edit | The agent cannot write `.git/factory`, so there is no forged line. The ledger is written only by the parent. The snapshot compare in `tamper.ts` stays as a backstop: it should now find nothing, and a hit means the sandbox failed or was off |
+| The hash chain does not stop a determined writer who recomputes every line | The chain is unchanged in format, but nothing in the sandbox can reach the log to rewrite it. A run that edits the tail is no longer possible. Truncation of the last line and genesis rewrites stay possible for anyone with host access, who is outside the threat model |
+| The agent can write `approvals.json` and approve itself | `approvals.json` is not writable. No endpoint approves |
+| `restoreApprovals` drops a pending entry the run legitimately added | Not needed in a sandboxed run, so a restore never runs |
+
+With `sandbox: "none"` the weaknesses remain, and `factory doctor` says the audit trail is advisory in that mode.
+
+### Why a socket and not a port
+
+A Unix socket needs no free port, honors file mode, works through a private network namespace, and can be bind-mounted as one file. A loopback TCP port works only with a shared network and is open to every local user. A named pipe is the Windows option, and Windows has no sandbox mode, so it is not needed.
+
+## 6. Holdout and approvals
+
+| Secret | Where it lives | Why the sandbox hides it |
+|---|---|---|
+| Holdout tests (`of-82v.3`) | A path outside the worktree, for example `~/.factory/holdout/<repo>` or a path in `factory.json` | Nothing under `$HOME` is mounted except the named paths, and the holdout path is never one of them. `integrate` runs the holdout on the host (or in a second sandbox with the holdout bound read-only and the worktree read-only) |
+| Console API token and approver credentials (`of-jvw.6`) | A file under `~/.factory` or `~/.config` that the API and `factory approve` read | Same: not bound, so not visible. The approval path also needs no secret from the agent, because the channel has no approve endpoint |
+| `gh` auth | `~/.config/gh`, or `GH_TOKEN` | Hidden by the empty home and already scrubbed from the environment. Shipping runs in Factory's own process, outside the sandbox |
+| Beads data (`.beads/`) | In the worktree | It sits in the worktree, so it is not hidden. The agent does not need `bd`, and the channel has no Beads endpoint. A tracked `.beads/` is in the checkout either way |
+
+A rule in `doctor`: warn when a configured holdout path is inside the worktree or inside a path the sandbox binds, since the sandbox cannot hide that. Without a sandbox (`none`), a holdout is not secret, and `of-82v.3` says so.
+
+## 7. Failure modes and diagnostics
+
+| Condition | What happens |
+|---|---|
+| `bwrap` missing | `sandbox: "bwrap"` with no binary: with `required: true` the run is refused with "bwrap is not installed; install `bubblewrap` or set sandbox to none"; otherwise it warns and falls back to `none`, recorded on the run |
+| User namespaces disabled | `bwrap` exits with an error such as "No permissions to create new namespace" or "setting up uid map: Permission denied". Common on Debian-family hardened kernels (`kernel.unprivileged_userns_clone=0`), Ubuntu 24.04 and later with AppArmor restrictions (`kernel.apparmor_restrict_unprivileged_userns=1`), and inside many containers. Same handling as a missing binary, with the exact stderr |
+| `bwrap` runs, the runner does not start | The run ends with `result: no-outcome`, with `error` naming a sandbox start failure (exit 1 before any OpenCode event) and the first line of stderr. A run that never produced an OpenCode event under a sandbox is classified as a sandbox error, not a transient one, so it is not retried against the retry budget |
+| The proxy denies a host | The run log has `factory: sandbox denied <host>`. The run's error says which host. Add it to `allowHosts` |
+| The channel is unreachable | The client prints "Factory channel unreachable" and exits non-zero; the run ends `no-outcome` |
+| Provider ignores the proxy | DNS fails inside the sandbox. The error names the provider call, and the denial list is empty. `factory doctor` suggests `network: "full"` as the fallback |
+
+**`check-host`** (`scripts/check-host.mjs`, `factory doctor`) gets a sandbox section, read-only like the rest:
+
+- `bwrap` found, with its version.
+- A real probe: `bwrap --ro-bind / / --dev /dev --unshare-all -- true`, with a 5-second timeout and the stderr on failure.
+- The kernel's user-namespace settings when the probe fails (`unprivileged_userns_clone`, `max_user_namespaces`, `apparmor_restrict_unprivileged_userns`), with the line to change.
+- Whether the configured `sandbox` setting would run, fall back, or refuse.
+- On WSL, whether `/mnt` would be hidden.
+- A warning when `sandbox` is `none` and `autoApprove` is on, since an unattended run then has no OS boundary.
+
+`factory run` and `factory auto` print the effective mode once at start and put it on each run record (`sandbox: "bwrap" | "none" | "container"`), and the console shows it.
+
+## 8. Test plan
+
+Three layers, as the repository already uses.
+
+**Unit tests (no host).** Pure functions: the bwrap argv builder (a worktree and a git dir in, a flat argv out), the allowlist matcher, the private-address check, the proxy as a real `node:http` server against a local origin, the channel server with a fake `runPhase` state, and the check-host probe with an injected `spawn`. These run everywhere.
+
+**Real bwrap tests, opt-in.** `FACTORY_TEST_SANDBOX=1`, skipped when the probe fails. Each runs a shell command inside the sandbox and asserts:
+
+- `ls ~/.ssh` and `ls ~/.config/gh` show nothing; a canary file placed in the real `~` is invisible.
+- A write to the worktree works; a write to `/etc`, to `$HOME` outside the tmpfs, and to the git `hooks` and `config` fails.
+- `.git/factory` is empty from inside, and a `$FACTORY_CLI report` through the channel lands in `events.jsonl` while a direct write to `.git/factory/events.jsonl` fails.
+- A request on the channel with a wrong token, or for another issue, is refused.
+- With `network: "provider"`, a `curl` to an unlisted host fails and one to a local listener on the allowlist works.
+- Parallel runs (five at once) each get their own store and none reports `database is locked`.
+- A kill of the process group still ends the sandbox (`--die-with-parent`).
+
+**Real OpenCode host tests, for 2.6.x (and 2.4.6 for the CLI preset).** Run `scripts/smoke/fake-model` (the offline model the smoke test uses) under each mode and assert the run reports an outcome:
+
+| Mode | Assertions |
+|---|---|
+| `none` | The existing smoke test, unchanged |
+| `bwrap`, `network: "full"` | The run starts with an empty home and the per-run store; the plugin loads from the read-only config; the report arrives through the channel; `host.json` arrives through the channel |
+| `bwrap`, `network: "provider"` | The fake model's local address is the only allowed host; one model call passes through the proxy. This is the test that settles whether OpenCode honors `HTTPS_PROXY` |
+| `bwrap`, `network: "off"` | The run works with the fake model on loopback only |
+| `container` | Skipped unless Docker or Podman is present |
+
+A manual real-model check (one `factory run` on a throwaway issue with the maintainer's real provider) is required before `provider` becomes the default, since the fake model does not exercise the provider SDK's proxy behavior or any start-time fetch.
+
+**CI.** The `opencode-host` job runs on `ubuntu-latest`. GitHub's Ubuntu runner images have `bubblewrap` available in the package archive, but it is **not certain it is installed**, and Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns`). Known workarounds exist (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, or an AppArmor profile that allows `bwrap`), and GitHub's hosted runners give passwordless `sudo`. **To verify:** run the probe in a CI job first, before relying on it. Plan: add a `sandbox` job that runs `sudo apt-get install -y bubblewrap`, applies the sysctl, runs the check-host probe, and runs the opt-in tests with `FACTORY_TEST_SANDBOX=1`. If the probe fails on a runner image, the job reports a skip and not a pass, so a green build never hides a missing sandbox test.
+
+## 9. Rollout
+
+The existing children, in order:
+
+| Order | Issue | Builds |
+|---|---|---|
+| 1 | new A (below) | The state channel, with the CLI and plugin clients. It has value alone: with no sandbox it still lets a run avoid direct writes, and it is a prerequisite for any sandbox that hides `.git/factory` |
+| 2 | `of-gci.2` | `sandbox: "bwrap"` with `network: "full"`: the argv builder, the bind list, the per-run store, hidden home, the `/mnt` rule, the Windows and macOS fallback, `required`, and the run-record field |
+| 3 | new B | check-host and `factory doctor` sandbox section and probe, and the opt-in real tests with the CI job |
+| 4 | `of-gci.3` | `network: "provider"`: the CONNECT proxy, the in-sandbox forwarder, the host table, `allowHosts`, the denial log, and the `setup` split (already outside) |
+| 5 | `of-gci.4` | Limits: `prlimit` or `systemd-run --user --scope -p MemoryMax=... -p CPUQuota=...` where available, a wall-clock cap that already exists (`phaseTimeoutSeconds`), `--ulimit`-style caps on files, and `integrate` counted in run slots |
+| later | new C | `integrate` and `setup`-on-agent-code under the sandbox, and holdout in a second sandbox |
+| later | new D | `container` mode |
+
+`of-gci.2` needs `of-byn.1` (the `auto.ts` split) only if it touches `auto.ts`; the sandbox work sits in `runner.ts`, `process.ts`, and a new `src/core/sandbox/` directory, so it does not. `of-gci.4` does touch `auto.ts` (slots for `integrate`), so it keeps its order after `of-byn.1`.
+
+### Proposed new issues (not created)
+
+| Id | Title | Scope |
+|---|---|---|
+| A | State channel for phase runs | `runPhase` serves a Unix-socket HTTP endpoint for the run's lifetime, with a per-run bearer token, bound to the run's issue, phase, and role. Endpoints for report, submit-plan, verdict, repro, fix, and activity call the existing core functions in the parent. The `factory` CLI and the plugin tools use `FACTORY_CHANNEL` and `FACTORY_CHANNEL_TOKEN` when set and write state directly otherwise. Tests: wrong token, wrong issue, wrong role, a closed run, and an honest report. Tamper detection stays as a backstop |
+| B | `factory doctor` sandbox check and real-host sandbox tests | A sandbox section in `check-host` with the bwrap version, a real probe, the kernel's user-namespace settings, and the effective mode. The opt-in `FACTORY_TEST_SANDBOX` tests for the bind list and the channel, the OpenCode 2.6.x runs under each mode with the fake model, and a CI job that installs `bubblewrap`, applies the AppArmor sysctl, and reports a skip, not a pass, when the probe fails |
+| C | Run `setup`-derived checks on agent code inside a sandbox | `integrate` and `test` execute code the agent wrote. Run them with the same bwrap bind list, a read-only worktree, no `$HOME`, and `network: "off"`, with the holdout path bound read-only. Needs a decision on `setup` outputs and caches |
+| D | Container sandbox mode | `sandbox: "container"` with Docker or Podman: the worktree bind, per-run store volume, `--network none` or a proxy network, `--cap-drop ALL`, `--read-only`, a pinned image setting, and file-ownership mapping. Starts after bwrap has shipped |
+
+## 10. Summary of recommendations
+
+| Question | Recommendation |
+|---|---|
+| Scope | Wrap the whole `opencode run` process |
+| Modes | `none`, `bwrap` (Linux and WSL2, first), `container` (later); fall back to `none` with a warning, or refuse with `sandbox.required` |
+| Root and home | Read-only root, tmpfs over `/home`, `/mnt`, `/root`, `$HOME`; bind back by name |
+| Git directory | Writable except `factory/` (hidden), `hooks`, `config`, `info` (read-only) |
+| OpenCode store | A fresh per-run store; the config read-only; the cache as an overlay |
+| Network | Start with `full`; target `provider` through a Unix-socket CONNECT proxy and an in-sandbox forwarder; `setup` stays outside |
+| State channel | A per-run Unix-socket HTTP server in `runPhase`, bearer token, bound to the run's issue and role, used by the CLI and the plugin tools |
+| Holdout and approvals | Never bound into the sandbox; the channel has no approve endpoint |
+| Diagnostics | A real probe in `check-host`, the effective mode on every run record, and a clear refusal or fallback |
+| Order | A, `of-gci.2`, B, `of-gci.3`, `of-gci.4`, then C and D |
+
+## Open questions
+
+These need a real run before the matching issue can finish.
+
+1. Does `opencode run` 2.6.x honor `HTTPS_PROXY` for its model client, plugin install, and MCP? (`of-gci.3`)
+2. Where does this machine's OpenCode keep the provider credential, if not `auth.json`? Does a fresh store need a seed, and from where? (`of-gci.2`)
+3. Does OpenCode fetch anything at start (a catalog, a plugin package) that the sandbox would block? (`of-gci.2`, `of-gci.3`)
+4. Can the per-run session be imported into the user's own store for the console launcher? (backlog 8)
+5. Does `systemd-run --user --scope -p MemoryMax` enforce a limit on WSL2 (cgroup v2 delegation)? (`of-gci.4`)
+6. Do GitHub's `ubuntu-latest` runners allow `bwrap` after the AppArmor sysctl? (new B)
