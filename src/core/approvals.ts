@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { writeJsonAtomic } from './json.ts'
 import { factoryStatePath, recordStateWrite } from './state.ts'
-import type { Actor, Approval, ApprovalStatus, Clock, Report } from './types.ts'
+import type { Actor, Approval, ApprovalChannel, ApprovalStatus, Clock, Report } from './types.ts'
 
 // Approvals a person still has to decide. Each holds the checked report, so approving applies exactly that move.
 function approvalsPath(directory: string): string {
@@ -53,19 +53,20 @@ export function requestApproval(directory: string, { report, actor = {}, extra =
 export interface Settlement {
   by?: string | undefined
   note?: string | undefined
+  channel?: ApprovalChannel | undefined
   now?: Clock
 }
 
 const SETTLED: ApprovalStatus[] = ['approved', 'rejected', 'failed']
 
 // Marks a pending approval decided. Returns the record; the caller applies the move for an approval.
-export function settleApproval(directory: string, id: string, status: ApprovalStatus, { by, note, now = () => new Date() }: Settlement = {}): Approval {
+export function settleApproval(directory: string, id: string, status: ApprovalStatus, { by, note, channel, now = () => new Date() }: Settlement = {}): Approval {
   if (!SETTLED.includes(status)) throw new Error(`Unknown approval status: ${status}`)
   const list = readApprovals(directory)
   const item = list.find((entry) => entry.id === id)
   if (!item) throw new Error(`No approval ${id}.`)
   if (item.status !== 'pending' && status !== 'failed') throw new Error(`Approval ${id} is already ${item.status}.`)
-  Object.assign(item, { status, decidedAt: now().toISOString(), ...(by ? { decidedBy: by } : {}), ...(note ? { note } : {}) })
+  Object.assign(item, { status, decidedAt: now().toISOString(), ...(by ? { decidedBy: by } : {}), ...(channel ? { channel } : {}), ...(note ? { note } : {}) })
   writeApprovals(directory, list)
   return item
 }

@@ -1,4 +1,5 @@
-import { type Server } from 'node:http';
+import { type IncomingMessage, type Server } from 'node:http';
+import { ApproverGate, type GateOptions } from './approver-session.ts';
 import { type AutoBeads } from './auto.ts';
 import type { FactoryConfig } from './config.ts';
 import { type Board } from './daemon.ts';
@@ -12,6 +13,20 @@ export declare function resolveTokenFile(path: string): {
 };
 /** Open live streams per server; past it a new one is refused, so a stuck page cannot exhaust file handles. */
 export declare const MAX_STREAMS = 64;
+/** Console approvals (docs/CONSOLE-APPROVALS.md). Without this option the approver routes answer 503 approvals_disabled. */
+export interface ApprovalsOptions extends GateOptions {
+    enabled: boolean;
+    /** Why approvals are off, shown by GET /api/v1/approver. */
+    reason?: string;
+    /** A reason approvals must stop now (the approver directory became unsafe or changed), or undefined. Asked on every approver request. */
+    check?: () => string | undefined;
+    /** Exact client addresses allowed besides loopback (`--approve-from`). */
+    approveFrom?: string[];
+    /** Origins besides the API's own that may send session and decide requests (the Console). */
+    consoleOrigins?: string[];
+    /** Test hook: the client address of a request. */
+    remoteAddress?: (request: IncomingMessage) => string | undefined;
+}
 export interface ApiServerOptions {
     port?: number;
     /** Ports to try upward from `port` when it is taken; 1 means only `port`. */
@@ -22,6 +37,7 @@ export interface ApiServerOptions {
      */
     host?: string;
     token?: string;
+    approvals?: ApprovalsOptions;
     /** Seconds between checks for changed state on the live stream. */
     pollSeconds?: number;
     overrides?: {
@@ -37,6 +53,8 @@ export interface FactoryApi {
     url: string;
     /** Every address the API answers on. */
     urls: string[];
+    /** The one-time code and session store, when approvals are enabled. */
+    approver?: ApproverGate;
     listen(): Promise<void>;
 }
 /** Addresses to listen on, first one primary: loopback over IPv4 and IPv6 (Windows browsers try ::1 first), plus `host`. */
@@ -47,4 +65,4 @@ export declare function listenAddresses(host: string | undefined): {
 /** Host names a client may send for this API (`name:port`, lower case). */
 export declare function allowedHosts(port: number, host: string | undefined, interfaces?: NodeJS.Dict<import("os").NetworkInterfaceInfo[]>, name?: string): string[];
 /** The Factory API server: the read-only `/api/v1` JSON and SSE API that the Factory Console reads. */
-export declare function createApiServer(directory: string, { port, portAttempts, host, token, pollSeconds, overrides }?: ApiServerOptions): FactoryApi;
+export declare function createApiServer(directory: string, { port, portAttempts, host, token, approvals, pollSeconds, overrides }?: ApiServerOptions): FactoryApi;

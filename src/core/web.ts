@@ -3,17 +3,19 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http'
 import { hostname, networkInterfaces } from 'node:os'
 import { dirname } from 'node:path'
-import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId, type ApiEvent, type ApiInput, type ApiSnapshot, type ErrorResponse, type HealthResponse } from './api.ts'
+import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId, type ApiEvent, type ApiInput, type ApiSnapshot, type ApproverResponse, type ApproverSessionResponse, type DecideResponse, type ErrorResponse, type HealthResponse } from './api.ts'
+import { ApproverGate, COOKIE_NAME, DECISIONS_PER_MINUTE, RateLimiter, SESSION_ATTEMPTS_PER_MINUTE, remoteAllowed, type GateOptions } from './approver-session.ts'
 import { readApprovals } from './approvals.ts'
 import { autoLogPath, autoRunning, readAutoStates, realAutoBeads, type AutoBeads } from './auto.ts'
+import { decideApproval } from './board.ts'
 import { isIssueID } from './beads.ts'
 import type { FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
 import { cachedBeads, collectCapacity, collectEpic, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.ts'
-import { readRuns } from './runner.ts'
+import { readActiveRuns, readRuns } from './runner.ts'
 import { parseSince, readStats } from './stats.ts'
 import { readRunTrace } from './trace.ts'
-import { auditLogs, readFactoryEvents } from './state.ts'
+import { appendFactoryEvent, auditLogs, readFactoryEvents } from './state.ts'
 import { errorCode, errorMessage, type Approval, type FactoryEvent, type RunRecord } from './types.ts'
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/
@@ -75,6 +77,26 @@ function readRange(path: string, start: number, limit: number): string {
   }
 }
 
+/** Console approvals (docs/CONSOLE-APPROVALS.md). Without this option the approver routes answer 503 approvals_disabled. */
+export interface ApprovalsOptions extends GateOptions {
+  enabled: boolean
+  /** Why approvals are off, shown by GET /api/v1/approver. */
+  reason?: string
+  /** A reason approvals must stop now (the approver directory became unsafe or changed), or undefined. Asked on every approver request. */
+  check?: () => string | undefined
+  /** Exact client addresses allowed besides loopback (`--approve-from`). */
+  approveFrom?: string[]
+  /** Origins besides the API's own that may send session and decide requests (the Console). */
+  consoleOrigins?: string[]
+  /** Test hook: the client address of a request. */
+  remoteAddress?: (request: IncomingMessage) => string | undefined
+}
+
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9._:-]{8,128}$/
+const IDEMPOTENCY_TTL_MS = 10 * 60_000
+const APPROVAL_ID = /^[A-Za-z0-9._-]{1,200}$/
+const DEFAULT_CONSOLE_ORIGINS = ['http://localhost:4202', 'http://127.0.0.1:4202']
+
 export interface ApiServerOptions {
   port?: number
   /** Ports to try upward from `port` when it is taken; 1 means only `port`. */
@@ -85,6 +107,7 @@ export interface ApiServerOptions {
    */
   host?: string
   token?: string
+  approvals?: ApprovalsOptions
   /** Seconds between checks for changed state on the live stream. */
   pollSeconds?: number
   overrides?: {
@@ -101,6 +124,8 @@ export interface FactoryApi {
   url: string
   /** Every address the API answers on. */
   urls: string[]
+  /** The one-time code and session store, when approvals are enabled. */
+  approver?: ApproverGate
   listen(): Promise<void>
 }
 
@@ -141,7 +166,7 @@ function listenOn(server: Server, port: number, address: string): Promise<void> 
 }
 
 /** The Factory API server: the read-only `/api/v1` JSON and SSE API that the Factory Console reads. */
-export function createApiServer(directory: string, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} }: ApiServerOptions = {}): FactoryApi {
+export function createApiServer(directory: string, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), approvals, pollSeconds = 2, overrides = {} }: ApiServerOptions = {}): FactoryApi {
   const beads = cachedBeads(overrides.beads ?? realAutoBeads)
   const loadBoard = overrides.collectBoard ?? ((dir: string) => collectBoard(dir, { show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }))
   const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) }
@@ -155,6 +180,12 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
   let accepted: string[] | undefined
   const hosts = () => (accepted ??= allowedHosts(boundPort(), host))
   const extras: Server[] = []
+  const now = approvals?.now ?? Date.now
+  const gate = approvals?.enabled ? new ApproverGate({ now, ...(approvals.generateCode ? { generateCode: approvals.generateCode } : {}), ...(approvals.onCode ? { onCode: approvals.onCode } : {}) }) : undefined
+  const decisionLimit = new RateLimiter(DECISIONS_PER_MINUTE, 60_000, now)
+  const sessionLimit = new RateLimiter(SESSION_ATTEMPTS_PER_MINUTE, 60_000, now)
+  const replays = new Map<string, { at: number; decision: string; status: number; body: string }>()
+  const deciding = new Set<string>()
 
   const handler = async (request: IncomingMessage, response: ServerResponse) => {
     const send = (status: number, body: string, type = 'text/plain; charset=utf-8', headers: OutgoingHttpHeaders = {}) => {
@@ -199,6 +230,8 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
     const json = (status: number, body: unknown) => send(status, JSON.stringify(body), 'application/json; charset=utf-8')
     const fail = (status: number, error: string) => json(status, { error } satisfies ErrorResponse)
     try {
+      const route = url.pathname.replace(/^\/api\/v1\/?/, '').replace(/\/$/, '').split('/')
+      if (route[0] === 'approver' || (route[0] === 'approvals' && route[2] === 'decide' && route.length === 3)) return await approverRoute(request, url, route, send)
       const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? '')?.[1]?.trim()
       if (!sameToken(bearer, token) && !sameToken(url.searchParams.get('token'), token)) return fail(403, 'Missing or bad token. Send Authorization: Bearer <token>, or ?token=<token>.')
       if (request.method !== 'GET') return fail(405, 'The v1 API only reads.')
@@ -323,6 +356,197 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
     }
   }
 
+  // The approver routes: the only writers in the API. See docs/CONSOLE-APPROVALS.md for the design and the check order.
+  const audit = (kind: string, issue: string, fields: Record<string, unknown> = {}) => {
+    try {
+      appendFactoryEvent(directory, { at: new Date(now()).toISOString(), issue, session: 'serve', agent: 'person (console)', source: `console.approver.${kind}`, ...fields })
+    } catch {}
+  }
+  if (gate) gate.onBurn = () => audit('locked', '-', { reason: 'Five wrong codes: the code is burned and a new one was printed on the serve terminal.' })
+
+  const disabledReason = (): string | undefined => {
+    if (!approvals?.enabled || !gate) return approvals?.reason ?? 'Approvals are off. Start factory serve --approvals at an interactive terminal.'
+    const stop = approvals.check?.()
+    if (stop) {
+      gate.revoke()
+      return stop
+    }
+    return undefined
+  }
+
+  const cookieSecret = (request: IncomingMessage): string | undefined => {
+    for (const part of String(request.headers.cookie ?? '').split(';')) {
+      const index = part.indexOf('=')
+      if (index > 0 && part.slice(0, index).trim() === COOKIE_NAME) return part.slice(index + 1).trim()
+    }
+    return undefined
+  }
+
+  const readBody = (request: IncomingMessage, limit = 16_384): Promise<string | undefined> =>
+    new Promise((resolve) => {
+      let size = 0
+      const chunks: Buffer[] = []
+      request.on('data', (chunk: Buffer) => {
+        size += chunk.length
+        if (size > limit) {
+          resolve(undefined)
+          request.destroy()
+        } else chunks.push(chunk)
+      })
+      request.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+      request.on('error', () => resolve(undefined))
+    })
+
+  const parseJsonBody = async (request: IncomingMessage): Promise<Record<string, unknown> | undefined> => {
+    if (!String(request.headers['content-type'] ?? '').toLowerCase().startsWith('application/json')) return undefined
+    const raw = await readBody(request)
+    if (raw === undefined) return undefined
+    try {
+      const parsed: unknown = JSON.parse(raw)
+      return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  async function approverRoute(request: IncomingMessage, url: URL, parts: string[], send: Send): Promise<void> {
+    const reply = (status: number, body: unknown, headers: OutgoingHttpHeaders = {}) => send(status, JSON.stringify(body), 'application/json; charset=utf-8', headers)
+    const refuse = (status: number, error: string, message: string, extra: Partial<ErrorResponse> = {}, headers: OutgoingHttpHeaders = {}) =>
+      reply(status, { error, message, ...extra } satisfies ErrorResponse, headers)
+    const decide = parts[0] === 'approvals'
+    const sessionRoute = parts[0] === 'approver' && parts[1] === 'session' && parts.length === 2
+    const infoRoute = parts[0] === 'approver' && parts.length === 1
+    const method = request.method ?? 'GET'
+    if (!decide && !sessionRoute && !infoRoute) return refuse(404, 'not_found', 'Not found.')
+    if (!(decide ? method === 'POST' : sessionRoute ? method === 'POST' || method === 'DELETE' : method === 'GET')) return refuse(405, 'method_not_allowed', 'Method not allowed.')
+    const remote = approvals?.remoteAddress?.(request) ?? request.socket.remoteAddress
+    const checkToken = () => {
+      const bearer = /^Bearer\s+(.+)$/i.exec(request.headers.authorization ?? '')?.[1]?.trim()
+      return sameToken(bearer, token) || sameToken(url.searchParams.get('token'), token)
+    }
+    const badToken = () => refuse(403, 'forbidden', 'Missing or bad token. Send Authorization: Bearer <token>, or ?token=<token>.')
+
+    // 1. Only a local client may unlock or decide. The Host check ran before this.
+    if (!infoRoute && !remoteAllowed(remote, approvals?.approveFrom)) {
+      return refuse(403, 'not_local', 'Approvals work from this machine only. The person can allow one address with factory serve --approve-from <address>.')
+    }
+    if (infoRoute) {
+      if (!checkToken()) return badToken()
+      const why = disabledReason()
+      const info = gate?.info()
+      return reply(200, { enabled: !why, locked: !why && !info?.active, ...(why ? { reason: why } : {}), ...(!why && info?.active && info.expiresAt ? { session: { expiresAt: info.expiresAt } } : {}), channels: ['code'] } satisfies ApproverResponse)
+    }
+    // 2. Approvals on, and the approver directory still the one pinned.
+    const reason = disabledReason()
+    if (reason || !gate) return refuse(503, 'approvals_disabled', reason ?? 'Approvals are off.')
+    // 3. The read token.
+    if (!checkToken()) return badToken()
+
+    const origin = String(request.headers.origin ?? '')
+    const originOk = (value: string) => value !== '' && (value === `http://${request.headers.host?.toLowerCase()}` || (approvals?.consoleOrigins ?? DEFAULT_CONSOLE_ORIGINS).includes(value))
+    const secret = cookieSecret(request)
+
+    if (sessionRoute && method === 'DELETE') {
+      // Only the holder of the session can end it: the read token is public, so it must not lock the person out.
+      gate.end(secret)
+      return send(204, '', 'text/plain; charset=utf-8', { 'set-cookie': `${COOKIE_NAME}=; HttpOnly; SameSite=Strict; Path=/api/v1; Max-Age=0` })
+    }
+
+    if (sessionRoute) {
+      const wait = sessionLimit.hit(remote ?? 'unknown')
+      if (wait) return refuse(429, 'rate_limited', `Too many unlock attempts. Try again in ${wait} s.`, { retryAfter: wait }, { 'retry-after': String(wait) })
+      const body = await parseJsonBody(request)
+      if (!body || typeof body.code !== 'string' || body.code.length === 0 || body.code.length > 32) return refuse(400, 'bad_request', 'Send JSON {"code": "<the code on the serve terminal>"}.')
+      if (!originOk(origin)) return refuse(403, 'bad_origin', 'The request must come from this API or the Console origin.')
+      const result = gate.redeem(body.code, origin)
+      if (!result.ok) {
+        const extra: Partial<ErrorResponse> = { ...(result.remaining !== undefined ? { remaining: result.remaining } : {}), ...(result.retryAfter !== undefined ? { retryAfter: result.retryAfter } : {}) }
+        const message = result.error === 'locked_out' ? `Too many wrong codes. Try again in ${result.retryAfter} s.` : result.error === 'code_expired' ? 'The code expired. A new one was printed on the factory serve terminal.' : result.burned ? 'Wrong code. That code is burned; a new one was printed on the factory serve terminal.' : `Wrong code. ${result.remaining} attempt(s) left.`
+        return refuse(result.status, result.error, message, extra, result.retryAfter !== undefined ? { 'retry-after': String(result.retryAfter) } : {})
+      }
+      audit('session', '-', { credential: result.credential, remote: remote ?? '', reason: 'A person unlocked console approvals with the terminal code.' })
+      return reply(200, { csrf: result.csrf, expiresAt: result.expiresAt, credential: result.credential } satisfies ApproverSessionResponse, {
+        'set-cookie': `${COOKIE_NAME}=${result.secret}; HttpOnly; SameSite=Strict; Path=/api/v1; Max-Age=${8 * 3600}`,
+      })
+    }
+
+    // POST /approvals/{id}/decide
+    let id: string
+    try {
+      id = decodeURIComponent(parts[1] ?? '')
+    } catch {
+      id = ''
+    }
+    // 4. A well-formed request: JSON, a valid decision, the typed issue ID, a bounded note, an idempotency key.
+    const body = APPROVAL_ID.test(id) ? await parseJsonBody(request) : undefined
+    const key = String(request.headers['idempotency-key'] ?? '')
+    const decision = body?.decision
+    const typed = body?.issue
+    const note = body?.note
+    if (!body || (decision !== 'approve' && decision !== 'reject') || typeof typed !== 'string' || !typed || typed.length > 200 || (note !== undefined && (typeof note !== 'string' || note.length > 1000)) || !IDEMPOTENCY_KEY.test(key)) {
+      return refuse(400, 'bad_request', 'Send JSON {"decision": "approve"|"reject", "issue": "<typed issue ID>", "note"?: "<up to 1000 characters>"} with an Idempotency-Key header (8 to 128 characters).')
+    }
+    // 5. Same-origin or the Console origin.
+    if (!originOk(origin)) return refuse(403, 'bad_origin', 'The request must come from this API or the Console origin.')
+    // 6. A live session bound to that origin.
+    const found = gate.lookup(secret)
+    if (!('session' in found)) return refuse(401, found.missing === 'expired' ? 'session_expired' : 'no_session', found.missing === 'expired' ? 'The approval session ended. Unlock again with the code on the factory serve terminal.' : 'No approval session. Unlock with the code on the factory serve terminal.')
+    const { session } = found
+    if (session.origin !== origin) return refuse(403, 'bad_origin', 'This session was opened from another origin.')
+    // 7. CSRF.
+    if (!sameToken(String(request.headers['x-csrf-token'] ?? ''), session.csrf)) {
+      audit('refused', '-', { credential: session.credential, remote: remote ?? '', approval: id, reason: 'bad_csrf' })
+      return refuse(403, 'bad_csrf', 'Missing or wrong X-CSRF-Token.')
+    }
+    gate.touch(session)
+    // 8. The approval exists and the typed issue ID is its issue.
+    const item = readApprovals(directory).find((entry) => entry.id === id)
+    if (!item) return refuse(404, 'no_approval', `No approval ${id}.`)
+    if (typed !== item.report.issue) {
+      audit('refused', item.report.issue, { credential: session.credential, remote: remote ?? '', approval: id, reason: 'issue_mismatch' })
+      return refuse(400, 'issue_mismatch', 'The typed issue ID does not match this approval.')
+    }
+    // 9. A retry with the same key replays the first answer.
+    const replayKey = `${session.credential}:${id}:${key}`
+    for (const [name, entry] of replays) if (now() - entry.at > IDEMPOTENCY_TTL_MS) replays.delete(name)
+    const replay = replays.get(replayKey)
+    if (replay) {
+      if (replay.decision !== decision) return refuse(409, 'idempotency_mismatch', 'This Idempotency-Key was used for a different decision.')
+      return send(replay.status, replay.body, 'application/json; charset=utf-8', { 'idempotent-replay': 'true' })
+    }
+    // 10. Rate limit per session.
+    const wait = decisionLimit.hit(session.credential)
+    if (wait) return refuse(429, 'rate_limited', `Too many decisions. Try again in ${wait} s.`, { retryAfter: wait }, { 'retry-after': String(wait) })
+    // 11. Still pending, and not being decided right now.
+    if (item.status !== 'pending' || deciding.has(id)) {
+      return refuse(409, 'already_decided', item.status === 'pending' ? `Approval ${id} is being decided.` : `Approval ${id} is already ${item.status}${item.decidedBy ? ` by ${item.decidedBy}` : ''}.`)
+    }
+    // 12. No run for the issue is active: an active run means a retry, or an agent acting during its own approval.
+    if (readActiveRuns(directory).some((run) => run.issue === item.report.issue)) {
+      audit('refused', item.report.issue, { credential: session.credential, remote: remote ?? '', approval: id, reason: 'run_active' })
+      return refuse(409, 'run_active', `A run for ${item.report.issue} is active. Decide after it ends.`)
+    }
+    deciding.add(id)
+    let status = 200
+    let result: unknown
+    try {
+      const message = await decideApproval(directory, id, decision, {
+        by: 'person (console)', note: typeof note === 'string' ? note : undefined, channel: 'console', credential: session.credential, ...(remote ? { remote } : {}),
+        ...(overrides.beads ? { beads: overrides.beads } : {}),
+      })
+      const after = readApprovals(directory).find((entry) => entry.id === id)
+      result = { approval: { id, status: after?.status ?? 'approved', ...(after?.decidedAt ? { decidedAt: after.decidedAt } : {}), ...(after?.decidedBy ? { decidedBy: after.decidedBy } : {}), ...(after?.channel ? { channel: after.channel } : {}) }, message } satisfies DecideResponse
+    } catch (error) {
+      status = 502
+      result = { error: 'apply_failed', message: errorMessage(error) } satisfies ErrorResponse
+    } finally {
+      deciding.delete(id)
+    }
+    const text = JSON.stringify(result)
+    replays.set(replayKey, { at: now(), decision, status, body: text })
+    return send(status, text, 'application/json; charset=utf-8')
+  }
+
   // One poller feeds every v1 stream: it diffs a small snapshot of the state files and keeps the last 500 events.
   const buffer = new EventBuffer(500)
   const clients = new Set<ServerResponse>()
@@ -421,6 +645,7 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
   return {
     server,
     token,
+    ...(gate ? { approver: gate } : {}),
     get url() {
       return `http://127.0.0.1:${boundPort()}`
     },

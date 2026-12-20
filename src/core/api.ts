@@ -30,6 +30,48 @@ export interface HealthResponse {
 /** Every error answer: the status code carries the kind. */
 export interface ErrorResponse {
   error: string
+  /** Approver routes: the human reason, and for a refused code the attempts left or the seconds to wait. */
+  message?: string
+  remaining?: number
+  retryAfter?: number
+}
+
+/** The error codes of the approver routes (docs/CONSOLE-APPROVALS.md). */
+export type ApproverErrorCode =
+  | 'not_local' | 'approvals_disabled' | 'bad_request' | 'bad_origin' | 'no_session' | 'session_expired' | 'bad_csrf'
+  | 'issue_mismatch' | 'no_approval' | 'already_decided' | 'run_active' | 'rate_limited' | 'apply_failed'
+  | 'bad_code' | 'code_expired' | 'locked_out' | 'idempotency_mismatch'
+
+/** GET /api/v1/approver: never reveals the code or the session secret. */
+export interface ApproverResponse {
+  enabled: boolean
+  /** True when approvals are on but no session is active: the person must type the terminal code. */
+  locked: boolean
+  /** Why approvals are off, when they are. */
+  reason?: string
+  session?: { expiresAt: string }
+  channels: ['code']
+}
+
+/** POST /api/v1/approver/session, 200. The session secret travels only in the HttpOnly cookie. */
+export interface ApproverSessionResponse {
+  csrf: string
+  expiresAt: string
+  /** `session:` and 8 hex of the session id's hash, as the audit row records it. */
+  credential: string
+}
+
+/** POST /api/v1/approvals/{id}/decide, body. `issue` is the typed issue ID. */
+export interface DecideRequest {
+  decision: 'approve' | 'reject'
+  issue: string
+  note?: string
+}
+
+/** POST /api/v1/approvals/{id}/decide, 200. */
+export interface DecideResponse {
+  approval: Pick<Approval, 'id' | 'status' | 'decidedAt' | 'decidedBy' | 'channel'>
+  message: string
 }
 
 export type BoardResponse = Board

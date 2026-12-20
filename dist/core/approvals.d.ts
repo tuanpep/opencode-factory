@@ -1,4 +1,4 @@
-import type { Actor, Approval, ApprovalStatus, Clock, Report } from './types.ts';
+import type { Actor, Approval, ApprovalChannel, ApprovalStatus, Clock, Report } from './types.ts';
 export declare function readApprovals(directory: string): Approval[];
 export declare function pendingApprovals(directory: string): Approval[];
 export interface ApprovalRequest {
@@ -11,6 +11,7 @@ export declare function requestApproval(directory: string, { report, actor, extr
 export interface Settlement {
     by?: string | undefined;
     note?: string | undefined;
+    channel?: ApprovalChannel | undefined;
     now?: Clock;
 }
-export declare function settleApproval(directory: string, id: string, status: ApprovalStatus, { by, note, now }?: Settlement): Approval;
+export declare function settleApproval(directory: string, id: string, status: ApprovalStatus, { by, note, channel, now }?: Settlement): Approval;

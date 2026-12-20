@@ -45,6 +45,8 @@ export interface Actor {
   approvedBy?: string
 }
 
+export type ApprovalChannel = 'terminal' | 'console' | 'auto'
+
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'failed'
 
 export interface Approval {
@@ -56,6 +58,8 @@ export interface Approval {
   report: Report
   decidedAt?: string
   decidedBy?: string
+  /** Where the decision came from: a person's terminal, a person in the console, or Factory's own automation. */
+  channel?: ApprovalChannel
   note?: string
 }
 

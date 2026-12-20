@@ -1,4 +1,4 @@
-import { type Actor, type AppendEvent, type BeadsClient, type Clock, type Phase, type PhaseSpec, type RatingName, type Report, type ReportTool } from './types.ts';
+import { type Actor, type AppendEvent, type ApprovalChannel, type BeadsClient, type Clock, type Phase, type PhaseSpec, type RatingName, type Report, type ReportTool } from './types.ts';
 export declare const BOARD: Record<Phase, PhaseSpec>;
 export declare const PHASES: Phase[];
 export declare const OPEN_PHASES: Phase[];
@@ -43,5 +43,9 @@ export declare function parseVerdict(input: unknown): Verdict;
 export interface DecideOptions extends Omit<MoveOptions, 'actor' | 'extra'> {
     by?: string;
     note?: string | undefined;
+    /** Audit fields: where the decision came from, what credential proved it (never a secret), and the client address. */
+    channel?: ApprovalChannel;
+    credential?: string;
+    remote?: string;
 }
-export declare function decideApproval(directory: string, id: string, decision: unknown, { by, note, ...options }?: DecideOptions): Promise<string>;
+export declare function decideApproval(directory: string, id: string, decision: unknown, { by, note, channel, credential, remote, ...options }?: DecideOptions): Promise<string>;

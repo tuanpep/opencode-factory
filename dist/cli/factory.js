@@ -5,6 +5,7 @@ import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { approverDir, approverFingerprint, checkApproverDir } from '../core/approver.js';
+import { parseApproveFrom } from '../core/approver-session.js';
 import { pendingApprovals } from '../core/approvals.js';
 import { channelEnabled, channelRequest } from '../core/channel.js';
 import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.js';
@@ -44,7 +45,7 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
 
 Every phase run (auto, daemon, run) takes one of this machine's run slots: maxRuns in factory.json (default 2;
 FACTORY_MAX_RUNS overrides it on one machine).
-  factory serve [--port 4477] [--host addr] [--token-file path]
+  factory serve [--port 4477] [--host addr] [--token-file path] [--approvals [--approve-from addr]...]
                                              local JSON and SSE API under /api/v1 for the Factory Console (the
                                              board); without --port it takes the next free port. --host 0.0.0.0
                                              also answers on this machine's addresses (WSL NAT, or a VPN that
@@ -112,6 +113,8 @@ const options = {
     port: { type: 'string' },
     host: { type: 'string' },
     'token-file': { type: 'string' },
+    approvals: { type: 'boolean' },
+    'approve-from': { type: 'string', multiple: true },
     since: { type: 'string' },
     by: { type: 'string' },
     json: { type: 'boolean' },
@@ -522,7 +525,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             const answer = await ask(`${command === 'approve' ? 'Approve' : 'Reject'} ${report.issue}: ${report.phase} → ${report.to} (${report.outcome})? Type the issue ID to confirm: `);
             if (answer !== report.issue)
                 throw new Error('Not confirmed; nothing changed.');
-            return decideApproval(directory, id, command, { by: 'person (terminal)', note: values.note });
+            return decideApproval(directory, id, command, { by: 'person (terminal)', note: values.note, channel: 'terminal', credential: 'tty' });
         }
         case 'daemon': {
             if (env.FACTORY_RUN)
@@ -539,14 +542,39 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             return 'Daemon stopped.';
         }
         case 'serve': {
-            let approverPin; // pinned for the approvals endpoint (of-r1t.2)
             if (env.FACTORY_RUN)
                 throw new Error('A phase run cannot start the API server.');
+            if (values['approve-from'] && !values.approvals)
+                throw new Error('--approve-from needs --approvals.');
+            const approveFrom = parseApproveFrom(values['approve-from'] ?? []);
             const port = values.port === undefined ? 4477 : Number(values.port);
             if (!Number.isInteger(port) || port < 0 || port > 65535)
                 throw new Error('--port must be a port number from 0 to 65535.');
             const tokenFile = values['token-file'] ? resolveTokenFile(resolve(values['token-file'])) : undefined;
-            const web = createApiServer(directory, { port, portAttempts: values.port === undefined ? 20 : 1, ...(values.host ? { host: values.host } : {}), ...(tokenFile ? { token: tokenFile.token } : {}) });
+            // Console approvals (docs/CONSOLE-APPROVALS.md): only at a terminal a person watches, with a safe approver directory.
+            const approver = approverDir(env);
+            const toplevel = runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory;
+            let approvalsOff = values.approvals ? undefined : 'Approvals are off. Start factory serve --approvals at an interactive terminal.';
+            if (values.approvals && !interactive(env))
+                approvalsOff = 'Approvals are off: factory serve has no interactive terminal (stdin and stdout must be a TTY), so a code could not be shown only to the person.';
+            if (values.approvals && !approvalsOff)
+                approvalsOff = checkApproverDir(approver, { repoToplevel: toplevel, worktreeRoot: worktreeRoot(toplevel) });
+            const approverPin = !approvalsOff && values.approvals ? approverFingerprint(approver) : undefined;
+            const approvals = approvalsOff
+                ? { enabled: false, reason: approvalsOff }
+                : {
+                    enabled: true,
+                    approveFrom,
+                    // The terminal is the only place the code goes. It is never logged or sent to the API.
+                    onCode: (code, expiresAt) => process.stdout.write(`\nApprovals unlock code: ${code.slice(0, 4)}-${code.slice(4)}  (type it into the Console; valid until ${expiresAt.toLocaleTimeString()}, one use)\n`),
+                    check: () => {
+                        const problem = checkApproverDir(approver, { repoToplevel: toplevel, worktreeRoot: worktreeRoot(toplevel) });
+                        if (problem)
+                            return `Approvals are off: approver directory: ${problem}`;
+                        return approverPin !== undefined && approverFingerprint(approver) !== approverPin ? 'Approvals are off: the approver directory changed while serving. Restart factory serve.' : undefined;
+                    },
+                };
+            const web = createApiServer(directory, { port, portAttempts: values.port === undefined ? 20 : 1, approvals, ...(values.host ? { host: values.host } : {}), ...(tokenFile ? { token: tokenFile.token } : {}) });
             await web.listen();
             const [first, ...others] = web.urls;
             const lines = [
@@ -563,21 +591,18 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             else
                 lines.push(`Token: ${web.token} (send as Authorization: Bearer; pass --token-file so the Console can read it).`);
             lines.push('The token is the only key to the API; do not share it. Ctrl-C stops the server.');
-            // Approvals are not built yet. A bad approver directory is only a warning for now; the fingerprint is pinned for later.
-            const approver = approverDir(env);
-            if (existsSync(approver)) {
-                const toplevel = runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory;
-                const problem = checkApproverDir(approver, { repoToplevel: toplevel, worktreeRoot: worktreeRoot(toplevel) });
-                if (problem)
-                    lines.push(`Warning: approver directory: ${problem} Console approvals will refuse it.`);
-                else
-                    approverPin = approverFingerprint(approver);
-            }
+            if (values.approvals)
+                lines.push(approvalsOff ? `${approvalsOff} The API is read-only; decide with factory approve at a terminal.` : `Approvals are on: the Console can approve or reject after you type the unlock code printed below. ${approveFrom.length ? `Also allowed from ${approveFrom.join(', ')} (the session cookie travels in clear over plain HTTP).` : 'Local clients only.'}`);
             console.log(lines.join('\n'));
+            // A first code now, then a fresh one when it expires, is burned, or a session ends.
+            const ticker = web.approver ? setInterval(() => web.approver?.tick(), 5000) : undefined;
+            ticker?.unref();
+            web.approver?.tick();
             await new Promise((done) => {
                 process.once('SIGINT', () => done());
                 process.once('SIGTERM', () => done());
             });
+            clearInterval(ticker);
             web.server.close();
             return 'Server stopped.';
         }

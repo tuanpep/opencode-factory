@@ -36,6 +36,7 @@ export interface Actor {
     agent?: string;
     approvedBy?: string;
 }
+export type ApprovalChannel = 'terminal' | 'console' | 'auto';
 export type ApprovalStatus = 'pending' | 'approved' | 'rejected' | 'failed';
 export interface Approval {
     id: string;
@@ -46,6 +47,8 @@ export interface Approval {
     report: Report;
     decidedAt?: string;
     decidedBy?: string;
+    /** Where the decision came from: a person's terminal, a person in the console, or Factory's own automation. */
+    channel?: ApprovalChannel;
     note?: string;
 }
 /** One line of events.jsonl. Station events use `ts`; board events use `at`. */

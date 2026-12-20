@@ -291,7 +291,7 @@ export async function autoTick(rt: Runtime): Promise<TickResult> {
       // Full auto: decide it now; the next pass sees the issue closed or canceled.
       for (const approval of mine) {
         try {
-          await decideApproval(rt.directory, approval.id, 'approve', { by: `${AUTO_AGENT} (autoApprove)`, beads: rt.beads })
+          await decideApproval(rt.directory, approval.id, 'approve', { by: `${AUTO_AGENT} (autoApprove)`, channel: 'auto', credential: 'none', beads: rt.beads })
           rt.log(`${child.issue}: approved ${approval.report.phase} → ${approval.report.outcome} (autoApprove).`)
         } catch (error) {
           hold(rt, child, `${approval.report.phase} → ${approval.report.outcome} could not be applied: ${errorMessage(error)}`, 'failure', { retry: true })

@@ -9,6 +9,7 @@ import {
   isRecord,
   type Actor,
   type AppendEvent,
+  type ApprovalChannel,
   type BeadsClient,
   type Clock,
   type Phase,
@@ -294,30 +295,35 @@ export function parseVerdict(input: unknown): Verdict {
 export interface DecideOptions extends Omit<MoveOptions, 'actor' | 'extra'> {
   by?: string
   note?: string | undefined
+  /** Audit fields: where the decision came from, what credential proved it (never a secret), and the client address. */
+  channel?: ApprovalChannel
+  credential?: string
+  remote?: string
 }
 
 // A person's decision on a pending approval. Approving re-checks the phase and applies the recorded move.
-export async function decideApproval(directory: string, id: string, decision: unknown, { by = 'person', note, ...options }: DecideOptions = {}): Promise<string> {
+export async function decideApproval(directory: string, id: string, decision: unknown, { by = 'person', note, channel, credential, remote, ...options }: DecideOptions = {}): Promise<string> {
   const item = pendingApprovals(directory).find((entry) => entry.id === id)
   if (!item) throw new Error(`No pending approval ${id}.`)
   const { report } = item
   const appendEvent = options.appendEvent ?? appendFactoryEvent
   const at = () => (options.now ?? (() => new Date()))().toISOString()
+  const audit = { ...(channel ? { channel } : {}), ...(credential ? { credential } : {}), ...(remote ? { remote } : {}) }
   if (decision === 'reject') {
-    settleApproval(directory, id, 'rejected', { by, note })
+    settleApproval(directory, id, 'rejected', { by, note, channel })
     appendEvent(directory, {
       at: at(), issue: report.issue, session: item.actor?.session ?? 'cli', agent: by, source: 'approval',
-      phase: report.phase, outcome: report.outcome, approval: id, status: 'rejected', ...(note ? { reason: note } : {}),
+      phase: report.phase, outcome: report.outcome, approval: id, status: 'rejected', ...audit, ...(note ? { reason: note } : {}),
     })
     return `Rejected ${report.phase} → ${report.outcome} for ${report.issue}; it stays in ${report.phase}.`
   }
   if (decision !== 'approve') throw new Error('Decide with approve or reject.')
   try {
-    const message = await moveIssue(directory, report, { ...options, appendEvent, actor: { ...item.actor, approvedBy: by }, extra: { ...item.extra, approval: id } })
-    settleApproval(directory, id, 'approved', { by, note })
+    const message = await moveIssue(directory, report, { ...options, appendEvent, actor: { ...item.actor, approvedBy: by }, extra: { ...item.extra, approval: id, ...audit } })
+    settleApproval(directory, id, 'approved', { by, note, channel })
     return message
   } catch (error) {
-    settleApproval(directory, id, 'failed', { by, note: errorMessage(error) })
+    settleApproval(directory, id, 'failed', { by, note: errorMessage(error), channel })
     throw error
   }
 }

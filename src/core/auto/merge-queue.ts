@@ -128,7 +128,7 @@ export async function finish(rt: Runtime, state: AutoState, child: ChildState, a
   save(rt)
   removeWorktree(rt.toplevel, child.worktree, child.branch)
   if (approval && !closed) {
-    await decideApproval(rt.directory, approval.id, 'approve', { by: `factory auto (epic ${state.epic} approved by ${state.approvedBy})`, beads: rt.beads })
+    await decideApproval(rt.directory, approval.id, 'approve', { by: `factory auto (epic ${state.epic} approved by ${state.approvedBy})`, channel: 'auto', credential: 'none', beads: rt.beads })
   }
 }
 
@@ -151,7 +151,7 @@ async function sendBack(
   } else if (closed || !approval) {
     return hold(rt, child, `the closed issue did not merge: ${finding.slice(0, 600)}`)
   } else {
-    await decideApproval(rt.directory, approval.id, 'reject', { by: AUTO_AGENT, note: finding.slice(0, 1000), beads: rt.beads })
+    await decideApproval(rt.directory, approval.id, 'reject', { by: AUTO_AGENT, note: finding.slice(0, 1000), channel: 'auto', credential: 'none', beads: rt.beads })
     const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'request-changes', reason: 'The reviewed change did not land on the epic branch.', blocking: [finding.slice(0, 1000)], summary: finding })
     await moveIssue(rt.directory, report, { beads: rt.beads, actor: autoActor, extra })
   }

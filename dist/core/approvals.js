@@ -39,7 +39,7 @@ export function requestApproval(directory, { report, actor = {}, extra = {}, now
 }
 const SETTLED = ['approved', 'rejected', 'failed'];
 // Marks a pending approval decided. Returns the record; the caller applies the move for an approval.
-export function settleApproval(directory, id, status, { by, note, now = () => new Date() } = {}) {
+export function settleApproval(directory, id, status, { by, note, channel, now = () => new Date() } = {}) {
     if (!SETTLED.includes(status))
         throw new Error(`Unknown approval status: ${status}`);
     const list = readApprovals(directory);
@@ -48,7 +48,7 @@ export function settleApproval(directory, id, status, { by, note, now = () => ne
         throw new Error(`No approval ${id}.`);
     if (item.status !== 'pending' && status !== 'failed')
         throw new Error(`Approval ${id} is already ${item.status}.`);
-    Object.assign(item, { status, decidedAt: now().toISOString(), ...(by ? { decidedBy: by } : {}), ...(note ? { note } : {}) });
+    Object.assign(item, { status, decidedAt: now().toISOString(), ...(by ? { decidedBy: by } : {}), ...(channel ? { channel } : {}), ...(note ? { note } : {}) });
     writeApprovals(directory, list);
     return item;
 }
