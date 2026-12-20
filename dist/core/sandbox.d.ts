@@ -18,6 +18,13 @@ export interface BwrapOptions {
     worktree: string;
     /** The repository's common Git directory. `factory/` is hidden; `hooks`, `config`, and `info` are read-only. */
     gitCommonDir: string;
+    /**
+     * The checkout's own Git directory: `<common>/worktrees/<name>` for a linked worktree, the common directory itself
+     * for the main checkout. Default: the common directory.
+     */
+    gitDir?: string | undefined;
+    /** The branch the run commits on, such as `refs/heads/factory/app-1`. Omit for a detached HEAD. Its ref is the only one the run can move. */
+    branch?: string | undefined;
     home: string;
     /** The directory holding the channel socket, bound read-write at the same path. */
     channelDir?: string | undefined;
@@ -36,7 +43,11 @@ export interface BwrapOptions {
     hide?: readonly string[];
     exists?: (path: string) => boolean;
     isDirectory?: (path: string) => boolean;
+    /** The names in a directory; tests replace it. */
+    list?: (path: string) => string[];
 }
+/** Creates what the binds above name, so bwrap can bind it: the branch's ref and reflog directories, HEAD's reflog, and `factory/`. */
+export declare function prepareRefPaths(gitCommonDir: string, branch: string | undefined): void;
 /**
  * The bwrap arguments, without the program name and without the `--` and the runner. Bind order matters: tmpfs
  * first, then read-only binds, then read-write binds, then the paths hidden or made read-only again on top.

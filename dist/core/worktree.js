@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { tryGit } from './git.js';
+import { noteRefMove } from './refs.js';
 export function runGit(cwd, args, { timeout = 120000 } = {}) {
     const result = spawnSync('git', args, { cwd, encoding: 'utf8', timeout, windowsHide: true });
     return { ok: !result.error && result.status === 0, stdout: result.stdout ?? '', stderr: `${result.stderr ?? ''}${result.error ? result.error.message : ''}` };
@@ -60,7 +61,9 @@ export function commitAll(worktree, message) {
         mustGit(worktree, ['commit', '--no-edit']);
     else if (staged)
         mustGit(worktree, ['commit', '-m', message]);
-    return mustGit(worktree, ['rev-parse', 'HEAD']).trim();
+    const head = mustGit(worktree, ['rev-parse', 'HEAD']).trim();
+    noteRefMove(worktree);
+    return head;
 }
 /** Files the child changed since it forked from `base` (three-dot diff). */
 export function changedFiles(cwd, base, head) {
@@ -93,7 +96,10 @@ export function mergeInto(path, head, message) {
 }
 /** Moves a branch only if it still points at `expected`. */
 export function moveBranch(cwd, branch, next, expected) {
-    return runGit(cwd, ['update-ref', `refs/heads/${branch}`, next, expected]).ok;
+    const moved = runGit(cwd, ['update-ref', `refs/heads/${branch}`, next, expected]).ok;
+    if (moved)
+        noteRefMove(cwd, `refs/heads/${branch}`);
+    return moved;
 }
 // Path globs: `**` crosses folders, `*` and `?` stay inside one. A glob without a slash matches at any depth.
 export function globToRegExp(glob) {

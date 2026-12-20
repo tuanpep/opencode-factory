@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join, resolve } from 'node:path';
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIssueID, readBeadsIssue } from './beads.js';
 import { BOARD, phaseOf } from './board.js';
@@ -17,7 +17,8 @@ import { machineRunSlots, RunSlotsBusyError } from './slots.js';
 import { phaseEnvironment } from './run-env.js';
 import { approverDir } from './approver.js';
 import { holdoutReach, resolveHoldoutPath } from './holdout.js';
-import { bwrapArgs, decideSandbox, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand } from './sandbox.js';
+import { bwrapArgs, decideSandbox, prepareRefPaths, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand } from './sandbox.js';
+import { currentBranchRef, describeProblems, findMovedRefs, looseSiblings, ownGitDir, restoreRefs, snapshotRefs } from './refs.js';
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.js';
 import { sanitizeIssueText } from './untrusted.js';
@@ -482,6 +483,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
         };
         let sandboxArgs;
+        const ownBranch = currentBranchRef(workdir);
         let store;
         if (config.sandbox.mode === 'bwrap' && sandbox.mode === 'none')
             appendFileSync(logPath, `factory: sandbox "bwrap" was not used (${sandbox.reason}); this run is not isolated.\n`);
@@ -503,8 +505,19 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
                 }
                 catch { }
             }
+            const gitCommonDir = dirname(factoryStatePath(directory, ''));
+            // The run's own Git directory and branch are the only parts of the common directory it can write (of-gci.9).
+            const ownDir = ownGitDir(workdir);
+            const gitDir = ownDir && safeReal(ownDir) !== safeReal(gitCommonDir) ? join(gitCommonDir, 'worktrees', basename(ownDir)) : gitCommonDir;
+            try {
+                prepareRefPaths(gitCommonDir, ownBranch);
+                looseSiblings(directory, ownBranch);
+            }
+            catch (error) {
+                appendFileSync(logPath, `factory: could not prepare the branch's ref directories (${errorMessage(error)}).\n`);
+            }
             sandboxArgs = bwrapArgs({
-                worktree: resolve(workdir), gitCommonDir: dirname(factoryStatePath(directory, '')), home,
+                worktree: resolve(workdir), gitCommonDir, gitDir, branch: ownBranch, home,
                 ...(channel && process.platform !== 'win32' ? { channelDir: dirname(channel.socketPath) } : {}),
                 ...(store ? { store, dataDir } : {}),
                 configDir: runEnv.OPENCODE_CONFIG_DIR || join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode'),
@@ -515,6 +528,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             });
         }
         const before = snapshotFactoryState(directory);
+        const refsBefore = snapshotRefs(directory);
         const result = await (overrides.spawn ?? spawnRunner)(runner, {
             prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
             eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
@@ -529,13 +543,19 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         await channel?.close();
         // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
         const tampered = await findTampering(directory, before);
+        // Nor may it move a branch other than its own, which would defeat the merge queue: see refs.ts.
+        const refProblems = refsBefore ? findMovedRefs(directory, refsBefore, { own: ownBranch, excuse: otherRunBranches(directory, id) }) : undefined;
+        if (refProblems && (refProblems.moved.length > 0 || refProblems.worktrees.length > 0)) {
+            const failed = restoreRefs(directory, refProblems.moved);
+            tampered.push(...describeProblems(refProblems).map((line) => `git: ${line}${failed.some((ref) => line.startsWith(`${ref} `)) ? ' NOT RESTORED' : ''}`));
+        }
         const hostActivity = readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id)));
         const usage = runUsage(result.activity, hostActivity);
         // The session's own error, such as OpenCode failing to write its database, says more than the exit code.
         const sessionError = result.activity?.error ?? hostActivity?.error;
         if (tampered.length > 0) {
             restoreApprovals(directory, before);
-            const reason = `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored and approvals.json was restored; a person must look at ${issueID}.`;
+            const reason = `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored, approvals.json was restored, and moved branches were put back; a person must look at ${issueID}.`;
             const run = {
                 id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(), exit: result.exit, timedOut: result.timedOut,
                 error: reason, result: 'tampered', log: logPath, ...sandboxFields, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
@@ -578,6 +598,26 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         freeSlot?.();
         unlock();
     }
+}
+const safeReal = (path) => {
+    try {
+        return realpathSync(path);
+    }
+    catch {
+        return resolve(path);
+    }
+};
+// The branches other active runs have checked out: those runs commit to them while this one works.
+function otherRunBranches(directory, id) {
+    const branches = [];
+    for (const run of readActiveRuns(directory)) {
+        if (run.id === id)
+            continue;
+        const branch = currentBranchRef(run.workdir);
+        if (branch)
+            branches.push(branch);
+    }
+    return branches;
 }
 // The first line bwrap itself wrote to the log (`bwrap: ...`), if any.
 function readBwrapError(logPath) {

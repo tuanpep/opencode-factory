@@ -5,6 +5,7 @@ import { commandEnv, runCommand } from '../stations.js';
 import { appendFactoryEvent } from '../state.js';
 import { errorMessage } from '../types.js';
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.js';
+import { noteRefMove } from '../refs.js';
 import { checkedOutBranches, mergeInto, moveBranch, mustGit, resetIntegration, revParse, runGit } from '../worktree.js';
 import { realAutoBeads, autoActor, readAutoState, saveAutoState, commandNotFound, describeAuto } from './epic-state.js';
 /** The pull request body: the epic, each child and the commit it landed as, and the check that gated every merge. */
@@ -212,6 +213,8 @@ export async function syncWithBase({ directory, toplevel, state, config, git, ru
     const merged = mustGit(dir, ['rev-parse', 'HEAD']).trim();
     if (!inPlace && !moveBranch(toplevel, state.branch, merged, tip))
         return skip(`${state.branch} moved during the merge.`);
+    if (inPlace)
+        noteRefMove(inPlace);
     const reason = `Merged ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} at ${merged.slice(0, 12)}${integrate.length ? `; \`${integrate.join(' ')}\` passed on the result` : ''}.`;
     shipEvent('ship-base-merged', reason, { commit: merged });
     log(`${state.epic}: ${reason}`);

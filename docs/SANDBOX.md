@@ -98,7 +98,12 @@ The root is read-only. Then tmpfs hides `/home`, `/root`, `/mnt`, `/media`, and 
 | `/tmp`, `/var/tmp` | tmpfs | Nothing shared with other runs |
 | `$HOME` | tmpfs | Hides everything in it |
 | The run's worktree (`workdir`) | read-write | The agent's work |
-| The repository's common git directory, except below | read-write | `git add`, `git commit`, and refs in a linked worktree live there (`objects/`, `refs/`, `worktrees/<name>/`, `index`) |
+| The repository's common git directory | read-only | A run must not move other branches' refs, rewrite `packed-refs`, or delete other worktrees' metadata (of-gci.9) |
+| `<common>/objects` | read-write | Objects are content-addressed, so a write cannot change another branch |
+| `<common>/worktrees/<name>` (the run's own, a linked worktree) | read-write | HEAD, index, reflog, and locks for that worktree |
+| The directories of the run's branch ref and reflog (`refs/heads/factory/` and `logs/refs/heads/factory/` for `factory/<issue>`) | read-write, with every other entry already there bound read-only again | Git creates `<ref>.lock` next to the ref, so the parent directory must be writable. Bound-over neighbours cannot be replaced or deleted. Before the run Factory writes a loose file for each packed-only neighbour so it is covered too. A brand new loose ref in that directory cannot be stopped by a bind; the ref snapshot after the run catches it |
+| `<common>/packed-refs` | read-only | Git writes a loose ref for the run's branch |
+| Main checkout (no linked worktree): the common git directory | read-write, with `refs`, `logs`, `packed-refs`, `worktrees` read-only on top | HEAD, index, and locks sit at its top. The current branch's two directories and `logs/HEAD` are writable again. A run can still switch the main checkout's branch (HEAD) |
 | `<common git dir>/factory` | hidden (empty tmpfs) | Factory state is not visible, not just read-only |
 | `<common git dir>/hooks`, `<common git dir>/config`, `<common git dir>/info` | read-only | A hook or a config key (`core.hooksPath`, `core.fsmonitor`, an alias, `core.sshCommand`) runs later in Factory's own process, so the agent must not plant one |
 | `~/.config/opencode` | read-only | Agents, skills, plugin list, `opencode.json` |
@@ -307,7 +312,7 @@ The existing children, in order:
 | Scope | Wrap the whole `opencode run` process |
 | Modes | `none`, `bwrap` (Linux and WSL2, first), `container` (later); fall back to `none` with a warning, or refuse with `sandbox.required` |
 | Root and home | Read-only root, tmpfs over `/home`, `/mnt`, `/root`, `$HOME`; bind back by name |
-| Git directory | Writable except `factory/` (hidden), `hooks`, `config`, `info` (read-only) |
+| Git directory | Read-only, except `objects/`, the run's own worktree directory, and its branch's ref and reflog directories; `factory/` hidden, `hooks`, `config`, `info`, `packed-refs` read-only (of-gci.9) |
 | OpenCode store | A fresh per-run store; the config read-only; the cache as an overlay |
 | Network | Start with `full`; target `provider` through a Unix-socket CONNECT proxy and an in-sandbox forwarder; `setup` stays outside |
 | State channel | A per-run Unix-socket HTTP server in `runPhase`, bearer token, bound to the run's issue and role, used by the CLI and the plugin tools |
@@ -320,7 +325,7 @@ The existing children, in order:
 `sandbox: "bwrap"` with `network: "full"` is built: `src/core/sandbox.ts` (argv, probe, decision, store seed), `parseSandbox` in `src/core/config.ts`, the wrap and run-record fields in `runPhase`, the probe in `scripts/check-host.mjs`, and `scripts/factory-sandbox.test.mjs`. Differences from the design above:
 
 - **Credential seed.** Not `auth.json`: the credentials are in `opencode.db`, so the per-run store is seeded with `opencode auth export | opencode auth import --standalone` in memory (open question 2 answered). The store is `<common git dir>/factory/runs/<run>.data/`, mode 0700, bound over `<XDG_DATA_HOME or ~/.local/share>/opencode`. It is removed after a run that reported an outcome and kept after one that did not, so a kept store holds the credentials until deleted. `factory prune` does not exist yet.
-- **Bound paths.** Read-only: the config directory (`OPENCODE_CONFIG_DIR` or `<XDG_CONFIG_HOME>/opencode`), PATH entries and the Node and OpenCode binary directories that sit under a hidden path, the Factory package, the real target of `/etc/resolv.conf` when it points into `/mnt` (WSL2: `/mnt/wsl/resolv.conf`, so `/mnt/wsl` shows as an empty directory), and `sandbox.readOnly`. Overlay: the OpenCode cache. Read-write: the worktree, the common Git directory, the channel socket directory (same path as on the host), and `sandbox.readWrite`. Then `.git/factory` is a tmpfs, `.git/hooks`, `.git/config`, and `.git/info` are read-only, and the holdout and approver paths are hidden with a tmpfs (they are under the read-only root otherwise, so "not mounting" is not enough outside `$HOME`).
+- **Bound paths.** Read-only: the config directory (`OPENCODE_CONFIG_DIR` or `<XDG_CONFIG_HOME>/opencode`), PATH entries and the Node and OpenCode binary directories that sit under a hidden path, the Factory package, the real target of `/etc/resolv.conf` when it points into `/mnt` (WSL2: `/mnt/wsl/resolv.conf`, so `/mnt/wsl` shows as an empty directory), and `sandbox.readOnly`. Overlay: the OpenCode cache. Read-write: the worktree, the run's own parts of the common Git directory (see the bind table), the channel socket directory (same path as on the host), and `sandbox.readWrite`. Then `.git/factory` is a tmpfs, `.git/hooks`, `.git/config`, and `.git/info` are read-only, and the holdout and approver paths are hidden with a tmpfs (they are under the read-only root otherwise, so "not mounting" is not enough outside `$HOME`).
 - **Flags.** `--cap-drop ALL`, `--unshare-pid`, `--unshare-ipc`, `--unshare-uts`, `--unshare-cgroup-try`, `--new-session`, `--die-with-parent`, `--chdir <worktree>`. The environment is the already scrubbed run environment; `--clearenv` is not used.
 - **Config is read-only, so the plugin cannot install its assets inside the run.** Load the plugin once unsandboxed first (the real-host test does this). Without that, the run fails with `Agent not found: "factory-run-<phase>"`.
 - **Start failure.** The probe runs before the run: with `required` the run is refused before it locks anything; otherwise it falls back and logs why. If bwrap itself fails after the probe, its first `bwrap: ...` line becomes the run's error.
@@ -336,3 +341,9 @@ These need a real run before the matching issue can finish.
 4. Can the per-run session be imported into the user's own store for the console launcher? (backlog 8)
 5. Does `systemd-run --user --scope -p MemoryMax` enforce a limit on WSL2 (cgroup v2 delegation)? (`of-gci.4`)
 6. Do GitHub's `ubuntu-latest` runners allow `bwrap` after the AppArmor sysctl? (new B)
+
+### Ref backstop (of-gci.9)
+
+`runPhase` snapshots refs/heads and refs/tags (name and object), the `packed-refs` hash, and the `worktrees/` names before a run (`src/core/refs.ts`). After the run it lists each ref that moved or vanished, except the run's own branch, the branches other active runs have checked out, and refs Factory moved itself (`.git/factory/ref-moves.jsonl`, written by `moveBranch`, `commitAll`, and the in-place base merge). Any hit makes the run `tampered`: the refs are put back with `git update-ref` and named in the event. A deleted worktree directory is reported, not restored. New refs are not flagged. It works with `sandbox: none`.
+
+Observed with real git 2.x in a linked worktree: `git add` and `git commit` write only objects, the worktree's `index`, `COMMIT_EDITMSG`, `ORIG_HEAD`, `HEAD`, and `logs/HEAD` under `worktrees/<name>/`, the branch's loose ref and its `.lock`, and its reflog. Git also tries `packed-refs.lock` for a pseudo-ref delete and prints `error: Unable to create '.../packed-refs.lock'`; the commit still succeeds (exit 0). The detached `git maintenance run --auto` fails the same way and harmlessly.

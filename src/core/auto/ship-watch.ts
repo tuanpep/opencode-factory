@@ -5,6 +5,7 @@ import { commandEnv, runCommand } from '../stations.ts'
 import { appendFactoryEvent } from '../state.ts'
 import { errorMessage, type Clock } from '../types.ts'
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.ts'
+import { noteRefMove } from '../refs.ts'
 import { checkedOutBranches, mergeInto, moveBranch, mustGit, resetIntegration, revParse, runGit } from '../worktree.ts'
 import { type AutoState, type BaseSync, type AutoBeads, realAutoBeads, type Log, type AutoDeps, autoActor, readAutoState, saveAutoState, commandNotFound, describeAuto } from './epic-state.ts'
 
@@ -227,6 +228,7 @@ export async function syncWithBase({ directory, toplevel, state, config, git, ru
   }
   const merged = mustGit(dir, ['rev-parse', 'HEAD']).trim()
   if (!inPlace && !moveBranch(toplevel, state.branch, merged, tip)) return skip(`${state.branch} moved during the merge.`)
+  if (inPlace) noteRefMove(inPlace)
   const reason = `Merged ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} at ${merged.slice(0, 12)}${integrate.length ? `; \`${integrate.join(' ')}\` passed on the result` : ''}.`
   shipEvent('ship-base-merged', reason, { commit: merged })
   log(`${state.epic}: ${reason}`)
