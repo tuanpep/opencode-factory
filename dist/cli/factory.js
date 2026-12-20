@@ -17,6 +17,7 @@ import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse
 import { intakeIssue, parseFactoryIntake } from '../core/intake.js';
 import { runHealth } from '../core/monitor.js';
 import { runPhase } from '../core/runner.js';
+import { auditLogs } from '../core/state.js';
 import { formatStats, parseSince, readStats } from '../core/stats.js';
 import { runFix, runRepro } from '../core/stations.js';
 import { errorMessage } from '../core/types.js';
@@ -31,6 +32,7 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
   factory status                             show the board, pending approvals, and recent runs
   factory stats [--since 7d] [--by phase|day] [--json]
                                              run counts, durations, outcomes, attempts, cost, rework, and lead time
+  factory audit                              verify the hash chain of events.jsonl and runs.jsonl; exit 1 on a break
   factory approvals                          list approvals waiting for a person
   factory approve <approval> [--note text]   approve a pending move (interactive terminal only)
   factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
@@ -445,6 +447,13 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 throw new Error('--by must be phase or day.');
             const stats = readStats(directory, { since: parseSince(values.since), by });
             return values.json ? JSON.stringify(stats, null, 2) : formatStats(stats);
+        }
+        case 'audit': {
+            const { events, runs } = auditLogs(directory);
+            const describe = (name, result) => `${name}: ${result.status}${result.line ? ` (first bad line ${result.line})` : ''}`;
+            if (events.status === 'broken' || runs.status === 'broken')
+                process.exitCode = 1;
+            return `${describe('events.jsonl', events)}\n${describe('runs.jsonl', runs)}`;
         }
         case 'approvals': {
             const list = pendingApprovals(directory);

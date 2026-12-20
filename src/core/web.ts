@@ -13,7 +13,7 @@ import { cachedBeads, collectCapacity, collectEpic, collectIssue, epicSummaries,
 import { readRuns } from './runner.ts'
 import { parseSince, readStats } from './stats.ts'
 import { readRunTrace } from './trace.ts'
-import { readFactoryEvents } from './state.ts'
+import { auditLogs, readFactoryEvents } from './state.ts'
 import { errorCode, errorMessage, type Approval, type FactoryEvent, type RunRecord } from './types.ts'
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/
@@ -223,7 +223,7 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
       switch (parts[0]) {
         case 'health':
           if (parts.length !== 1) break
-          return json(200, { version: API_VERSION, factory: packageVersion, stateDir: stateDir() !== undefined, time: new Date().toISOString() } satisfies HealthResponse)
+          return json(200, { version: API_VERSION, factory: packageVersion, stateDir: stateDir() !== undefined, audit: stateDir() !== undefined ? { events: auditLogs(directory).events.status, runs: auditLogs(directory).runs.status } : { events: 'unchained', runs: 'unchained' }, time: new Date().toISOString() } satisfies HealthResponse)
         case 'board':
           if (parts.length !== 1) break
           return json(200, await loadBoard(directory))

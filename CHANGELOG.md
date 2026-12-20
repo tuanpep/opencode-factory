@@ -6,6 +6,8 @@
 
 - `factory-fix` re-proves the fix on its final change. In a temporary worktree at the repro base it applies only the test files and expects the receipt's test to fail, then applies the whole change and expects it to pass. The fix receipt records `reproof: { withoutFix, withFix, at }`. A test that passes without the source change makes the verdict `unproven`. A change with only test files records `reproof: { skipped }`.
 
+- `factory audit` verifies the hash chain of `events.jsonl` and `runs.jsonl` and exits 1 on a break. `GET /api/v1/health` carries `audit: { events, runs }` (`ok`, `broken`, or `unchained`).
+
 ### Fixed
 
 - Intake claims a Beads issue atomically (`bd update --claim`), then re-reads its dependencies. If a blocking dependency opened between the ready check and the claim, Factory releases the claim (open, unassigned) and does not intake the issue. A building run (`factory run`, the daemon) now refuses to start, and records a `not-ready` event with the reason, when no test command is configured, no approved planning outcome exists, or, on the first build in the main checkout, the checkout is dirty.
@@ -16,6 +18,8 @@
 - A phase run that changes Factory's state by writing it directly is detected and refused. Before each run Factory hashes `approvals.json` and every receipt and records the length and hash of `events.jsonl` and `runs.jsonl`. After it, `approvals.json` and receipts must still match the snapshot or the last hash a Factory writer recorded in the new `.git/factory/writes.jsonl` ledger, and the logs may only grow. On a mismatch the run is recorded as the new result `tampered`, `approvals.json` is restored, a `tampered` event names the files, the run's outcome is ignored, and the issue is held (attempts read as 99) until a person runs it by hand. The ledger is a plain file, so an agent that also forges it is not caught; the sandbox work covers that. The four `factory-run-*` agents now deny edits to `.git/*` and `.factory/*` (planning keeps `.factory/plans/*`).
 
 - Hard guards hold even under `autoApprove`. The new `hardGuardedPaths` setting defaults to `.github/workflows/**`, `.github/actions/**`, `factory.json`, `.opencode/**`, and `.beads/**`. A project's list extends the defaults; `"!<pattern>"` removes one. A child that changes these always holds for a person with a reason starting "hard guard:", and `factory auto <epic> --release <issue>` still releases it. Ship refuses to push an epic branch whose diff against the base touches a hard guard at content no person released. The approval and run prompt text name the hard guards.
+
+- `events.jsonl` and `runs.jsonl` are hash-chained: each new line carries `prev`, the SHA-256 of the previous line (`genesis` for the first, or the first after an unchained line, so old logs keep working). Appends take a short lock file. An edit to a middle line breaks the next link and `factory audit` names it. The chain detects edits only: anyone who can write the file can rewrite every later line and recompute it.
 
 ### Changed
 

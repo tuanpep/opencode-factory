@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isAbsolute, tryGit } from './git.js';
+import { appendChained, auditFile } from './chain.js';
 import { appendJsonLine, readJsonLines } from './json.js';
 const eventsCache = new Map();
 // A checkout's common Git directory does not move while a process runs; epic automation resolves it many times a
@@ -44,7 +45,7 @@ export function readJsonLinesCached(path) {
 }
 export function appendFactoryEvent(directory, event) {
     const path = factoryStatePath(directory, 'events.jsonl');
-    appendJsonLine(path, event);
+    appendChained(path, event);
     eventsCache.delete(path);
 }
 /** Factory's write ledger: one line per state file a Factory writer wrote, with the hash it left. See tamper.ts. */
@@ -80,3 +81,7 @@ export function readFactoryEvents(directory) {
 }
 /** The file `factory daemon` keeps with its process ID, so the monitor can tell whether a daemon is alive. */
 export const DAEMON_FILE = 'daemon.pid';
+/** The chain status of events.jsonl and runs.jsonl (cached by size and mtime). */
+export function auditLogs(directory) {
+    return { events: auditFile(factoryStatePath(directory, 'events.jsonl')), runs: auditFile(factoryStatePath(directory, 'runs.jsonl')) };
+}

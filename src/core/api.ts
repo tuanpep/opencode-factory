@@ -22,6 +22,8 @@ export interface HealthResponse {
   factory: string
   /** True when the checkout has a Factory state folder. */
   stateDir: boolean
+  /** Hash-chain status of the two logs. `broken` means a line was edited; see `factory audit`. */
+  audit: { events: 'ok' | 'broken' | 'unchained'; runs: 'ok' | 'broken' | 'unchained' }
   time: string
 }
 

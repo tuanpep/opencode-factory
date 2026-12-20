@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { isAbsolute, tryGit } from './git.ts'
+import { appendChained, auditFile, type ChainResult, type ChainStatus } from './chain.ts'
 import { appendJsonLine, readJsonLines } from './json.ts'
 import type { FactoryEvent } from './types.ts'
 
@@ -46,7 +47,7 @@ export function readJsonLinesCached<T>(path: string): T[] {
 
 export function appendFactoryEvent(directory: string, event: FactoryEvent): void {
   const path = factoryStatePath(directory, 'events.jsonl')
-  appendJsonLine(path, event)
+  appendChained(path, event)
   eventsCache.delete(path)
 }
 
@@ -84,3 +85,9 @@ export function readFactoryEvents(directory: string): FactoryEvent[] {
 
 /** The file `factory daemon` keeps with its process ID, so the monitor can tell whether a daemon is alive. */
 export const DAEMON_FILE = 'daemon.pid'
+
+/** The chain status of events.jsonl and runs.jsonl (cached by size and mtime). */
+export function auditLogs(directory: string): { events: ChainResult; runs: ChainResult } {
+  return { events: auditFile(factoryStatePath(directory, 'events.jsonl')), runs: auditFile(factoryStatePath(directory, 'runs.jsonl')) }
+}
+export type { ChainStatus }

@@ -12,7 +12,7 @@ import { cachedBeads, collectCapacity, collectEpic, collectIssue, epicSummaries,
 import { readRuns } from './runner.js';
 import { parseSince, readStats } from './stats.js';
 import { readRunTrace } from './trace.js';
-import { readFactoryEvents } from './state.js';
+import { auditLogs, readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
 /**
@@ -203,7 +203,7 @@ export function createApiServer(directory, { port = 4477, portAttempts = 1, host
                 case 'health':
                     if (parts.length !== 1)
                         break;
-                    return json(200, { version: API_VERSION, factory: packageVersion, stateDir: stateDir() !== undefined, time: new Date().toISOString() });
+                    return json(200, { version: API_VERSION, factory: packageVersion, stateDir: stateDir() !== undefined, audit: stateDir() !== undefined ? { events: auditLogs(directory).events.status, runs: auditLogs(directory).runs.status } : { events: 'unchained', runs: 'unchained' }, time: new Date().toISOString() });
                 case 'board':
                     if (parts.length !== 1)
                         break;

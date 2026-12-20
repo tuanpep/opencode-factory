@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { isIssueID, readBeadsIssue } from './beads.js';
 import { BOARD, phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
-import { appendJsonLine } from './json.js';
+import { appendChained } from './chain.js';
 import { git as runGit } from './git.js';
 import { STATUS_ARGS } from './intake.js';
 import { killProcessGroup, spawnGroup } from './process.js';
@@ -199,7 +199,7 @@ export function readRuns(directory) {
     return readJsonLinesCached(factoryStatePath(directory, 'runs.jsonl'));
 }
 function recordRun(directory, run) {
-    appendJsonLine(factoryStatePath(directory, 'runs.jsonl'), run);
+    appendChained(factoryStatePath(directory, 'runs.jsonl'), run);
 }
 // Errors that pass on their own: OpenCode's store busy under parallel sessions, the network, a provider's limits.
 export const TRANSIENT_ERROR = /database is locked|SQLITE_BUSY|ECONNRESET|ECONNREFUSED|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|socket hang up|fetch failed|network error|rate.?limit|too many requests|\b429\b|overloaded|\b50[234]\b|bad gateway|service unavailable|temporarily unavailable|try again later/i;

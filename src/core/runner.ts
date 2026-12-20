@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { isIssueID, readBeadsIssue } from './beads.ts'
 import { BOARD, phaseOf } from './board.ts'
 import { readFactoryConfig, type FactoryConfig, type Runner } from './config.ts'
-import { appendJsonLine } from './json.ts'
+import { appendChained } from './chain.ts'
 import { git as runGit } from './git.ts'
 import { STATUS_ARGS } from './intake.ts'
 import { killProcessGroup, spawnGroup } from './process.ts'
@@ -234,7 +234,7 @@ export function readRuns(directory: string): RunRecord[] {
 }
 
 function recordRun(directory: string, run: RunRecord): void {
-  appendJsonLine(factoryStatePath(directory, 'runs.jsonl'), run)
+  appendChained(factoryStatePath(directory, 'runs.jsonl'), run)
 }
 
 export interface History {
