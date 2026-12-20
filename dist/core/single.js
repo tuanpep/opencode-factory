@@ -7,6 +7,7 @@ import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } f
 import { realFiles } from './intake.js';
 import { describeShip, realGitNet, refreshShip, shipDone, shipEpic } from './ship.js';
 import { commandEnv, runCommand } from './stations.js';
+import { sandboxedRun } from './check-sandbox.js';
 import { appendFactoryEvent } from './state.js';
 import { errorMessage } from './types.js';
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './auto/guards.js';
@@ -156,7 +157,7 @@ export async function landSingle(directory, issue, approvedBy, deps = {}) {
         return { kind: 'none' };
     const now = deps.now ?? (() => new Date());
     const log = deps.log ?? (() => { });
-    const run = deps.runCommand ?? runCommand;
+    const run = sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log });
     const toplevel = toplevelOf(directory);
     if (state.landed && state.ship?.pr && !shipDone(state.ship))
         return { kind: 'shipped', ship: state.ship, text: describeShip(state.ship, state.issue, rerunHint(state.issue)) };
@@ -326,7 +327,7 @@ export async function watchSingles(directory, deps = {}, only) {
         try {
             let ship = await refreshShip({ ...shipInput(directory, state, config, deps, '', state.ship), settleMs: 1000 });
             if (ship.behind && !shipDone(ship) && existsSync(join(state.worktree, '.git'))) {
-                const sync = await syncWithBase({ directory, toplevel, state: { epic: state.issue, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship }, config, git: deps.gitNet ?? realGitNet, runCommand: deps.runCommand ?? runCommand, now, log, inPlace: state.worktree });
+                const sync = await syncWithBase({ directory, toplevel, state: { epic: state.issue, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship }, config, git: deps.gitNet ?? realGitNet, runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log }), now, log, inPlace: state.worktree });
                 if (sync.kind === 'merged')
                     ship = await shipSingle(directory, state, config, deps, '', reopened(ship));
                 ship = applySync(ship, sync);

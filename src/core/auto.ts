@@ -10,6 +10,7 @@ import { realFiles } from './intake.ts'
 import { CLI_PATH, cliRuntime, runPhase } from './runner.ts'
 import { shipDone } from './ship.ts'
 import { runCommand } from './stations.ts'
+import { sandboxedRun } from './check-sandbox.ts'
 import { appendFactoryEvent, factoryStatePath } from './state.ts'
 import { errorMessage, type BeadsIssue, type Clock } from './types.ts'
 import { resolveHoldout } from './holdout.ts'
@@ -209,7 +210,7 @@ export async function runAuto(directory: string, epic: string, { intervalSeconds
     config,
     beads: deps.beads ?? realAutoBeads,
     runPhase: deps.runPhase ?? runPhase,
-    runCommand: deps.runCommand ?? runCommand,
+    runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: deps.log ?? console.log }),
     now: deps.now ?? (() => new Date()),
     log: deps.log ?? console.log,
     running: new Map(),

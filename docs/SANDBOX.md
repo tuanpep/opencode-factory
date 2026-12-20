@@ -54,7 +54,7 @@ The agent is a model that reads untrusted issue text, repository files, and web 
 
 The sandbox does **not** try to stop:
 
-- **A malicious diff.** The agent can write code that does harm when someone later runs it. Review, the guarded paths, and `integrate` own that. `setup`, `test`, and `integrate` still run on the host, outside the sandbox, on code the agent wrote. A later issue should run `integrate` in the sandbox too (see 9).
+- **A malicious diff.** The agent can write code that does harm when someone later runs it. Review, the guarded paths, and `integrate` own that. `test`, `integrate`, and `holdout` run in a sandbox of their own (of-gci.7, see "Built (of-gci.7)"). `setup` still runs on the host, on a manifest the agent wrote, because it needs the network.
 - **Leaks to the model provider.** The prompt and tool output go to the provider by design. An allowlist cannot tell a legitimate request from one that carries stolen data to the same host.
 - **The provider key itself.** OpenCode needs it, so the agent can read it. The allowlist keeps it from leaving except to the provider.
 - **A kernel or bwrap escape.** bwrap is a namespace jail, not a virtual machine. Use the container mode with gVisor or Kata if that matters.
@@ -297,7 +297,7 @@ The existing children, in order:
 | 3 | new B | check-host and `factory doctor` sandbox section and probe, and the opt-in real tests with the CI job |
 | 4 | `of-gci.3` | `network: "provider"`: the CONNECT proxy, the in-sandbox forwarder, the host table, `allowHosts`, the denial log, and the `setup` split (already outside) |
 | 5 | `of-gci.4` | Limits: `prlimit` or `systemd-run --user --scope -p MemoryMax=... -p CPUQuota=...` where available, a wall-clock cap that already exists (`phaseTimeoutSeconds`), `--ulimit`-style caps on files, and `integrate` counted in run slots |
-| later | new C | `integrate` and `setup`-on-agent-code under the sandbox, and holdout in a second sandbox |
+| built | `of-gci.7` (C) | `test`, `integrate`, and `holdout` under bwrap with a read-only checkout and no network; `setup` stays on the host |
 | later | new D | `container` mode |
 
 `of-gci.2` needs `of-byn.1` (the `auto.ts` split) only if it touches `auto.ts`; the sandbox work sits in `runner.ts`, `process.ts`, and a new `src/core/sandbox/` directory, so it does not. `of-gci.4` does touch `auto.ts` (slots for `integrate`), so it keeps its order after `of-byn.1`.
@@ -336,6 +336,30 @@ The existing children, in order:
 - **Config is read-only, so the plugin cannot install its assets inside the run.** Load the plugin once unsandboxed first (the real-host test does this). Without that, the run fails with `Agent not found: "factory-run-<phase>"`.
 - **Start failure.** The probe runs before the run: with `required` the run is refused before it locks anything; otherwise it falls back and logs why. If bwrap itself fails after the probe, its first `bwrap: ...` line becomes the run's error.
 - **Real-host result (2026-12-20, OpenCode 2.6.4, bwrap 0.11.1, WSL2).** The opt-in bwrap test and a real `factory run` of a triage phase under bwrap with the fake model both pass: the plugin loads from the read-only config, the report arrives through the channel, and the store is removed. `opencode auth list` inside the sandbox, with the real credentials, shows all four. Not yet tried: a model call with the real provider, five parallel runs, and `network: "provider"` or `"off"` (of-gci.3).
+
+## Built (of-gci.7)
+
+`test`, `integrate`, and `holdout` execute code the agent wrote, so with `mode: "bwrap"` they run under bwrap (`checkBwrapArgs` in `src/core/sandbox.ts`, the wrapper `sandboxedRun` in `src/core/check-sandbox.ts`). The wrapper takes any `runCommand`, so the merge queue, the ship watch, single-issue landing, and the repro and fix checks share it.
+
+The check argv, in bind order:
+
+- `--die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try --unshare-net --cap-drop ALL`
+- `--ro-bind / /`, `--dev /dev`, `--proc /proc`, a tmpfs `/tmp` and `/var/tmp`, tmpfs over `/home`, `/root`, `/mnt`, `/media`, `/run/user`, and `$HOME`.
+- Read-only: PATH entries under a hidden path, Node, and `sandbox.readOnly`.
+- For the holdout command only: `--ro-bind <holdout> <holdout>`.
+- The checkout: `--overlay-src <worktree> --tmp-overlay <worktree>`. The tree is read-only in effect: a test may write build output and caches, it reads its own writes back, and every write is discarded when the run ends. The overlay lives in memory, so a very large build output counts against RAM.
+- The common Git directory read-only (`--ro-bind`), with `.git/factory` a tmpfs. A check cannot write hooks, config, refs, or objects. Git commands that need the index lock fail inside a check.
+- The approver directory hidden, and the holdout hidden for `test` and `integrate`.
+
+No network: `--unshare-net`. Loopback works, so a test may start a local server. A test that needs a registry or a remote service fails inside the check. Set `sandbox.checks` to `false` for such a project.
+
+Which command is which: the holdout command is the one run with `FACTORY_HOLDOUT` in its environment (as before, never set for a phase run). `setup` is the configured `setup` argv. Everything else the wrapper sees is a check.
+
+**Decision on `setup`.** It stays on the host, with the network, as before. It has to reach the registry, write `node_modules` and package caches, and run lifecycle scripts, so a read-only no-network sandbox would break it, and a writable one with network would give a hostile `postinstall` the same reach as today with no gain. The agent controls `package.json` and so controls what `setup` runs; this stays a known gap. Mitigations that exist: `setup` runs before the agent code, and the checks that follow cannot read the host or reach the network. A later issue can run `setup` in a sandbox with the network and the checkout writable but home, `.git/factory`, and the holdout hidden.
+
+With `required: true`, a check is refused (exit `null`, the reason in its output) when bwrap cannot start. Otherwise it falls back to the host once, with a warning in the auto log. `sandbox.checks: false` switches the whole thing off.
+
+Observed with real bwrap: a worktree under `/tmp` works for `--overlay-src`, a write to a tracked file or to `node_modules` is visible to the process and gone from the host afterwards, a connection to a public address fails, the holdout is unreadable for a check and readable for the holdout command.
 
 ## Open questions
 

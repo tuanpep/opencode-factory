@@ -2,6 +2,7 @@ import { readFactoryConfig } from '../config.js';
 import { describeShip, failedCheckLogs, readReviewThreads, realGh, realGitNet, refreshShip, shipDone, shipEpic, shipNeedsFix } from '../ship.js';
 import { injectionFlags, sanitizeIssueText } from '../untrusted.js';
 import { commandEnv, runCommand } from '../stations.js';
+import { sandboxedRun } from '../check-sandbox.js';
 import { appendFactoryEvent } from '../state.js';
 import { errorMessage } from '../types.js';
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.js';
@@ -71,7 +72,7 @@ export async function shipAuto(directory, epic, { intervalSeconds = 15, signal, 
             resolve();
         }, { once: true });
     });
-    const syncDeps = { directory, toplevel, state, config, git: deps.gitNet ?? realGitNet, runCommand: deps.runCommand ?? runCommand, now, log };
+    const syncDeps = { directory, toplevel, state, config, git: deps.gitNet ?? realGitNet, runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log }), now, log };
     // Push the epic branch, open the pull request, and turn auto-merge on (again: GitHub may drop it when a fix round or
     // a base merge pushes), pinned to the pushed commit.
     const push = async (previous) => {

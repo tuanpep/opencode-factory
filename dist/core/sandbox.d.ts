@@ -9,6 +9,8 @@ export interface SandboxConfig {
     /** Extra read-only and read-write paths, absolute. */
     readOnly: string[];
     readWrite: string[];
+    /** Run `test`, `integrate`, and `holdout` on agent-written code under the sandbox too (of-gci.7). Default true; only used when `mode` is `bwrap`. */
+    checks: boolean;
 }
 export declare const NO_SANDBOX: SandboxConfig;
 /** Directories under which nothing is visible unless bound back by name. */
@@ -53,6 +55,31 @@ export declare function prepareRefPaths(gitCommonDir: string, branch: string | u
  * first, then read-only binds, then read-write binds, then the paths hidden or made read-only again on top.
  */
 export declare function bwrapArgs(options: BwrapOptions): string[];
+export interface CheckBwrapOptions {
+    /** The checkout the command runs in. It is read-only: writes land in a throwaway overlay. */
+    worktree: string;
+    /** The working directory inside the checkout. Default: the checkout. */
+    chdir?: string;
+    gitCommonDir: string;
+    home: string;
+    tmp?: string;
+    /** The holdout path. Bound read-only when `holdoutRun` is set, hidden otherwise. */
+    holdout?: string | undefined;
+    holdoutRun?: boolean;
+    approverDir?: string | undefined;
+    readOnly?: readonly string[];
+    hide?: readonly string[];
+    exists?: (path: string) => boolean;
+    isDirectory?: (path: string) => boolean;
+}
+/**
+ * The bwrap arguments for a check (`test`, `integrate`, `holdout`) that runs agent-written code (of-gci.7). It is
+ * `bwrapArgs` turned inward: the same hidden paths (an empty home, `.git/factory`, the approver directory, /mnt), the
+ * checkout read-only with a throwaway overlay (`--overlay-src` and `--tmp-overlay`, so a test may write build output
+ * and the writes are discarded), the common Git directory read-only, and no network. The holdout is bound read-only
+ * for the holdout command and hidden for the others.
+ */
+export declare function checkBwrapArgs(options: CheckBwrapOptions): string[];
 /** The argv that runs `command` under bwrap with the given arguments. */
 export declare function wrapCommand(args: readonly string[], command: readonly string[], program?: string): string[];
 export interface ReadOnlyPathsInput {

@@ -97,7 +97,7 @@ export function parseSandbox(value, path = CONFIG_PATH) {
     if (value === undefined || value === null)
         return NO_SANDBOX;
     const spec = typeof value === 'string' ? { mode: value } : value;
-    const shape = `${path} sandbox must be "none", "bwrap", or { "mode": "bwrap", "required": true, "network": "full" }.`;
+    const shape = `${path} sandbox must be "none", "bwrap", or { "mode": "bwrap", "required": true, "checks": false }.`;
     if (!isRecord(spec))
         throw new Error(shape);
     const paths = (name) => orDefault(z.array(z.string({ error: `${path} sandbox.${name} must list absolute paths.` }).refine((entry) => entry.startsWith('/'), { error: `${path} sandbox.${name} must list absolute paths.` }), { error: `${path} sandbox.${name} must list absolute paths.` }), []);
@@ -107,6 +107,7 @@ export function parseSandbox(value, path = CONFIG_PATH) {
         network: orDefault(z.literal('full', { error: `${path} sandbox.network must be "full"; the allowlist proxy and "off" are not built yet.` }), 'full'),
         readOnly: paths('readOnly'),
         readWrite: paths('readWrite'),
+        checks: orDefault(z.boolean({ error: `${path} sandbox.checks must be true or false.` }), true),
     });
     return parseWith(schema, spec);
 }

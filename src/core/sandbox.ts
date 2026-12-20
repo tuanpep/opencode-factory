@@ -17,9 +17,11 @@ export interface SandboxConfig {
   /** Extra read-only and read-write paths, absolute. */
   readOnly: string[]
   readWrite: string[]
+  /** Run `test`, `integrate`, and `holdout` on agent-written code under the sandbox too (of-gci.7). Default true; only used when `mode` is `bwrap`. */
+  checks: boolean
 }
 
-export const NO_SANDBOX: SandboxConfig = { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [] }
+export const NO_SANDBOX: SandboxConfig = { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [], checks: true }
 
 /** Directories under which nothing is visible unless bound back by name. */
 export const HIDDEN_DIRECTORIES = ['/home', '/root', '/mnt', '/media', '/run/user']
@@ -163,6 +165,53 @@ export function bwrapArgs(options: BwrapOptions): string[] {
     else args.push('--ro-bind', '/dev/null', secret)
   }
   args.push('--chdir', worktree)
+  return args
+}
+
+export interface CheckBwrapOptions {
+  /** The checkout the command runs in. It is read-only: writes land in a throwaway overlay. */
+  worktree: string
+  /** The working directory inside the checkout. Default: the checkout. */
+  chdir?: string
+  gitCommonDir: string
+  home: string
+  tmp?: string
+  /** The holdout path. Bound read-only when `holdoutRun` is set, hidden otherwise. */
+  holdout?: string | undefined
+  holdoutRun?: boolean
+  approverDir?: string | undefined
+  readOnly?: readonly string[]
+  hide?: readonly string[]
+  exists?: (path: string) => boolean
+  isDirectory?: (path: string) => boolean
+}
+
+/**
+ * The bwrap arguments for a check (`test`, `integrate`, `holdout`) that runs agent-written code (of-gci.7). It is
+ * `bwrapArgs` turned inward: the same hidden paths (an empty home, `.git/factory`, the approver directory, /mnt), the
+ * checkout read-only with a throwaway overlay (`--overlay-src` and `--tmp-overlay`, so a test may write build output
+ * and the writes are discarded), the common Git directory read-only, and no network. The holdout is bound read-only
+ * for the holdout command and hidden for the others.
+ */
+export function checkBwrapArgs(options: CheckBwrapOptions): string[] {
+  const { worktree, gitCommonDir, home, tmp = '/tmp', holdout, holdoutRun = false, approverDir, readOnly = [], hide = HIDDEN_DIRECTORIES, exists = existsSync, isDirectory = isDirectoryOnDisk } = options
+  const args = ['--die-with-parent', '--new-session', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', '--unshare-net', '--cap-drop', 'ALL']
+  args.push('--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', tmp)
+  if (tmp !== '/var/tmp' && exists('/var/tmp')) args.push('--tmpfs', '/var/tmp')
+  for (const path of hide) if (exists(path)) args.push('--tmpfs', path)
+  if (home && home !== '/') args.push('--tmpfs', home)
+  for (const path of readOnly) if (isAbsolute(path)) args.push('--ro-bind-try', path, path)
+  if (holdoutRun && holdout && exists(holdout)) args.push('--ro-bind', holdout, holdout)
+  args.push('--overlay-src', worktree, '--tmp-overlay', worktree)
+  args.push('--ro-bind', gitCommonDir, gitCommonDir)
+  args.push('--tmpfs', join(gitCommonDir, 'factory'))
+  const secrets = holdoutRun ? [approverDir] : [holdout, approverDir]
+  for (const secret of secrets) {
+    if (!secret || !exists(secret)) continue
+    if (isDirectory(secret)) args.push('--tmpfs', secret)
+    else args.push('--ro-bind', '/dev/null', secret)
+  }
+  args.push('--chdir', options.chdir ?? worktree)
   return args
 }
 

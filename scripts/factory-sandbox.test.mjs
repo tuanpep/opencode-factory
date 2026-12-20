@@ -129,11 +129,13 @@ test('sandboxReadOnlyPaths binds PATH entries under a hidden directory and nothi
 
 test('factory.json sandbox: none by default, a string, or an object; bad values are named', () => {
   const parse = (value) => parseFactoryConfig(JSON.stringify(value === undefined ? {} : { sandbox: value }), { requireTest: false }).sandbox
-  assert.deepEqual(parse(undefined), { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [] })
+  assert.deepEqual(parse(undefined), { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [], checks: true })
   assert.equal(parse('none').mode, 'none')
   assert.equal(parse('bwrap').mode, 'bwrap')
   assert.equal(parse('bwrap').required, false)
-  assert.deepEqual(parse({ mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'] }), { mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'], readWrite: [] })
+  assert.deepEqual(parse({ mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'] }), { mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'], readWrite: [], checks: true })
+  assert.equal(parse({ mode: 'bwrap', checks: false }).checks, false)
+  assert.throws(() => parse({ mode: 'bwrap', checks: 'no' }), /sandbox.checks/)
   assert.throws(() => parse('docker'), /sandbox must be "none", "bwrap"/)
   assert.throws(() => parse({ mode: 'bwrap', required: 'yes' }), /sandbox.required/)
   assert.throws(() => parse({ mode: 'bwrap', network: 'off' }), /sandbox.network must be "full"/)

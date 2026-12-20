@@ -7,6 +7,7 @@ import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } f
 import { realFiles } from './intake.ts'
 import { describeShip, realGitNet, refreshShip, shipDone, shipEpic, type Gh, type GitNet, type ShipInput, type ShipState } from './ship.ts'
 import { commandEnv, runCommand } from './stations.ts'
+import { sandboxedRun } from './check-sandbox.ts'
 import { appendFactoryEvent } from './state.ts'
 import { errorMessage, type BeadsClient, type BeadsIssue, type Clock } from './types.ts'
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './auto/guards.ts'
@@ -175,7 +176,7 @@ export async function landSingle(directory: string, issue: BeadsIssue, approvedB
   if (!config.ship) return { kind: 'none' }
   const now = deps.now ?? (() => new Date())
   const log = deps.log ?? (() => {})
-  const run = deps.runCommand ?? runCommand
+  const run = sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log })
   const toplevel = toplevelOf(directory)
   if (state.landed && state.ship?.pr && !shipDone(state.ship)) return { kind: 'shipped', ship: state.ship, text: describeShip(state.ship, state.issue, rerunHint(state.issue)) }
 
@@ -342,7 +343,7 @@ export async function watchSingles(directory: string, deps: SingleDeps = {}, onl
     try {
       let ship = await refreshShip({ ...shipInput(directory, state, config, deps, '', state.ship), settleMs: 1000 })
       if (ship.behind && !shipDone(ship) && existsSync(join(state.worktree, '.git'))) {
-        const sync = await syncWithBase({ directory, toplevel, state: { epic: state.issue, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship }, config, git: deps.gitNet ?? realGitNet, runCommand: deps.runCommand ?? runCommand, now, log, inPlace: state.worktree })
+        const sync = await syncWithBase({ directory, toplevel, state: { epic: state.issue, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship }, config, git: deps.gitNet ?? realGitNet, runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log }), now, log, inPlace: state.worktree })
         if (sync.kind === 'merged') ship = await shipSingle(directory, state, config, deps, '', reopened(ship))
         ship = applySync(ship, sync)
       }
