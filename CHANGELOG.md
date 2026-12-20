@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.17.0
 
 ### Added
 
@@ -18,8 +18,6 @@
 
 - A sandboxed run can no longer move other branches' refs (of-gci.9). The sandbox used to bind the whole common Git directory read-write, so a run could `git update-ref` the base or the epic branch, rewrite `packed-refs`, or delete other worktrees' metadata, which defeats the merge queue. Now the common directory is read-only, and only `objects/`, the run's own `worktrees/<name>/`, and the two directories that hold its branch's loose ref and reflog are writable, with each neighbour entry read-only again on top; `packed-refs` is read-only. A run in the main checkout keeps its Git directory writable but with `refs`, `logs`, `packed-refs`, and `worktrees` read-only except its branch. Before each run Factory writes loose files for packed-only branches next to the run's branch, so those are covered too. As a backstop that also works with `sandbox: none`, `runPhase` snapshots every branch and tag, the `packed-refs` hash, and the worktree names, and after the run marks it `tampered`, restores each moved or deleted ref with `git update-ref`, and lists them in the event. The run's own branch, the branches of other active runs, and refs Factory itself moved (a ledger at `.git/factory/ref-moves.jsonl`) are exempt. Git prints a harmless `packed-refs.lock` error on `git commit` inside the sandbox.
 - With `sandbox: "bwrap"`, `test`, `integrate`, and `holdout` now run under bwrap too (of-gci.7). They execute code the agent wrote, and used to run on the host with your full rights. The check sees the same hidden paths as a phase run (an empty home, no `.git/factory`, no approver directory, no `/mnt`), the checkout read-only with a throwaway overlay (build output may be written and is discarded), the common Git directory read-only, and no network (`--unshare-net`). The holdout path is bound read-only for the holdout command only and hidden for the others. `setup` stays on the host: it needs the network and writes `node_modules`. It covers the merge queue, the ship watch, single-issue landing, and the repro and fix checks. With `required`, a check refuses when bwrap cannot start; otherwise it falls back to the host with one logged warning. Set `sandbox: { "mode": "bwrap", "checks": false }` to turn it off.
-
-### Changed
 
 ## 0.16.0
 
