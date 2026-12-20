@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { tryGit } from './git.js';
+import { NO_SANDBOX } from './sandbox.js';
 import { isRecord } from './types.js';
 // The project's Factory config. Only the committed copy at HEAD counts: an edit in the working tree, or text in
 // an issue, cannot change what Factory executes. `factory.json` wins; `.opencode/factory.json` is the older place.
@@ -91,6 +92,24 @@ export function parseShip(value, path = CONFIG_PATH) {
         throw new Error(`${path} ship: a draft pull request cannot auto-merge. Set "pr": "ready" or "autoMerge": false.`);
     return ship;
 }
+/** `"none"`, `"bwrap"`, or `{ "mode": "bwrap", "required": true, "network": "full" }`. Absent means `none`. */
+export function parseSandbox(value, path = CONFIG_PATH) {
+    if (value === undefined || value === null)
+        return NO_SANDBOX;
+    const spec = typeof value === 'string' ? { mode: value } : value;
+    const shape = `${path} sandbox must be "none", "bwrap", or { "mode": "bwrap", "required": true, "network": "full" }.`;
+    if (!isRecord(spec))
+        throw new Error(shape);
+    const paths = (name) => orDefault(z.array(z.string({ error: `${path} sandbox.${name} must list absolute paths.` }).refine((entry) => entry.startsWith('/'), { error: `${path} sandbox.${name} must list absolute paths.` }), { error: `${path} sandbox.${name} must list absolute paths.` }), []);
+    const schema = z.object({
+        mode: orDefault(z.enum(['none', 'bwrap'], { error: shape }), 'none'),
+        required: orDefault(z.boolean({ error: `${path} sandbox.required must be true or false.` }), false),
+        network: orDefault(z.literal('full', { error: `${path} sandbox.network must be "full"; the allowlist proxy and "off" are not built yet.` }), 'full'),
+        readOnly: paths('readOnly'),
+        readWrite: paths('readWrite'),
+    });
+    return parseWith(schema, spec);
+}
 export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = true } = {}) {
     let config;
     try {
@@ -127,7 +146,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         hardGuardedPaths: orDefault(z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }), []).transform((entries) => resolveHardGuardedPaths(entries)),
     });
     const parsed = parseWith(schema, config);
-    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path) };
+    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path) };
 }
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });

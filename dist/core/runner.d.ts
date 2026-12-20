@@ -1,6 +1,7 @@
 import { type FactoryConfig, type Runner } from './config.ts';
 import { type RunActivity } from './activity.ts';
 import { type RunSlots } from './slots.ts';
+import { seedStore, type BwrapProbe } from './sandbox.ts';
 import { type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type WorkingPhase } from './types.ts';
 export declare const PACKAGE_ROOT: string;
 export declare const CLI_PATH: string;
@@ -95,6 +96,8 @@ export interface RunnerInvocation extends Slots {
         path: string;
         run: string;
     };
+    /** bwrap arguments: the runner command runs as `bwrap <args> -- <command>`. */
+    sandboxArgs?: string[];
 }
 export interface RunnerResult {
     exit: number | null;
@@ -105,7 +108,7 @@ export interface RunnerResult {
     /** The last activity the session runner saw. */
     activity?: RunActivity;
 }
-export declare function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, ...slots }: RunnerInvocation): Promise<RunnerResult>;
+export declare function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, ...slots }: RunnerInvocation): Promise<RunnerResult>;
 export interface RunPhaseOverrides {
     config?: FactoryConfig;
     show?: BeadsClient['show'];
@@ -113,6 +116,10 @@ export interface RunPhaseOverrides {
     spawn?: typeof spawnRunner;
     /** The checkout's `git status --porcelain` output; tests replace it. */
     gitStatus?: (directory: string) => string;
+    /** Tests replace the bwrap probe. */
+    sandboxProbe?: () => BwrapProbe;
+    /** Tests replace the per-run store seed; it returns a warning, or undefined when the credentials were copied. */
+    seedStore?: typeof seedStore;
 }
 export interface RunPhaseOptions {
     overrides?: RunPhaseOverrides;

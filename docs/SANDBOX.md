@@ -20,7 +20,7 @@ Facts from the maintainer's machine on 2026-12-20, so the design rests on what r
 | `systemd-run --user` | Available and ran a transient unit. Not yet tried with `-p` limits |
 | Docker | `docker` resolves to Docker Desktop's Windows binary under `/mnt/c`. Not tested. Podman: absent |
 | OpenCode state | `~/.local/share/opencode` holds `opencode.db` (SQLite, 446 MB here, with `-wal` and `-shm`), `snapshot/`, `tool-output/`, `shell/`, `repos/`, `log/`. `~/.config/opencode` holds `opencode.json`, `agents/`, `skills/`, `commands/` (1.6 MB). `~/.cache/opencode` is 13 MB. `~/.local/state/opencode` holds history, `model.json`, `locks/`, `service.json` |
-| OpenCode auth | The binary names an `auth.json`, but there is none in `~/.local/share/opencode` here, and no provider key is in the environment or in `opencode.json`. Where this machine keeps its provider credential is **not yet found**; the real-host test must settle it |
+| OpenCode auth | The binary names an `auth.json`, but there is none here. **Settled in of-gci.2:** OpenCode 2.6 keeps credentials in the `credential` table of `~/.local/share/opencode/opencode.db` (4 rows here); `opencode auth list` shows them as `stored`, and no key is in the environment or in `opencode.json`. `opencode auth export` prints them as JSON and `opencode auth import` reads that JSON from stdin; both honor `XDG_DATA_HOME` |
 | Secrets in reach of the agent today | `~/.config/gh/hosts.yml` exists and is readable. `~/.ssh` and `~/.aws` do not exist here, but `~/.aws` is an empty directory |
 
 What is not measured: OpenCode behind `HTTPS_PROXY`, `opencode run` under bwrap end to end, `systemd-run -p MemoryMax`, GitHub runner behavior, and macOS.
@@ -119,7 +119,7 @@ Five parallel `opencode run` phases sharing one store ended one run with `databa
 |---|---|
 | Share `~/.local/share/opencode` read-write | Keeps the lock problem. Puts every other session's history, tool output, and snapshots in the agent's reach. A run can corrupt the main store |
 | Copy `opencode.db` per run | Correct, but 446 MB and growing, per run |
-| **A fresh empty store per run**, seeded with `auth.json` only if it exists | No lock contention between runs. The agent sees none of the user's other sessions. Costs: the run's session is not in the user's own `opencode` session list, and the console's planned launcher (backlog 8) cannot open it directly |
+| **A fresh empty store per run**, seeded with the provider credentials (built in of-gci.2: `opencode auth export` piped in memory to `opencode auth import` with `XDG_DATA_HOME` set to a scratch directory, which is then renamed to the store; not a file copy, since the credentials are in the database) | No lock contention between runs. The agent sees none of the user's other sessions. Costs: the run's session is not in the user's own `opencode` session list, and the console's planned launcher (backlog 8) cannot open it directly |
 
 **Recommendation: a fresh store per run**, at `<common git dir>/factory/runs/<run>.data/`, bound over `~/.local/share/opencode`. Factory already keeps the run's events (`<run>.events.jsonl`), log, activity, and usage, so the console loses nothing. The run is `--standalone`, so no server or database is shared. This also fixes the lock gap for sandboxed runs. The launcher can use `opencode import` of an export later; **to verify** on 2.6.x. The directory is removed on a schedule (`factory prune`) and kept when the run failed. Binding the directory path rather than setting `XDG_DATA_HOME` needs no OpenCode support for the variable.
 
@@ -315,12 +315,23 @@ The existing children, in order:
 | Diagnostics | A real probe in `check-host`, the effective mode on every run record, and a clear refusal or fallback |
 | Order | A, `of-gci.2`, B, `of-gci.3`, `of-gci.4`, then C and D |
 
+## Built (of-gci.2)
+
+`sandbox: "bwrap"` with `network: "full"` is built: `src/core/sandbox.ts` (argv, probe, decision, store seed), `parseSandbox` in `src/core/config.ts`, the wrap and run-record fields in `runPhase`, the probe in `scripts/check-host.mjs`, and `scripts/factory-sandbox.test.mjs`. Differences from the design above:
+
+- **Credential seed.** Not `auth.json`: the credentials are in `opencode.db`, so the per-run store is seeded with `opencode auth export | opencode auth import --standalone` in memory (open question 2 answered). The store is `<common git dir>/factory/runs/<run>.data/`, mode 0700, bound over `<XDG_DATA_HOME or ~/.local/share>/opencode`. It is removed after a run that reported an outcome and kept after one that did not, so a kept store holds the credentials until deleted. `factory prune` does not exist yet.
+- **Bound paths.** Read-only: the config directory (`OPENCODE_CONFIG_DIR` or `<XDG_CONFIG_HOME>/opencode`), PATH entries and the Node and OpenCode binary directories that sit under a hidden path, the Factory package, the real target of `/etc/resolv.conf` when it points into `/mnt` (WSL2: `/mnt/wsl/resolv.conf`, so `/mnt/wsl` shows as an empty directory), and `sandbox.readOnly`. Overlay: the OpenCode cache. Read-write: the worktree, the common Git directory, the channel socket directory (same path as on the host), and `sandbox.readWrite`. Then `.git/factory` is a tmpfs, `.git/hooks`, `.git/config`, and `.git/info` are read-only, and the holdout and approver paths are hidden with a tmpfs (they are under the read-only root otherwise, so "not mounting" is not enough outside `$HOME`).
+- **Flags.** `--cap-drop ALL`, `--unshare-pid`, `--unshare-ipc`, `--unshare-uts`, `--unshare-cgroup-try`, `--new-session`, `--die-with-parent`, `--chdir <worktree>`. The environment is the already scrubbed run environment; `--clearenv` is not used.
+- **Config is read-only, so the plugin cannot install its assets inside the run.** Load the plugin once unsandboxed first (the real-host test does this). Without that, the run fails with `Agent not found: "factory-run-<phase>"`.
+- **Start failure.** The probe runs before the run: with `required` the run is refused before it locks anything; otherwise it falls back and logs why. If bwrap itself fails after the probe, its first `bwrap: ...` line becomes the run's error.
+- **Real-host result (2026-12-20, OpenCode 2.6.4, bwrap 0.11.1, WSL2).** The opt-in bwrap test and a real `factory run` of a triage phase under bwrap with the fake model both pass: the plugin loads from the read-only config, the report arrives through the channel, and the store is removed. `opencode auth list` inside the sandbox, with the real credentials, shows all four. Not yet tried: a model call with the real provider, five parallel runs, and `network: "provider"` or `"off"` (of-gci.3).
+
 ## Open questions
 
 These need a real run before the matching issue can finish.
 
 1. Does `opencode run` 2.6.x honor `HTTPS_PROXY` for its model client, plugin install, and MCP? (`of-gci.3`)
-2. Where does this machine's OpenCode keep the provider credential, if not `auth.json`? Does a fresh store need a seed, and from where? (`of-gci.2`)
+2. ~~Where does this machine's OpenCode keep the provider credential?~~ Answered in of-gci.2: in `opencode.db`; a fresh store is seeded through `opencode auth export \| import`.
 3. Does OpenCode fetch anything at start (a catalog, a plugin package) that the sandbox would block? (`of-gci.2`, `of-gci.3`)
 4. Can the per-run session be imported into the user's own store for the console launcher? (backlog 8)
 5. Does `systemd-run --user --scope -p MemoryMax` enforce a limit on WSL2 (cgroup v2 delegation)? (`of-gci.4`)

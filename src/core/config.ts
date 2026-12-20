@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { tryGit } from './git.ts'
 import type { RunEnvPolicy } from './run-env.ts'
+import { NO_SANDBOX, type SandboxConfig } from './sandbox.ts'
 import { isRecord } from './types.ts'
 
 // The project's Factory config. Only the committed copy at HEAD counts: an edit in the working tree, or text in
@@ -74,6 +75,8 @@ export interface FactoryConfig {
    * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
    */
   autoApprove: boolean
+  /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
+  sandbox: SandboxConfig
   /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
   ship?: ShipConfig | undefined
 }
@@ -178,6 +181,23 @@ export function parseShip(value: unknown, path: string = CONFIG_PATH): ShipConfi
   return ship
 }
 
+/** `"none"`, `"bwrap"`, or `{ "mode": "bwrap", "required": true, "network": "full" }`. Absent means `none`. */
+export function parseSandbox(value: unknown, path: string = CONFIG_PATH): SandboxConfig {
+  if (value === undefined || value === null) return NO_SANDBOX
+  const spec = typeof value === 'string' ? { mode: value } : value
+  const shape = `${path} sandbox must be "none", "bwrap", or { "mode": "bwrap", "required": true, "network": "full" }.`
+  if (!isRecord(spec)) throw new Error(shape)
+  const paths = (name: string) => orDefault(z.array(z.string({ error: `${path} sandbox.${name} must list absolute paths.` }).refine((entry) => entry.startsWith('/'), { error: `${path} sandbox.${name} must list absolute paths.` }), { error: `${path} sandbox.${name} must list absolute paths.` }), [])
+  const schema = z.object({
+    mode: orDefault(z.enum(['none', 'bwrap'], { error: shape }), 'none'),
+    required: orDefault(z.boolean({ error: `${path} sandbox.required must be true or false.` }), false),
+    network: orDefault(z.literal('full', { error: `${path} sandbox.network must be "full"; the allowlist proxy and "off" are not built yet.` }), 'full'),
+    readOnly: paths('readOnly'),
+    readWrite: paths('readWrite'),
+  })
+  return parseWith(schema, spec)
+}
+
 export interface ParseConfigOptions {
   path?: string
   requireTest?: boolean
@@ -223,7 +243,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     ).transform((entries) => resolveHardGuardedPaths(entries)),
   })
   const parsed = parseWith(schema, config)
-  return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path) }
+  return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path) }
 }
 
 export function readCommittedFile(directory: string, path: string): string | undefined {

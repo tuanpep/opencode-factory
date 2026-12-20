@@ -6,6 +6,7 @@ import { globalConfigDir, packageRoot, parseJsonc } from '../dist/install.js'
 import { beadsVersionWarning, readBeadsVersion } from '../dist/core/beads.js'
 import { readFactoryConfig } from '../dist/core/config.js'
 import { setupWarning } from '../dist/core/auto.js'
+import { probeBwrap } from '../dist/core/sandbox.js'
 
 // What npm records for a plugin source, which is what OpenCode 2.5+ matches `plugin.use` policies against.
 export function pluginSource(entry) {
@@ -45,6 +46,29 @@ export function pluginAllowed(policies, plugin) {
 export function factoryNotes(config) {
   if (!config) return []
   return config.integrate && !config.setup ? [setupWarning(config, `the epic's integrate worktree (<repo>-factory/<epic>.integrate)`)] : []
+}
+
+// The sandbox section: what the host can do and what the configured mode would do. Never a finding, so it does not fail the check.
+export function sandboxNotes(config, probe) {
+  const mode = config?.sandbox?.mode ?? 'none'
+  const notes = []
+  const version = probe.version ? ` ${probe.version}` : ''
+  if (probe.state === 'ready') notes.push(`Sandbox: bwrap${version} ready (a real probe ran: bwrap --ro-bind / / --dev /dev true).`)
+  else if (probe.state === 'missing') notes.push(`Sandbox: bwrap missing. ${probe.detail}`)
+  else if (probe.state === 'blocked') {
+    notes.push(`Sandbox: bwrap${version} blocked: ${probe.detail}`)
+    for (const line of probe.kernel ?? []) notes.push(`  ${line}`)
+  } else notes.push(`Sandbox: bwrap unsupported. ${probe.detail}`)
+  if (mode === 'none') {
+    notes.push(`Sandbox mode "none": phase runs have no OS boundary.${config?.autoApprove ? ' autoApprove is on, so an unattended run can reach everything the user can.' : ''}`)
+  } else if (probe.state === 'ready') {
+    notes.push('Sandbox mode "bwrap" would run.')
+  } else if (config.sandbox.required) {
+    notes.push('Sandbox mode "bwrap" is required: runs would be refused.')
+  } else {
+    notes.push('Sandbox mode "bwrap" would fall back to "none" with a warning in the run log.')
+  }
+  return notes
 }
 
 export function inspectHost({ version, config = {}, beadsVersion, installedWorkflow, installedCode, installedPure, expectedWorkflow, expectedCode, expectedPure }) {
@@ -139,6 +163,7 @@ function run() {
     console.log(`Note: ${error instanceof Error ? error.message : String(error)}`)
   }
   for (const note of factoryNotes(factoryConfig)) console.log(`Note: ${note}`)
+  for (const note of sandboxNotes(factoryConfig, probeBwrap())) console.log(note)
   if (findings.length) {
     for (const finding of findings) console.error(`- ${finding}`)
     process.exitCode = 1

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { probeBwrap } from '../dist/core/sandbox.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const fakeModel = join(root, 'scripts', 'smoke', 'fake-model')
@@ -187,6 +188,52 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
     assert.equal(triageMove?.hostSession, triage.session, 'a move keeps the OpenCode session beside the run ID')
     const approvals = readFileSync(join(project, '.git', 'factory', 'approvals.json'), 'utf8')
     assert.ok(approvals.includes(planning.session), 'a pending approval keeps it too')
+  } finally {
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+// The same session runner under sandbox "bwrap": an empty home, a per-run store, and the report through the channel.
+const sandboxProbe = enabled && process.env.FACTORY_TEST_SANDBOX === '1' ? probeBwrap() : undefined
+const skipSandbox = skipBeads || (process.env.FACTORY_TEST_SANDBOX !== '1' ? 'set FACTORY_TEST_SANDBOX=1 as well to run under bwrap' : sandboxProbe.state === 'ready' ? false : `bwrap is ${sandboxProbe.state}`)
+
+test('factory run under sandbox bwrap: a real OpenCode session reports through the channel and leaves no store', { skip: skipSandbox, timeout: 300000 }, () => {
+  const home = mkdtempSync(join(tmpdir(), 'factory-session-sandbox-'))
+  try {
+    const { env: hostEnv } = isolatedHost(home)
+    const env = { ...hostEnv, GIT_AUTHOR_NAME: 'Smoke', GIT_AUTHOR_EMAIL: 'smoke@example.com', GIT_COMMITTER_NAME: 'Smoke', GIT_COMMITTER_EMAIL: 'smoke@example.com' }
+    const project = join(home, 'project')
+    mkdirSync(project, { recursive: true })
+    const sh = (command, args, extra = {}) => {
+      const result = spawnSync(command, args, { cwd: project, env: { ...env, ...extra }, encoding: 'utf8', timeout: 200000 })
+      assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`)
+      return result.stdout
+    }
+    const factory = (args, extra) => sh(process.execPath, [join(root, 'dist', 'cli', 'factory.js'), ...args, '--dir', project], extra)
+    sh('git', ['init', '-q', '-b', 'main'])
+    sh('bd', ['init', '--non-interactive', '--skip-agents', '--skip-hooks', '-p', 'smk'])
+    const issue = JSON.parse(sh('bd', ['create', 'Cart total ignores discounts', '--json'])).id
+    writeFileSync(join(project, 'factory.json'), JSON.stringify({ runner: 'opencode', sandbox: { mode: 'bwrap', required: true, network: 'full' }, phaseTimeoutSeconds: 180 }, null, 2))
+    sh('git', ['add', 'factory.json'])
+    sh('git', ['commit', '-q', '-m', 'Add factory.json'])
+    factory(['intake', issue])
+    // The plugin installs its agents and skills into the config on load, and the sandbox binds the config read-only:
+    // load it once outside the sandbox, as a person's first OpenCode session does.
+    sh('opencode', ['run', '--standalone', '--archived', '--agent', 'factory', '--model', 'smoke/echo', `Reply with ${REPLY}.`])
+    // The sandbox has a private /tmp, so the fake model's script goes inside the worktree.
+    const script = join(project, 'triage.json')
+    writeFileSync(script, JSON.stringify([
+      { tool: 'factory_report_outcome', args: { issue, phase: 'triage', outcome: 'advance', reason: 'Reproducible from the packet.' } },
+      { text: 'Triage done.' },
+    ]))
+    const output = factory(['run', issue], { FACTORY_SMOKE_SCRIPT: script })
+    assert.match(output, /triage: moved \(advance → planning\)/)
+    const runsDir = join(project, '.git', 'factory', 'runs')
+    const last = readFileSync(join(project, '.git', 'factory', 'runs.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line)).at(-1)
+    assert.equal(last.result, 'moved')
+    assert.equal(last.sandbox, 'bwrap')
+    assert.match(last.session, /^ses_/)
+    assert.ok(!existsSync(join(runsDir, `${last.id}.data`)), 'the per-run store is removed after a reported outcome')
   } finally {
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

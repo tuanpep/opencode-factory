@@ -129,6 +129,10 @@ npm run check
 
 `npm run check` typechecks `src/`, runs the tests, and validates the bundled assets. It exits 0.
 
+### Sandbox (Linux and WSL2 only)
+
+`factory.json` can set `"sandbox": "bwrap"` to run each phase under bubblewrap, with an empty home, a read-only root, and no view of `.git/factory`. It needs the `bubblewrap` package and user namespaces. `node scripts/check-host.mjs` prints a `Sandbox:` line: ready, missing, or blocked, with the kernel settings that block it (on Ubuntu 24.04 and later, `kernel.apparmor_restrict_unprivileged_userns=1`). Load the plugin once outside the sandbox first, because it installs its agents into the config directory and the sandbox binds that directory read-only. On macOS and Windows the setting falls back to `none`. Set `{ "mode": "bwrap", "required": true }` to refuse a run instead of falling back. The network stays open in this release.
+
 ## 6. Init a repository
 
 From this clone, in the repository you want agents to work in:

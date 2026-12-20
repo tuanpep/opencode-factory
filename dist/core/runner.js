@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto';
+import { homedir } from 'node:os';
 import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, extname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isIssueID, readBeadsIssue } from './beads.js';
 import { BOARD, phaseOf } from './board.js';
@@ -14,7 +15,9 @@ import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, H
 import { createSessionLog } from './session-log.js';
 import { machineRunSlots, RunSlotsBusyError } from './slots.js';
 import { phaseEnvironment } from './run-env.js';
-import { holdoutReach } from './holdout.js';
+import { approverDir } from './approver.js';
+import { holdoutReach, resolveHoldoutPath } from './holdout.js';
+import { bwrapArgs, decideSandbox, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand } from './sandbox.js';
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.js';
 import { sanitizeIssueText } from './untrusted.js';
@@ -332,12 +335,13 @@ export function recoverOrphanRuns(directory, { now = () => new Date(), kill = ki
     return recovered;
 }
 const fill = (command, values) => command.map((part) => part.replace(/\{(prompt|promptFile|issue|phase|directory|agent)\}/g, (_, key) => values[key]));
-export async function spawnRunner(runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, ...slots }) {
+export async function spawnRunner(runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, ...slots }) {
     const native = runner.host === 'opencode';
     const live = native && activity ? createActivityWriter(activity.path, activity.run) : undefined;
     const onEvent = live ? (event) => live.update((current, now) => applyRunEvent(current, event, now)) : undefined;
     const events = native ? createSessionLog(logPath, eventsPath ?? logPath.replace(/\.log$/, '.events.jsonl'), onSession, onEvent) : undefined;
-    const { exit, timedOut, error } = await spawnGroup(fill(runner.command, slots), {
+    const command = fill(runner.command, slots);
+    const { exit, timedOut, error } = await spawnGroup(sandboxArgs ? wrapCommand(sandboxArgs, command) : command, {
         cwd: slots.directory,
         env,
         timeoutSeconds,
@@ -417,6 +421,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         if (reach)
             throw new Error(`${issueID} cannot run: ${reach} The building agent could read the holdout tests. Nothing started.`);
     }
+    const sandbox = decideSandbox(config.sandbox, overrides.sandboxProbe ?? probeBwrap);
+    if (sandbox.refuse)
+        throw new Error(`${issueID} cannot run: ${sandbox.refuse} Nothing started.`);
     // A run of this issue whose Factory process died is recorded (and its runner stopped) before a new one starts.
     recoverOrphanRuns(directory, { now });
     const unlock = lockIssue(directory, issueID);
@@ -474,11 +481,50 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand(),
             ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
         };
+        let sandboxArgs;
+        let store;
+        if (config.sandbox.mode === 'bwrap' && sandbox.mode === 'none')
+            appendFileSync(logPath, `factory: sandbox "bwrap" was not used (${sandbox.reason}); this run is not isolated.\n`);
+        if (sandbox.mode === 'bwrap') {
+            const home = runEnv.HOME || homedir();
+            const xdg = (name, fallback) => runEnv[name] || join(home, fallback);
+            const opencode = runner.host === 'opencode';
+            const dataDir = join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode');
+            if (opencode) {
+                store = join(runs, `${id}.data`);
+                const warning = (overrides.seedStore ?? seedStore)(store, { program: runner.command[0], env });
+                if (warning)
+                    appendFileSync(logPath, `factory: ${warning}.\n`);
+            }
+            let holdout;
+            if (config.holdout) {
+                try {
+                    holdout = resolveHoldoutPath(config.holdout, runGit(directory, ['rev-parse', '--show-toplevel'], { timeout: 10000 }).trim() || directory);
+                }
+                catch { }
+            }
+            sandboxArgs = bwrapArgs({
+                worktree: resolve(workdir), gitCommonDir: dirname(factoryStatePath(directory, '')), home,
+                ...(channel && process.platform !== 'win32' ? { channelDir: dirname(channel.socketPath) } : {}),
+                ...(store ? { store, dataDir } : {}),
+                configDir: runEnv.OPENCODE_CONFIG_DIR || join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode'),
+                cacheDir: join(xdg('XDG_CACHE_HOME', '.cache'), 'opencode'),
+                holdout, approverDir: approverDir(env),
+                readOnly: [...sandboxReadOnlyPaths({ env: runEnv, home, packageRoot: PACKAGE_ROOT, program: runner.command[0] }), ...config.sandbox.readOnly],
+                readWrite: config.sandbox.readWrite,
+            });
+        }
         const before = snapshotFactoryState(directory);
         const result = await (overrides.spawn ?? spawnRunner)(runner, {
             prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
             eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
+            ...(sandboxArgs ? { sandboxArgs } : {}),
         });
+        const sandboxFields = config.sandbox.mode === 'bwrap' ? { sandbox: sandbox.mode, ...(sandbox.reason ? { sandboxNote: sandbox.reason } : {}) } : {};
+        // bwrap's own failure (no namespace, a bind that cannot be made) is a sandbox error, not a passing one.
+        const startError = sandboxArgs && result.exit !== 0 && !result.timedOut ? readBwrapError(logPath) : undefined;
+        if (startError && !result.error)
+            result.error = `sandbox failed to start: ${startError}`;
         // Closing flushes the host activity the channel kept, which is read just below.
         await channel?.close();
         // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
@@ -492,7 +538,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             const reason = `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored and approvals.json was restored; a person must look at ${issueID}.`;
             const run = {
                 id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(), exit: result.exit, timedOut: result.timedOut,
-                error: reason, result: 'tampered', log: logPath, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
+                error: reason, result: 'tampered', log: logPath, ...sandboxFields, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
             };
             recordRun(directory, run);
             appendFactoryEvent(directory, { at: run.endedAt, issue: issueID, session: id, agent: 'runner', source: 'runner', phase, outcome: 'tampered', reason, files: tampered });
@@ -508,12 +554,16 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             result: outcome,
             ...(last ? { outcome: last.outcome, to: last.to } : {}),
             log: logPath,
+            ...sandboxFields,
             ...(result.session ? { session: result.session } : {}),
             ...(usage ? { usage } : {}),
         };
         if (isTransientRun(run))
             run.transient = true;
         recordRun(directory, run);
+        // A finished run leaves nothing behind; a failed one keeps its store (and the credentials copied into it) to look at.
+        if (store && outcome !== 'no-outcome')
+            rmSync(store, { recursive: true, force: true });
         if (outcome === 'no-outcome') {
             appendFactoryEvent(directory, {
                 at: run.endedAt, issue: issueID, session: id, agent: 'runner', source: 'runner', phase, outcome: 'no-outcome',
@@ -527,6 +577,15 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         rmSync(activePath(directory, issueID), { force: true });
         freeSlot?.();
         unlock();
+    }
+}
+// The first line bwrap itself wrote to the log (`bwrap: ...`), if any.
+function readBwrapError(logPath) {
+    try {
+        return readFileSync(logPath, 'utf8').split('\n').find((line) => line.startsWith('bwrap: '))?.slice(7).trim();
+    }
+    catch {
+        return undefined;
     }
 }
 // The run record keeps the totals; the host's cost wins over the stream's, which some OpenCode versions leave out.

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { factoryNotes, inspectHost, pluginAllowed, pluginSource } from './check-host.mjs'
+import { factoryNotes, inspectHost, pluginAllowed, pluginSource, sandboxNotes } from './check-host.mjs'
 
 const assets = { expectedWorkflow: 'workflow', expectedCode: 'code', expectedPure: 'pure' }
 
@@ -71,4 +71,15 @@ test('notes a Factory config that sets integrate without setup', () => {
   assert.deepEqual(factoryNotes({ path: 'factory.json', integrate: ['bun', 'run', 'check'], setup: ['bun', 'install'] }), [])
   assert.deepEqual(factoryNotes({ path: 'factory.json' }), [])
   assert.deepEqual(factoryNotes(undefined), [])
+})
+
+test('sandboxNotes reports ready, missing, and blocked bwrap and what the configured mode would do', () => {
+  const none = { sandbox: { mode: 'none', required: false }, autoApprove: true }
+  const bwrap = { sandbox: { mode: 'bwrap', required: false } }
+  assert.match(sandboxNotes(none, { state: 'ready', version: '0.11.1' }).join('\n'), /bwrap 0\.11\.1 ready[\s\S]*no OS boundary\. autoApprove is on/)
+  assert.match(sandboxNotes(bwrap, { state: 'ready', version: '0.11.1' }).join('\n'), /"bwrap" would run/)
+  assert.match(sandboxNotes(bwrap, { state: 'missing', detail: 'bwrap is not installed.' }).join('\n'), /bwrap missing[\s\S]*fall back to "none"/)
+  const blocked = sandboxNotes({ sandbox: { mode: 'bwrap', required: true } }, { state: 'blocked', detail: 'bwrap: No permissions to create new namespace', kernel: ['kernel.apparmor_restrict_unprivileged_userns = 1 (blocks bwrap)'] }).join('\n')
+  assert.match(blocked, /blocked: bwrap: No permissions[\s\S]*apparmor_restrict[\s\S]*runs would be refused/)
+  assert.match(sandboxNotes(undefined, { state: 'unsupported', detail: 'bwrap needs Linux.' }).join('\n'), /unsupported[\s\S]*mode "none"/)
 })

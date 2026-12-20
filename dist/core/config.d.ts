@@ -1,4 +1,5 @@
 import type { RunEnvPolicy } from './run-env.ts';
+import { type SandboxConfig } from './sandbox.ts';
 export declare const CONFIG_PATHS: readonly ['factory.json', '.opencode/factory.json'];
 export declare const CONFIG_PATH: "factory.json";
 export interface RunnerSpec {
@@ -59,6 +60,8 @@ export interface FactoryConfig {
      * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
      */
     autoApprove: boolean;
+    /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
+    sandbox: SandboxConfig;
     /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
     ship?: ShipConfig | undefined;
 }
@@ -85,6 +88,8 @@ export declare const DEFAULT_HARD_GUARDED_PATHS: string[];
 export declare function resolveHardGuardedPaths(entries: readonly string[]): string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;
 export declare function parseShip(value: unknown, path?: string): ShipConfig | undefined;
+/** `"none"`, `"bwrap"`, or `{ "mode": "bwrap", "required": true, "network": "full" }`. Absent means `none`. */
+export declare function parseSandbox(value: unknown, path?: string): SandboxConfig;
 export interface ParseConfigOptions {
     path?: string;
     requireTest?: boolean;
