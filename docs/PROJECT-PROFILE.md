@@ -91,7 +91,6 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 | 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
 | 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only and is now the board. Decisions need `factory approve` at a terminal | L |
 | 8 | Console phase 3: an OpenCode desktop launcher for a run's session | Cost and events now have screens; the session still opens only by copying `opencode --session` | S |
-| 9 | Run the console's Playwright smoke test in CI | Nothing runs it; the `console` job runs only checks and the build | S |
 | 10 | Expose `maxAttempts` and `ship.fixAttempts` in `/api/v1`, and per-day-and-phase cost in `stats` | Flow cards show attempts without a limit, Ship shows the fix round without its bound, and Insights shows cost by day and by phase as separate views | S |
 
 ## Decision log

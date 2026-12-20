@@ -39,6 +39,28 @@ jobs:
       - run: npm ci
       - run: npm run console:check
       - run: npm run console:build
+      # The Playwright config starts the mock factory and a production console on its own, so no manual start is needed.
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: console
+      - name: Playwright smoke test
+        run: npm run test:e2e
+        working-directory: console
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            console/playwright-report/
+            console/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
 
   # Loads dist/ in a real OpenCode host with a fake model (no provider or tokens), then drives factory run through
   # OpenCode sessions with real Beads. Bump the pins after checking a new release locally.
