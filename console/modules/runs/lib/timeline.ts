@@ -1,5 +1,6 @@
 import type { EpicSummary, RunHealth, RunRecord } from "opencode-factory/api";
 
+import { epicOfIssue } from "@/lib/factory/epic";
 import {
   runHealthStatus,
   runRecordStatus,
@@ -20,20 +21,6 @@ export interface TimelineRun {
   interrupted: boolean;
   /** The epic that owns the issue, when one does. */
   epic: string | undefined;
-}
-
-/** Issue to the epic that lists it, from the epics' planned lists and children. */
-export function epicOfIssue(
-  epics: readonly EpicSummary[] | undefined,
-): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const summary of epics ?? []) {
-    const epic = summary.state.epic;
-    for (const issue of summary.state.planned ?? []) map.set(issue, epic);
-    for (const issue of Object.keys(summary.state.children))
-      map.set(issue, epic);
-  }
-  return map;
 }
 
 const ms = (iso: string | undefined): number => Date.parse(iso ?? "");

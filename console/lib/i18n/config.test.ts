@@ -52,7 +52,7 @@ describe("locale configuration", () => {
       locale: "vi",
       messages: loadMessages("vi"),
     }) as unknown as (key: string, values?: Record<string, string>) => string;
-    expect(t("Nav.overview")).toBe("Tổng quan");
+    expect(t("Nav.now")).toBe("Hiện tại");
     expect(t("Now.attention.stuck", { detail: "x" })).toBe(
       "Lượt chạy bị kẹt: x",
     );

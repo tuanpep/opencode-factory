@@ -3,6 +3,7 @@ import { describe, expect, it, test } from "vitest";
 import { epic, epics } from "@/test-utils/fixtures";
 
 import {
+  epicOfIssue,
   epicStatus,
   epicViewStatus,
   holdRetryAt,
@@ -88,4 +89,12 @@ describe("holds and the merge queue", () => {
     expect(rowStatus({ ...epic.rows[0]!, child })).toBe("held-retrying");
     expect(rowStatus(epic.rows[1]!)).toBe("waiting");
   });
+});
+
+test("epicOfIssue maps planned issues and children to their epic", () => {
+  const map = epicOfIssue(epics);
+  expect(map.get("bd-101")).toBe("bd-100");
+  expect(map.get("bd-102")).toBe("bd-100");
+  expect(map.get("bd-9")).toBeUndefined();
+  expect(epicOfIssue(undefined).size).toBe(0);
 });

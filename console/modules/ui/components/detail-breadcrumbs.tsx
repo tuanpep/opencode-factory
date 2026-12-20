@@ -6,13 +6,10 @@ import Link from "next/link";
 
 type Section = "runs" | "epics" | "issues";
 
-const SECTION: Record<
-  Section,
-  { href: string; navKey: "runs" | "epics" | "board" }
-> = {
+const SECTION: Record<Section, { href: string; navKey: "runs" | "flow" }> = {
   runs: { href: "/runs", navKey: "runs" },
-  epics: { href: "/epics", navKey: "epics" },
-  issues: { href: "/board", navKey: "board" },
+  epics: { href: "/flow", navKey: "flow" },
+  issues: { href: "/flow", navKey: "flow" },
 };
 
 export function DetailBreadcrumbs({
@@ -35,7 +32,7 @@ export function DetailBreadcrumbs({
   return (
     <Breadcrumbs separatorMargin={4}>
       <Anchor component={Link} href="/" size="sm">
-        {nav("overview")}
+        {nav("now")}
       </Anchor>
       <Anchor component={Link} href={href} size="sm">
         {nav(navKey)}

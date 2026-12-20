@@ -65,3 +65,17 @@ export function mergeQueue(rows: readonly EpicRow[]): EpicRow[] {
           (b.wave ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id),
     );
 }
+
+/** Issue to the epic that lists it, from the epics' planned lists and children. */
+export function epicOfIssue(
+  epics: readonly EpicSummary[] | undefined,
+): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const summary of epics ?? []) {
+    const epic = summary.state.epic;
+    for (const issue of summary.state.planned ?? []) map.set(issue, epic);
+    for (const issue of Object.keys(summary.state.children))
+      map.set(issue, epic);
+  }
+  return map;
+}

@@ -1,16 +1,14 @@
 "use client";
 
-import { Divider, NavLink, Stack, Text } from "@mantine/core";
+import { NavLink, Stack, Text } from "@mantine/core";
 import {
   IconActivity,
   IconChartBar,
   IconExternalLink,
   IconGitPullRequest,
   IconHome,
-  IconLayoutKanban,
   IconPlayerPlay,
   IconRoute,
-  IconStack2,
   type Icon,
 } from "@tabler/icons-react";
 import { useTranslations } from "next-intl";
@@ -18,7 +16,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import {
-  CLASSIC,
   DESTINATIONS,
   isActive,
   type DestinationKey,
@@ -26,22 +23,23 @@ import {
 
 export { isActive };
 
-const ICONS: Record<DestinationKey | "board" | "epics", Icon> = {
+const ICONS: Record<DestinationKey, Icon> = {
   now: IconHome,
   flow: IconRoute,
   runs: IconPlayerPlay,
   ship: IconGitPullRequest,
   insights: IconChartBar,
   activity: IconActivity,
-  board: IconLayoutKanban,
-  epics: IconStack2,
 };
 
 export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
   const t = useTranslations("Nav");
   const pathname = usePathname();
   const item = (href: string, key: keyof typeof ICONS, hint?: string) => {
-    const active = isActive(pathname, href);
+    // An epic's page belongs to Flow.
+    const active =
+      isActive(pathname, href) ||
+      (href === "/flow" && isActive(pathname, "/epics"));
     const Glyph = ICONS[key];
     return (
       <NavLink
@@ -68,8 +66,6 @@ export function AppNav({ onNavigate }: { onNavigate?: () => void }) {
     <nav aria-label={t("label")}>
       <Stack gap={4}>
         {DESTINATIONS.map(({ href, key, chord }) => item(href, key, chord))}
-        <Divider my="xs" label={t("classic")} labelPosition="left" />
-        {CLASSIC.map(({ href, key }) => item(href, key))}
         <NavLink
           component="a"
           href="/open-monitor"

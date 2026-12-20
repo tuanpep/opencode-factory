@@ -1,5 +1,6 @@
-import { EpicsScreen } from "@/modules/epics/components/epics-screen";
+import { redirect } from "next/navigation";
 
+/** The Epics list became Flow grouped by epic; an epic's own page stays at /epics/[id]. */
 export default function Page() {
-  return <EpicsScreen />;
+  redirect("/flow");
 }

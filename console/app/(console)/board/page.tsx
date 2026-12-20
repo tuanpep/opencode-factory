@@ -1,5 +1,6 @@
-import { BoardScreen } from "@/modules/board/components/board-screen";
+import { redirect } from "next/navigation";
 
+/** The Board became Flow. */
 export default function Page() {
-  return <BoardScreen />;
+  redirect("/flow");
 }

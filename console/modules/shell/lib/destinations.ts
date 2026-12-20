@@ -10,12 +10,6 @@ export const DESTINATIONS = [
 
 export type DestinationKey = (typeof DESTINATIONS)[number]["key"];
 
-/** Older screens that stay reachable until Flow replaces them. */
-export const CLASSIC = [
-  { href: "/board", key: "board" },
-  { href: "/epics", key: "epics" },
-] as const;
-
 export function isActive(pathname: string | null, href: string): boolean {
   if (!pathname) return false;
   return href === "/"

@@ -8,7 +8,6 @@ import { loadMessages } from "@/lib/i18n/messages";
 import { theme } from "@/theme";
 
 import {
-  CLASSIC,
   DESTINATIONS,
   chordTarget,
   isActive,
@@ -84,12 +83,9 @@ test("the nav lists the six destinations and marks the current one", () => {
     .filter((a) => a.getAttribute("aria-current") === "page");
   expect(current).toHaveLength(1);
   expect(current[0]).toHaveTextContent("Ship");
-  // Board and Epics stay reachable until Flow replaces them.
-  for (const { key } of CLASSIC) {
-    expect(
-      screen.getByRole("link", { name: new RegExp(`^${key}`, "i") }),
-    ).toBeInTheDocument();
-  }
+  // Flow replaced the Board and Epics screens, so the nav has no classic section.
+  expect(screen.queryByRole("link", { name: /^Board/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Epics/ })).toBeNull();
 });
 
 const press = (

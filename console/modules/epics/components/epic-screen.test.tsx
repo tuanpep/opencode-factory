@@ -1,33 +1,14 @@
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { epic, epics } from "@/test-utils/fixtures";
-import { mockFactory } from "@/test-utils/mock-factory";
+import { epic } from "@/test-utils/fixtures";
 import { render } from "@/test-utils/render";
 
 import { EpicDetails } from "./epic-screen";
-import { EpicsScreen } from "./epics-screen";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-});
-
-test("lists epics with merged counts and holds", async () => {
-  mockFactory({ epics });
-  render(<EpicsScreen />);
-  expect(await screen.findByRole("link", { name: "bd-100" })).toHaveAttribute(
-    "href",
-    "/epics/bd-100",
-  );
-  expect(screen.getByText("0 / 1 (2 planned)")).toBeInTheDocument();
-  expect(screen.getByText("Stopped")).toBeInTheDocument();
-});
-
-test("shows an empty state", async () => {
-  mockFactory({ epics: [] });
-  render(<EpicsScreen />);
-  expect(await screen.findByText("No epics have started.")).toBeInTheDocument();
 });
 
 test("epic detail groups children by wave and shows holds and problems", () => {

@@ -1,12 +1,19 @@
 {
-  "title": "Board",
+  "title": "Flow",
   "openCount": "{count, plural, one {# open issue} other {# open issues}}",
   "filter": "Filter by label, title, or ID",
   "filterSummary": "Filtered by “{query}”",
   "clearFilter": "Clear filter",
   "showCanceled": "Show canceled",
-  "emptyColumn": "No issues",
-  "emptyNoMatch": "No matches in this column",
+  "group": "Group by",
+  "group_phase": "Phase",
+  "group_epic": "Epic",
+  "noEpic": "No epic",
+  "emptyLane": "No issues",
+  "emptyNoMatch": "No matches",
+  "oldest": "Oldest {time}",
+  "phaseAge": "In phase {time}",
   "attempts": "{count, plural, one {# attempt} other {# attempts}}",
+  "running": "Agent working",
   "problems": "Some issues could not be read"
 }

@@ -1,5 +1,5 @@
-import { DestinationEmpty } from "@/modules/shell/components/destination-empty";
+import { FlowScreen } from "@/modules/flow/components/flow-screen";
 
 export default function Page() {
-  return <DestinationEmpty destination="flow" />;
+  return <FlowScreen />;
 }

@@ -1,0 +1,19 @@
+{
+  "title": "Luồng việc",
+  "openCount": "{count} issue đang mở",
+  "filter": "Lọc theo nhãn, tiêu đề hoặc ID",
+  "filterSummary": "Đang lọc theo “{query}”",
+  "clearFilter": "Xóa bộ lọc",
+  "showCanceled": "Hiện mục đã hủy",
+  "group": "Nhóm theo",
+  "group_phase": "Giai đoạn",
+  "group_epic": "Epic",
+  "noEpic": "Không có epic",
+  "emptyLane": "Không có issue",
+  "emptyNoMatch": "Không có kết quả",
+  "oldest": "Cũ nhất {time}",
+  "phaseAge": "Trong giai đoạn {time}",
+  "attempts": "{count} lần thử",
+  "running": "Agent đang làm",
+  "problems": "Không đọc được một số issue"
+}
