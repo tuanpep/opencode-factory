@@ -89,7 +89,7 @@ function Figure({
       <Text size="xs" c="dimmed">
         {label}
       </Text>
-      <Text size="lg" fw={600} ff="tabular-nums" data-figure={testId}>
+      <Text size="lg" fw={600} className="tnum" data-figure={testId}>
         {value}
       </Text>
     </Stack>
@@ -249,8 +249,8 @@ function DurationPanel({ stats }: { stats: StatsResponse }) {
         dataKey="phase"
         withLegend
         series={[
-          { name: "p50", label: "p50", color: "blue.6" },
-          { name: "p90", label: "p90", color: "indigo.8" },
+          { name: "p50", label: "p50", color: "blue.3" },
+          { name: "p90", label: "p90", color: "blue.6" },
         ]}
         valueFormatter={(value) => t("durations.minutes", { value })}
       />
@@ -267,7 +267,7 @@ function AttemptsPanel({ stats }: { stats: StatsResponse }) {
       title={t("attempts.title")}
       link={{ href: "/flow", label: t("link.flow") }}
     >
-      <SimpleGrid cols={3} spacing="sm">
+      <SimpleGrid cols={{ base: 1, xs: 2, md: 3 }} spacing="sm">
         <Figure
           label={t("attempts.mean")}
           value={attempts.mean.toFixed(2)}
@@ -330,7 +330,7 @@ function LeadPanel({ stats }: { stats: StatsResponse }) {
       title={t("lead.title")}
       link={{ href: "/activity?kind=approval", label: t("link.approvals") }}
     >
-      <SimpleGrid cols={2} spacing="sm">
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
         <Figure
           label={t("lead.leadP50")}
           value={seconds(leadTime.p50)}

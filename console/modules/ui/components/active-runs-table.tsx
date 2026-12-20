@@ -7,13 +7,13 @@ import type { RunHealth } from "opencode-factory/api";
 import { formatCost, formatDuration } from "@/lib/factory/format";
 import { activityStatus, toolStatusKey } from "@/lib/factory/run-activity";
 import { IdLink } from "@/modules/ui/components/id-link";
-import { Empty } from "@/modules/ui/components/query-boundary";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
+import { variantText } from "@/theme/status";
 import { TableFrame } from "@/modules/ui/components/table-frame";
 
 export function ActiveRunsTable({ runs }: { runs: RunHealth[] }) {
   const t = useTranslations("Runs");
-  if (runs.length === 0) return <Empty>{t("noneActive")}</Empty>;
+  if (runs.length === 0) return null;
   return (
     <TableFrame minWidth={720}>
       <Table.Thead>
@@ -39,7 +39,7 @@ export function ActiveRunsTable({ runs }: { runs: RunHealth[] }) {
             <Table.Td>
               <StatusBadge status={activityStatus(run)} />
               {run.stuck && (
-                <Text size="xs" c="orange" mt={2}>
+                <Text size="xs" c={variantText("warning")} mt={2}>
                   {run.stuck}
                 </Text>
               )}

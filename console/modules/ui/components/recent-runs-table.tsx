@@ -18,7 +18,7 @@ import { TableFrame } from "@/modules/ui/components/table-frame";
 
 export function RecentRunsTable({ runs }: { runs: RunRecord[] }) {
   const t = useTranslations("Runs");
-  if (runs.length === 0) return <Empty>{t("noneRecent")}</Empty>;
+  if (runs.length === 0) return <Empty flush>{t("noneRecent")}</Empty>;
   return (
     <TableFrame minWidth={820}>
       <Table.Thead>

@@ -1,11 +1,19 @@
 "use client";
 
-import { ActionIcon, Badge, Group, Tooltip } from "@mantine/core";
+import { Badge, Menu } from "@mantine/core";
 import { IconBell, IconBellOff } from "@tabler/icons-react";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 
 import { rankAttention } from "@/lib/factory/attention";
 import { useStream } from "@/lib/factory/live";
@@ -28,8 +36,18 @@ const supported = () =>
 const permissionNow = (): NotifyEnv["permission"] =>
   supported() ? Notification.permission : undefined;
 
-/** The attention count: in the header, the tab title, and the favicon. Browser notifications are opt-in. */
-export function AttentionBadge() {
+interface AttentionState {
+  count: number;
+  on: boolean;
+  canNotify: boolean;
+  denied: boolean;
+  toggle: () => Promise<void>;
+}
+
+const AttentionContext = createContext<AttentionState | null>(null);
+
+/** The attention count for the tab title and favicon, and the opt-in browser notifications. Shared by the Now tab badge and the header menu. */
+function useAttention(): AttentionState {
   const t = useTranslations("Notify");
   const router = useRouter();
   const pathname = usePathname();
@@ -69,11 +87,14 @@ export function AttentionBadge() {
   const [optIn, setOptIn] = useState(false);
   const [permission, setPermission] =
     useState<NotifyEnv["permission"]>(undefined);
+  // Notification support is known only in the browser; reading it during render made the server and client HTML differ.
+  const [canNotify, setCanNotify] = useState(false);
   useEffect(() => {
     // Read the stored choice after mount so the server and first client render agree.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setOptIn(readOptIn(window.localStorage));
     setPermission(permissionNow());
+    setCanNotify(supported());
   }, []);
 
   // Notify for events that arrive after the page opened, each entry once.
@@ -114,31 +135,78 @@ export function AttentionBadge() {
   };
 
   const on = optIn && permission === "granted";
+  return {
+    count,
+    on,
+    canNotify,
+    denied: permission === "denied",
+    toggle,
+  };
+}
+
+export function AttentionProvider({ children }: { children: ReactNode }) {
+  const state = useAttention();
   return (
-    <Group gap={4} wrap="nowrap">
-      <Badge
-        component={Link}
-        href="/"
-        variant={count > 0 ? "filled" : "light"}
-        color={count > 0 ? "red" : "gray"}
-        size="sm"
-        aria-label={t("count", { count })}
-        data-testid="attention-count"
-      >
-        {count}
-      </Badge>
-      {supported() && permission !== "denied" && (
-        <Tooltip label={on ? t("turnOff") : t("turnOn")}>
-          <ActionIcon
-            variant="subtle"
-            aria-label={on ? t("turnOff") : t("turnOn")}
-            aria-pressed={on}
-            onClick={() => void toggle()}
-          >
-            {on ? <IconBell size={16} /> : <IconBellOff size={16} />}
-          </ActionIcon>
-        </Tooltip>
-      )}
-    </Group>
+    <AttentionContext.Provider value={state}>
+      {children}
+    </AttentionContext.Provider>
+  );
+}
+
+function CountBadge({ link = true }: { link?: boolean }) {
+  const t = useTranslations("Notify");
+  const state = useContext(AttentionContext);
+  if (!state) return null;
+  const { count } = state;
+  const shared = {
+    variant: count > 0 ? ("filled" as const) : ("light" as const),
+    color: count > 0 ? "red" : "gray",
+    size: "sm" as const,
+    "aria-label": t("count", { count }),
+    "data-testid": "attention-count",
+  };
+  return link ? (
+    <Badge component={Link} href="/" {...shared}>
+      {count}
+    </Badge>
+  ) : (
+    <Badge {...shared}>{count}</Badge>
+  );
+}
+
+/** The attention count. Inside an AttentionProvider it reads the shared state; alone it runs its own. */
+export function AttentionBadge() {
+  const shared = useContext(AttentionContext);
+  if (shared) return <CountBadge />;
+  return (
+    <AttentionProvider>
+      <CountBadge />
+    </AttentionProvider>
+  );
+}
+
+/** The count as plain text-weight pill for inside the Now tab; nothing without a provider. */
+export function AttentionPill() {
+  const state = useContext(AttentionContext);
+  return state ? <CountBadge link={false} /> : null;
+}
+
+/** The browser-notification opt-in, as a menu item. Hidden where the browser has none or the user blocked it. */
+export function NotificationMenuItem() {
+  const t = useTranslations("Notify");
+  const state = useContext(AttentionContext);
+  if (!state || !state.canNotify || state.denied) return null;
+  const label = state.on ? t("turnOff") : t("turnOn");
+  return (
+    <Menu.Item
+      leftSection={
+        state.on ? <IconBell size={16} /> : <IconBellOff size={16} />
+      }
+      aria-pressed={state.on}
+      closeMenuOnClick={false}
+      onClick={() => void state.toggle()}
+    >
+      {label}
+    </Menu.Item>
   );
 }

@@ -1,23 +1,23 @@
 "use client";
 
-import { Group, SegmentedControl, Select } from "@mantine/core";
+import { Group, SegmentedControl, Select, Stack, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
 
 import { useActiveRuns, useEpics, useRuns } from "@/lib/factory/queries";
+import { formatCost } from "@/lib/factory/format";
 import { PHASE_COLUMNS, FACTORY_STATUSES } from "@/lib/factory/status";
 import {
   RANGE_MS,
   RUN_GROUPS,
   RUN_RANGES,
-  RUN_VIEWS,
   runsSearchParams,
 } from "@/modules/runs/lib/search-params";
 import { ActiveRunsTable } from "@/modules/ui/components/active-runs-table";
 import { FilterBar } from "@/modules/ui/components/filter-bar";
 import { PageLayout } from "@/modules/ui/components/page-layout";
-import { Section } from "@/modules/ui/components/page-title";
+import { Panel } from "@/modules/ui/components/panel";
 import { QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { RecentRunsTable } from "@/modules/ui/components/recent-runs-table";
 import { useStatusLabel } from "@/modules/ui/components/status-badge";
@@ -54,7 +54,7 @@ export function RunsScreen() {
   const visible = useMemo(
     () =>
       filterRuns(
-        params.view === "timeline" ? inRange(all, from, now) : all,
+        params.view === "table" ? all : inRange(all, from, now),
         filters,
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -71,6 +71,15 @@ export function RunsScreen() {
   );
   const visibleIds = new Set(visible.map((run) => run.id));
 
+  const failed = visible.filter((run) => run.status === "failed").length;
+  const cost =
+    (runs.data ?? [])
+      .filter((run) => visibleIds.has(run.id))
+      .reduce((sum, run) => sum + (run.usage?.cost ?? 0), 0) +
+    (active.data ?? [])
+      .filter((run) => visibleIds.has(run.id))
+      .reduce((sum, run) => sum + (run.activity?.cost ?? 0), 0);
+
   const options = (values: readonly string[], text: (v: string) => string) =>
     values.map((value) => ({ value, label: text(value) }));
 
@@ -78,23 +87,11 @@ export function RunsScreen() {
     <PageLayout
       title={t("title")}
       actionRow={
-        <Group gap="md" wrap="wrap" align="flex-end">
-          <SegmentedControl
-            aria-label={t("view")}
-            value={params.view}
-            onChange={(value) =>
-              void setParams({
-                view: value as (typeof RUN_VIEWS)[number],
-              })
-            }
-            data={RUN_VIEWS.map((view) => ({
-              value: view,
-              label: t(`view_${view}`),
-            }))}
-          />
-          {params.view === "timeline" && (
+        <Group gap="sm" wrap="wrap" align="center">
+          {params.view !== "table" && (
             <>
               <SegmentedControl
+                size="xs"
                 aria-label={t("range")}
                 value={params.range}
                 onChange={(value) =>
@@ -108,6 +105,7 @@ export function RunsScreen() {
                 }))}
               />
               <SegmentedControl
+                size="xs"
                 aria-label={t("group")}
                 value={params.group}
                 onChange={(value) =>
@@ -123,28 +121,31 @@ export function RunsScreen() {
             </>
           )}
           <Select
+            size="xs"
             aria-label={t("filterPhase")}
             placeholder={t("filterPhase")}
             clearable
-            w={150}
+            w={120}
             value={params.phase || null}
             onChange={(value) => void setParams({ phase: value ?? "" })}
             data={options(PHASE_COLUMNS, statusLabel)}
           />
           <Select
+            size="xs"
             aria-label={t("filterResult")}
             placeholder={t("filterResult")}
             clearable
-            w={170}
+            w={130}
             value={params.result || null}
             onChange={(value) => void setParams({ result: value ?? "" })}
             data={options(FACTORY_STATUSES, statusLabel)}
           />
           <Select
+            size="xs"
             aria-label={t("filterEpic")}
             placeholder={t("filterEpic")}
             clearable
-            w={150}
+            w={120}
             value={params.epic || null}
             onChange={(value) => void setParams({ epic: value ?? "" })}
             data={(epics.data ?? []).map((summary) => summary.state.epic)}
@@ -162,50 +163,47 @@ export function RunsScreen() {
           />
         </Group>
       }
+      titleAside={
+        <Text size="xs" c="dimmed" className="tnum" data-testid="runs-summary">
+          {t("summary", {
+            count: visible.length,
+            failed,
+            cost: formatCost(cost),
+          })}
+        </Text>
+      }
     >
       <QueryBoundary query={runs}>
-        {() =>
-          params.view === "timeline" ? (
-            <RunsTimeline
-              runs={visible}
-              from={from}
-              to={now}
-              group={params.group}
-            />
-          ) : (
-            <>
-              <Section
-                title={t("active")}
-                count={
-                  (active.data ?? []).filter((run) => visibleIds.has(run.id))
-                    .length
-                }
-                leadingGap={false}
-              >
-                <QueryBoundary query={active}>
-                  {(list) => (
+        {() => (
+          <Stack gap="sm">
+            {params.view !== "table" && (
+              <Panel title={t("timeline")} count={visible.length} padded>
+                <RunsTimeline
+                  runs={visible}
+                  from={from}
+                  to={now}
+                  group={params.group}
+                />
+              </Panel>
+            )}
+            <Panel title={t("runsTitle")} count={visible.length}>
+              <QueryBoundary query={active}>
+                {(list) => (
+                  <>
                     <ActiveRunsTable
                       runs={list.filter((run) => visibleIds.has(run.id))}
                     />
-                  )}
-                </QueryBoundary>
-              </Section>
-              <Section
-                title={t("recent")}
-                count={
-                  (runs.data ?? []).filter((run) => visibleIds.has(run.id))
-                    .length
-                }
-              >
-                <RecentRunsTable
-                  runs={(runs.data ?? []).filter((run) =>
-                    visibleIds.has(run.id),
-                  )}
-                />
-              </Section>
-            </>
-          )
-        }
+                    <RecentRunsTable
+                      runs={(runs.data ?? []).filter((run) =>
+                        visibleIds.has(run.id),
+                      )}
+                    />
+                  </>
+                )}
+              </QueryBoundary>
+            </Panel>
+          </Stack>
+        )}
       </QueryBoundary>
     </PageLayout>
   );

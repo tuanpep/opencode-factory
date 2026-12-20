@@ -2,12 +2,14 @@
 
 import {
   Alert,
+  Button,
   Checkbox,
   List,
   SegmentedControl,
   Stack,
   Text,
 } from "@mantine/core";
+import { IconChartAreaLine } from "@tabler/icons-react";
 import { useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
 import { useEffect, useMemo, useState } from "react";
@@ -29,6 +31,7 @@ export function FlowScreen() {
   const board = useBoard();
   const epics = useEpics();
   const active = useActiveRuns();
+  const [cfdOpen, setCfdOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), 30_000);
@@ -52,6 +55,8 @@ export function FlowScreen() {
   return (
     <PageLayout
       title={t("title")}
+      // By phase, the page stays put and each lane scrolls its own cards. Epic swimlanes stack, so the page scrolls.
+      body={params.group === "epic" ? "scroll" : "fixed"}
       sub={
         open !== undefined ? (
           <span>{t("openCount", { count: open })}</span>
@@ -69,6 +74,7 @@ export function FlowScreen() {
           aside={
             <>
               <SegmentedControl
+                size="xs"
                 aria-label={t("group")}
                 value={params.group}
                 onChange={(value) =>
@@ -82,12 +88,22 @@ export function FlowScreen() {
                 }))}
               />
               <Checkbox
+                size="xs"
                 label={t("showCanceled")}
                 checked={params.canceled}
                 onChange={(event) =>
                   void setParams({ canceled: event.currentTarget.checked })
                 }
               />
+              <Button
+                variant={cfdOpen ? "light" : "default"}
+                size="compact-sm"
+                leftSection={<IconChartAreaLine size={14} />}
+                aria-expanded={cfdOpen}
+                onClick={() => setCfdOpen((value) => !value)}
+              >
+                {t("cfd.title")}
+              </Button>
             </>
           }
         />
@@ -95,8 +111,8 @@ export function FlowScreen() {
     >
       <QueryBoundary query={board}>
         {(data) => (
-          <Stack gap="md">
-            <CumulativeFlow />
+          <Stack gap="sm" flex={1} mih={0}>
+            <CumulativeFlow open={cfdOpen} />
             {data.problems.length > 0 && (
               <Alert color="orange" title={t("problems")}>
                 <List size="sm" spacing={4}>

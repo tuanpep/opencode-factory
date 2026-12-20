@@ -1,28 +1,26 @@
 "use client";
 
-import { AppShell, Anchor, Box, Burger, Container, Group } from "@mantine/core";
-import { useDisclosure } from "@mantine/hooks";
+import { AppShell, Anchor, Box, Container, Group } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { CommandPalette } from "@/modules/command/components/command-palette";
-import { ReadOnlyNote } from "@/modules/ui/components/read-only-note";
 
 import { BrandLink, HeaderToolbar } from "./app-header";
 import { AppNav } from "./app-nav";
+import { AttentionProvider } from "./attention-badge";
+import { ShellFooter } from "./shell-footer";
 import { useGoShortcuts } from "./go-shortcuts";
 
-const NAV_WIDTH = 232;
-const HEADER_HEIGHT = 52;
+const HEADER_HEIGHT = 44;
+const FOOTER_HEIGHT = 28;
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const t = useTranslations("App");
-  const nav = useTranslations("Nav");
-  const [opened, { toggle }] = useDisclosure();
   useGoShortcuts();
 
   return (
-    <>
+    <AttentionProvider>
       <CommandPalette />
       <Anchor
         href="#main-content"
@@ -52,11 +50,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
       </Anchor>
       <AppShell
         header={{ height: HEADER_HEIGHT }}
-        navbar={{
-          width: NAV_WIDTH,
-          breakpoint: "lg",
-          collapsed: { mobile: !opened },
-        }}
+        footer={{ height: FOOTER_HEIGHT }}
         padding={0}
         styles={{
           root: { height: "100dvh" },
@@ -64,42 +58,28 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             display: "flex",
             flexDirection: "column",
             minHeight: 0,
-            height: `calc(100dvh - ${HEADER_HEIGHT}px)`,
+            height: `calc(100dvh - ${HEADER_HEIGHT + FOOTER_HEIGHT}px)`,
+            background: "var(--antd-color-bg-layout)",
             overflow: "hidden",
           },
         }}
       >
         <AppShell.Header withBorder>
-          <Group h="100%" px="md" justify="space-between" wrap="nowrap">
-            <Group gap="sm" wrap="nowrap">
-              <Burger
-                opened={opened}
-                onClick={toggle}
-                hiddenFrom="lg"
-                aria-label={nav("menuToggle")}
-              />
-              <BrandLink />
-            </Group>
+          <Group h="100%" px="md" gap="md" wrap="nowrap">
+            <BrandLink />
+            <AppNav />
+            <Box flex={1} />
             <HeaderToolbar />
           </Group>
         </AppShell.Header>
-
-        <AppShell.Navbar p="md" withBorder>
-          <Box
-            style={{ display: "flex", flexDirection: "column", height: "100%" }}
-          >
-            <AppNav onNavigate={() => opened && toggle()} />
-            <ReadOnlyNote />
-          </Box>
-        </AppShell.Navbar>
 
         <AppShell.Main id="main-content">
           <Box
             data-page-scroll-host=""
             flex={1}
             mih={0}
-            px={{ base: "md", lg: "xl" }}
-            py={{ base: "md", lg: "lg" }}
+            px={{ base: "sm", lg: "md" }}
+            py="sm"
             style={{
               overflow: "auto",
               display: "flex",
@@ -121,7 +101,11 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             </Container>
           </Box>
         </AppShell.Main>
+
+        <AppShell.Footer withBorder>
+          <ShellFooter />
+        </AppShell.Footer>
       </AppShell>
-    </>
+    </AttentionProvider>
   );
 }

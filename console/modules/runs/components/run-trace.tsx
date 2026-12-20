@@ -1,40 +1,44 @@
 "use client";
 
-import {
-  Box,
-  Code,
-  Group,
-  Paper,
-  Stack,
-  Text,
-  UnstyledButton,
-} from "@mantine/core";
+import { Box, Code, Group, Stack, Text, UnstyledButton } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import type { TraceSpan } from "opencode-factory/api";
 import { useEffect, useMemo, useState } from "react";
 
 import { formatCost, formatDuration } from "@/lib/factory/format";
+import { FactoryError } from "@/lib/factory/client";
 import { useRunTrace } from "@/lib/factory/queries";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
+import { SPAN_TONE, VARIANT_COLOR } from "@/theme/status";
 
 import { spanLook, traceLayout, type SpanLook } from "../lib/trace-layout";
 
 const HATCH = (color: string) =>
   `repeating-linear-gradient(45deg, ${color} 0 4px, transparent 4px 8px)`;
 
-const LOOK_STYLE: Record<SpanLook, { background: string; border?: string }> = {
-  step: { background: "var(--mantine-color-gray-5)" },
-  tool: { background: "var(--mantine-color-blue-filled)" },
-  error: { background: "var(--mantine-color-red-filled)" },
-  retry: {
-    background: HATCH("var(--mantine-color-orange-filled)"),
-    border: "1px solid var(--mantine-color-orange-filled)",
-  },
-  permission: {
-    background: HATCH("var(--mantine-color-red-filled)"),
-    border: "2px solid var(--mantine-color-red-filled)",
-  },
-};
+const filled = (look: SpanLook) =>
+  look === "step"
+    ? "var(--mantine-color-gray-5)"
+    : `var(--mantine-color-${VARIANT_COLOR[SPAN_TONE[look]]}-filled)`;
+
+/** Bar paint per look: solid for work, hatched for waits. */
+function barPaint(look: SpanLook): { background: string; border?: string } {
+  const color = filled(look);
+  if (look === "retry")
+    return { background: HATCH(color), border: `1px solid ${color}` };
+  if (look === "permission")
+    return { background: HATCH(color), border: `2px solid ${color}` };
+  return { background: color };
+}
+
+/** Row tint: errors read as danger, retries and permission waits as warning. */
+function rowTint(look: SpanLook): string | undefined {
+  if (look === "error")
+    return `var(--mantine-color-${VARIANT_COLOR.danger}-light)`;
+  if (look === "retry" || look === "permission")
+    return `var(--mantine-color-${VARIANT_COLOR.warning}-light)`;
+  return undefined;
+}
 
 function SpanDetail({ span }: { span: TraceSpan }) {
   const t = useTranslations("Runs");
@@ -45,7 +49,7 @@ function SpanDetail({ span }: { span: TraceSpan }) {
     </Code>
   );
   return (
-    <Paper withBorder p="sm" radius="md" data-testid="span-detail">
+    <Box className="panel" p="sm" data-testid="span-detail">
       <Stack gap="xs">
         <Group gap="md" wrap="wrap">
           <Text fw={600} className="mono">
@@ -54,7 +58,7 @@ function SpanDetail({ span }: { span: TraceSpan }) {
           <Text size="xs" c="dimmed">
             {t(`spanKind_${span.kind}`)}
           </Text>
-          <Text size="xs" c="dimmed" ff="tabular-nums">
+          <Text size="xs" c="dimmed" className="tnum">
             {formatDuration(
               span.durationMs === undefined
                 ? undefined
@@ -62,7 +66,7 @@ function SpanDetail({ span }: { span: TraceSpan }) {
             )}
           </Text>
           {span.cost !== undefined && (
-            <Text size="xs" c="dimmed" ff="tabular-nums">
+            <Text size="xs" c="dimmed" className="tnum">
               {formatCost(span.cost)}
             </Text>
           )}
@@ -89,7 +93,7 @@ function SpanDetail({ span }: { span: TraceSpan }) {
           </Text>
         )}
       </Stack>
-    </Paper>
+    </Box>
   );
 }
 
@@ -113,127 +117,136 @@ export function TraceWaterfall({
 
   if (layout.rows.length === 0) return <Empty>{t("traceEmpty")}</Empty>;
   return (
-    <Stack gap="sm">
-      <Stack gap={2} role="list" aria-label={t("trace")}>
-        {layout.rows.map((row) => {
-          const look = spanLook(row.span);
-          const style = LOOK_STYLE[look];
-          const label = t("spanLabel", {
-            name: row.span.name,
-            kind: t(`spanKind_${row.span.kind}`),
-            status: t(`spanStatus_${row.span.status}`),
-            duration: formatDuration(
-              row.span.durationMs === undefined
-                ? undefined
-                : row.span.durationMs / 1000,
-            ),
-          });
-          return (
-            <Box key={row.span.id} role="listitem">
-              <UnstyledButton
-                onClick={() =>
-                  setSelected((current) =>
-                    current === row.span.id ? undefined : row.span.id,
-                  )
-                }
-                aria-pressed={selected === row.span.id}
-                aria-label={label}
-                data-span={row.span.id}
-                data-look={look}
-                style={{ display: "block", width: "100%" }}
-              >
-                <Group gap="xs" wrap="nowrap" align="center">
-                  <Text
-                    size="xs"
-                    className="mono"
-                    w={150}
-                    pl={row.depth ? 12 : 0}
-                    truncate
-                    style={{ flexShrink: 0 }}
-                  >
-                    {row.span.name}
-                  </Text>
-                  <Box
-                    pos="relative"
-                    h={14}
-                    style={{
-                      flex: 1,
-                      background: "var(--mantine-color-default-hover)",
-                      borderRadius: 3,
-                    }}
-                  >
-                    <Box
-                      pos="absolute"
-                      top={1}
-                      bottom={1}
-                      data-bar
-                      className={
-                        row.open && active ? "status-pulse" : undefined
-                      }
-                      style={{
-                        left: `${row.left}%`,
-                        width: `${row.width}%`,
-                        borderRadius: 2,
-                        outline:
-                          selected === row.span.id
-                            ? "2px solid var(--mantine-color-text)"
-                            : undefined,
-                        ...style,
-                      }}
-                    />
-                  </Box>
-                  <Text
-                    size="xs"
-                    c="dimmed"
-                    ff="tabular-nums"
-                    w={56}
-                    ta="right"
-                    style={{ flexShrink: 0 }}
-                  >
-                    {formatDuration(
-                      row.span.durationMs === undefined
-                        ? undefined
-                        : row.span.durationMs / 1000,
-                    )}
-                  </Text>
-                </Group>
-              </UnstyledButton>
-            </Box>
-          );
-        })}
-        {layout.tail && (
-          <Group gap="xs" wrap="nowrap" align="center" data-testid="idle-tail">
-            <Text size="xs" c="dimmed" w={150} style={{ flexShrink: 0 }}>
-              {t("idleTail")}
-            </Text>
-            <Box
-              pos="relative"
-              h={14}
-              style={{
-                flex: 1,
-                background: "var(--mantine-color-default-hover)",
-                borderRadius: 3,
-              }}
+    <Box className="trace-grid" data-detail={span ? "" : undefined}>
+      <Box className="panel" py={4} style={{ minWidth: 0 }}>
+        <Stack gap={0} role="list" aria-label={t("trace")}>
+          {layout.rows.map((row) => {
+            const look = spanLook(row.span);
+            const tint = rowTint(look);
+            const label = t("spanLabel", {
+              name: row.span.name,
+              kind: t(`spanKind_${row.span.kind}`),
+              status: t(`spanStatus_${row.span.status}`),
+              duration: formatDuration(
+                row.span.durationMs === undefined
+                  ? undefined
+                  : row.span.durationMs / 1000,
+              ),
+            });
+            return (
+              <Box key={row.span.id} role="listitem">
+                <UnstyledButton
+                  onClick={() =>
+                    setSelected((current) =>
+                      current === row.span.id ? undefined : row.span.id,
+                    )
+                  }
+                  aria-pressed={selected === row.span.id}
+                  aria-label={label}
+                  data-span={row.span.id}
+                  data-look={look}
+                  style={{
+                    display: "block",
+                    width: "100%",
+                    padding: "0 var(--mantine-spacing-sm)",
+                    background:
+                      selected === row.span.id
+                        ? "var(--antd-color-fill-selected)"
+                        : tint,
+                  }}
+                >
+                  <Group gap="xs" wrap="nowrap" align="center" h={28}>
+                    <Text
+                      size="xs"
+                      className="mono"
+                      w={170}
+                      pl={row.depth ? 12 : 0}
+                      truncate
+                      style={{ flexShrink: 0 }}
+                    >
+                      {row.span.name}
+                    </Text>
+                    <Box pos="relative" h={14} style={{ flex: 1 }}>
+                      <Box
+                        pos="absolute"
+                        top={2}
+                        bottom={2}
+                        data-bar
+                        className={
+                          row.open && active ? "status-pulse" : undefined
+                        }
+                        style={{
+                          left: `${row.left}%`,
+                          width: `${row.width}%`,
+                          borderRadius: 2,
+                          outline:
+                            selected === row.span.id
+                              ? "2px solid var(--mantine-color-text)"
+                              : undefined,
+                          ...barPaint(look),
+                        }}
+                      />
+                    </Box>
+                    <Text
+                      size="xs"
+                      c="dimmed"
+                      className="tnum"
+                      w={56}
+                      ta="right"
+                      style={{ flexShrink: 0 }}
+                    >
+                      {formatDuration(
+                        row.span.durationMs === undefined
+                          ? undefined
+                          : row.span.durationMs / 1000,
+                      )}
+                    </Text>
+                  </Group>
+                </UnstyledButton>
+              </Box>
+            );
+          })}
+          {layout.tail && (
+            <Group
+              gap="xs"
+              wrap="nowrap"
+              align="center"
+              h={28}
+              px="sm"
+              data-testid="idle-tail"
             >
+              <Text size="xs" c="dimmed" w={170} style={{ flexShrink: 0 }}>
+                {t("idleTail")}
+              </Text>
               <Box
-                pos="absolute"
-                top={6}
-                h={2}
+                pos="relative"
+                h={14}
                 style={{
-                  left: `${layout.tail.left}%`,
-                  width: `${layout.tail.width}%`,
-                  background: "var(--mantine-color-orange-filled)",
+                  flex: 1,
+                  background: "var(--mantine-color-default-hover)",
+                  borderRadius: 3,
                 }}
-              />
-            </Box>
-            <Text size="xs" c="dimmed" ff="tabular-nums" w={56} ta="right">
-              {formatDuration(layout.tail.ms / 1000)}
-            </Text>
-          </Group>
-        )}
-      </Stack>
+              >
+                <Box
+                  pos="absolute"
+                  top={6}
+                  h={2}
+                  style={{
+                    left: `${layout.tail.left}%`,
+                    width: `${layout.tail.width}%`,
+                    background: `var(--mantine-color-${VARIANT_COLOR.warning}-filled)`,
+                  }}
+                />
+              </Box>
+              <Text size="xs" c="dimmed" className="tnum" w={56} ta="right">
+                {formatDuration(layout.tail.ms / 1000)}
+              </Text>
+            </Group>
+          )}
+        </Stack>
+      </Box>
       {span && <SpanDetail span={span} />}
-    </Stack>
+    </Box>
   );
 }
 
@@ -256,6 +269,15 @@ export function RunTrace({
     const timer = setInterval(() => setNow(Date.now()), 1_000);
     return () => clearInterval(timer);
   }, [active]);
+
+  // The server answers 404 when it kept no trace for this run (an older run, or a runner without a session): not an error.
+  if (query.error instanceof FactoryError && query.error.status === 404) {
+    return (
+      <Text size="sm" c="dimmed" data-testid="trace-missing">
+        {t("traceMissing")}
+      </Text>
+    );
+  }
 
   return (
     <QueryBoundary query={query}>

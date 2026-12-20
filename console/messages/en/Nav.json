@@ -1,12 +1,12 @@
 {
   "label": "Main",
-  "menuToggle": "Open navigation",
   "runs": "Runs",
   "openMonitor": "Built-in board",
-  "openMonitorHint": "Approve, reject, settings",
   "now": "Now",
   "flow": "Flow",
   "ship": "Ship",
   "insights": "Insights",
-  "activity": "Activity"
+  "activity": "Activity",
+  "more": "More",
+  "jump": "Jump to issue, run, epic"
 }

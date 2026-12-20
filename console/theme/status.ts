@@ -5,6 +5,9 @@ import type {
 } from "@/lib/factory/status";
 import type { Connection } from "@/lib/factory/events";
 
+/** Where a running issue stands against recent runs of its phase. */
+export type PaceTone = "fast" | "usual" | "slow" | "unknown";
+
 /** Mantine palette names. Live work and phase brands use the Studio primary. */
 export const VARIANT_COLOR: Record<BadgeVariant, string> = {
   danger: "red",
@@ -56,3 +59,51 @@ export const OUTCOME_COLOR = {
   transient: STATUS_STYLE.transient.color,
   interrupted: STATUS_STYLE.interrupted.color,
 } as const;
+
+/** Readable text colour for a status: the palette's per-scheme text step, not the filled shade. */
+export const statusText = (status: FactoryStatus): string =>
+  `var(--mantine-color-${STATUS_STYLE[status].color}-text)`;
+
+/** Readable text colour for a badge variant. */
+export const variantText = (variant: BadgeVariant): string =>
+  `var(--mantine-color-${VARIANT_COLOR[variant]}-text)`;
+
+/** Pace bar colours, from the variant vocabulary. */
+export const PACE_COLOR: Record<PaceTone, string> = {
+  fast: VARIANT_COLOR.success,
+  usual: VARIANT_COLOR.info,
+  slow: VARIANT_COLOR.danger,
+  unknown: VARIANT_COLOR.neutral,
+};
+
+/** Epic progress segments. Waiting is the lightest neutral. */
+export const BUCKET_COLOR = {
+  landed: VARIANT_COLOR.success,
+  building: VARIANT_COLOR.info,
+  held: VARIANT_COLOR.warning,
+  dropped: VARIANT_COLOR.neutral,
+  waiting: `${VARIANT_COLOR.neutral}.3`,
+} as const;
+
+/** Capacity strip: a full pool is a warning, stopped epics are errors, a live daemon is fine. */
+export const CAPACITY_COLOR = {
+  full: VARIANT_COLOR.warning,
+  stopped: VARIANT_COLOR.danger,
+  alive: VARIANT_COLOR.success,
+  down: VARIANT_COLOR.neutral,
+} as const;
+
+/** Lane header when it holds the oldest card overall. */
+export const OLDEST_LANE_COLOR = VARIANT_COLOR.warning;
+
+/** Trace span looks, from the variant vocabulary. A step is neutral work, a tool call is live work. */
+export const SPAN_TONE: Record<
+  "step" | "tool" | "error" | "retry" | "permission",
+  BadgeVariant
+> = {
+  step: "neutral",
+  tool: "info",
+  error: "danger",
+  retry: "warning",
+  permission: "warning",
+};

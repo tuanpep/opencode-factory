@@ -37,9 +37,8 @@ test("shows a lane per phase with counts, the oldest card's age, and card ages",
   const card = within(building)
     .getAllByTestId("flow-card")
     .find((c) => c.getAttribute("data-card") === "bd-3")!;
-  expect(within(card).getByTestId("phase-age")).toHaveTextContent(
-    /In phase 3h/,
-  );
+  expect(within(card).getByTestId("phase-age")).toHaveTextContent(/3h/);
+  expect(within(card).getByTitle(/In phase 3h/)).toBeInTheDocument();
   // bd-1 has failed attempts; bd-3 has an agent running.
   expect(screen.getByText("2 attempts")).toBeInTheDocument();
   expect(within(card).getByTestId("running-pulse")).toBeInTheDocument();

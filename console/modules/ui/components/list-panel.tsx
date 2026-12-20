@@ -45,7 +45,7 @@ export function ListRow({
     <Box
       component={component}
       px="md"
-      py="sm"
+      py={6}
       bg={hot ? "var(--mantine-color-orange-light)" : undefined}
       style={
         divider

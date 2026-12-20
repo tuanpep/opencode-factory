@@ -1,12 +1,12 @@
 {
   "label": "Chính",
-  "menuToggle": "Mở điều hướng",
   "runs": "Lượt chạy",
   "openMonitor": "Bảng có sẵn",
-  "openMonitorHint": "Duyệt, từ chối, cài đặt",
   "now": "Hiện tại",
   "flow": "Luồng việc",
   "ship": "Phát hành",
   "insights": "Thống kê",
-  "activity": "Hoạt động"
+  "activity": "Hoạt động",
+  "more": "Thêm",
+  "jump": "Đến issue, run, epic"
 }

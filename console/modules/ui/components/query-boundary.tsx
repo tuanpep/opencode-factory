@@ -4,69 +4,148 @@ import {
   Alert,
   Badge,
   Button,
+  Group,
   Paper,
-  Skeleton,
+  Loader,
   Stack,
   Text,
 } from "@mantine/core";
+import { IconAlertCircle } from "@tabler/icons-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
 import type { ReactNode } from "react";
 
 import { FactoryError } from "@/lib/factory/client";
 import { useStale } from "@/lib/factory/live";
+import { VARIANT_COLOR, variantText } from "@/theme/status";
 
+const KNOWN_ERRORS = new Set([
+  "unreachable",
+  "no-token",
+  "unauthorized",
+  "network",
+  "not-allowed",
+  "missing-route",
+]);
+
+/** One sentence for an error: the known cause, else the server's message, else a generic line. */
+export function useErrorText() {
+  const t = useTranslations("Error");
+  return (error: unknown): string => {
+    const code = error instanceof FactoryError ? error.code : "generic";
+    if (KNOWN_ERRORS.has(code)) return t(code.replaceAll("-", "_"));
+    return error instanceof FactoryError && error.message
+      ? error.message
+      : t("generic");
+  };
+}
+
+/**
+ * A failed load. `inline` is one quiet line for a strip or a bar; the default is a compact alert for a panel.
+ * Either way: what failed, why in one sentence, and a retry.
+ */
 export function ErrorNotice({
   error,
   onRetry,
+  inline = false,
 }: {
   error: unknown;
   onRetry?: () => void;
+  inline?: boolean;
 }) {
   const t = useTranslations("Error");
-  const code = error instanceof FactoryError ? error.code : "generic";
-  const known = [
-    "unreachable",
-    "no-token",
-    "unauthorized",
-    "network",
-    "not-allowed",
-  ].includes(code);
-  const detail =
-    error instanceof FactoryError && !known ? error.message : undefined;
-  return (
-    <Alert color="red" title={t("title")} role="alert">
-      <Stack gap="xs">
-        <Text size="sm">
-          {known ? t(code.replace("-", "_")) : t("generic")}
+  const text = useErrorText()(error);
+  const retry = onRetry && (
+    <Button
+      variant={inline ? "subtle" : "default"}
+      size="compact-xs"
+      onClick={onRetry}
+      style={{ flexShrink: 0 }}
+    >
+      {t("retry")}
+    </Button>
+  );
+  if (inline)
+    return (
+      <Group gap="xs" wrap="nowrap" role="alert" miw={0} px="md" py={6}>
+        <IconAlertCircle
+          size={14}
+          color={variantText("danger")}
+          style={{ flexShrink: 0 }}
+          aria-hidden
+        />
+        <Text size="xs" c={variantText("danger")} truncate="end" title={text}>
+          {t("title")}: {text}
         </Text>
-        {detail && (
-          <Text size="sm" c="dimmed">
-            {detail}
-          </Text>
-        )}
-        {onRetry && (
-          <Button variant="default" size="xs" onClick={onRetry} w="fit-content">
-            {t("retry")}
-          </Button>
-        )}
-      </Stack>
+        {retry}
+      </Group>
+    );
+  return (
+    <Alert
+      color={VARIANT_COLOR.danger}
+      role="alert"
+      p="xs"
+      icon={<IconAlertCircle size={16} aria-hidden />}
+    >
+      <Group gap="sm" wrap="nowrap" justify="space-between">
+        <Text size="sm" style={{ overflowWrap: "anywhere" }}>
+          <Text span fw={600} inherit>
+            {t("title")}.
+          </Text>{" "}
+          {text}
+        </Text>
+        {retry}
+      </Group>
     </Alert>
   );
 }
 
-export function Loading() {
+/** A spinner while data loads. `inline` is a small one for a strip or a bar; the default centres in its panel. */
+export function Loading({ inline = false }: { inline?: boolean }) {
   const t = useTranslations("Common");
+  if (inline)
+    return (
+      <Group gap={6} wrap="nowrap" role="status" px="md" py={6}>
+        <Loader size={14} aria-hidden />
+        <Text size="xs" c="dimmed">
+          {t("loading")}
+        </Text>
+      </Group>
+    );
   return (
-    <Stack gap="xs" role="status" aria-label={t("loading")}>
-      <Skeleton h={20} w="40%" />
-      <Skeleton h={80} />
-      <Skeleton h={80} />
-    </Stack>
+    <Group
+      gap="xs"
+      justify="center"
+      align="center"
+      wrap="nowrap"
+      role="status"
+      flex={1}
+      w="100%"
+      h="100%"
+      mih={240}
+    >
+      <Loader size="sm" aria-hidden />
+      <Text size="sm" c="dimmed">
+        {t("loading")}
+      </Text>
+    </Group>
   );
 }
 
-export function Empty({ children }: { children: ReactNode }) {
+export function Empty({
+  children,
+  flush = false,
+}: {
+  children: ReactNode;
+  /** No border, for use inside a panel. */
+  flush?: boolean;
+}) {
+  if (flush)
+    return (
+      <Text role="note" ta="center" c="dimmed" fz="sm" p="md">
+        {children}
+      </Text>
+    );
   return (
     <Paper
       withBorder
@@ -122,7 +201,7 @@ function StaleAware({ children }: { children: ReactNode }) {
   const stale = useStale();
   if (!stale) return <>{children}</>;
   return (
-    <Stack gap="xs">
+    <Stack gap="xs" flex={1} mih={0}>
       <StaleMarker />
       {children}
     </Stack>

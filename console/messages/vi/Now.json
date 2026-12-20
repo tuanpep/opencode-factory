@@ -3,8 +3,6 @@
   "attention": {
     "title": "Cần bạn",
     "empty": "Không có gì cần bạn.",
-    "waiting": "Đã chờ",
-    "open": "Mở",
     "permission": "Đang chờ quyền {action}. Lượt chạy không có giao diện không thể trả lời.",
     "stuck": "Lượt chạy bị kẹt: {detail}",
     "epicStopped": "Epic {epic} đã dừng. Không có tiến trình nào chạy nó.",
@@ -14,22 +12,15 @@
     "holdRetry": "Đang giữ, Factory sẽ thử lại: {detail}",
     "ship": "Pull request của {epic}: {failing, select, yes {kiểm tra thất bại{checks, select, none {} other {: {checks}}}. } other {}}{conflict, select, yes {Xung đột với nhánh gốc. } other {}}{base, select, yes {Lỗi sau khi gộp nhánh gốc.} other {}}"
   },
-  "agents": {
-    "title": "Agent",
-    "empty": "Không có agent nào đang chạy."
-  },
   "tile": {
-    "elapsed": "Đã chạy {time}",
-    "idle": "Nhàn rỗi {time}",
     "spark": "{count} sự kiện trong {minutes} phút qua",
     "retry": "Đang chờ nhà cung cấp, lần thử {attempt}",
     "retryNext": "Đang chờ nhà cung cấp, lần thử {attempt}, tiếp theo lúc {time}",
     "permission": "Đang chờ quyền {action}",
-    "lastTool": "Công cụ gần nhất: {tool}",
     "noTool": "Chưa gọi công cụ nào"
   },
   "capacity": {
-    "slots": "Slot chạy",
+    "slots": "Suất chạy",
     "usedOf": "{used} trên {limit}",
     "full": "Đầy",
     "epics": "Epic",
@@ -40,11 +31,44 @@
     "down": "Không chạy"
   },
   "today": {
-    "title": "Hôm nay",
-    "finished": "Lượt chạy đã xong",
+    "finished": "Hoàn thành hôm nay",
     "passRate": "Tỉ lệ đạt",
     "cost": "Chi phí",
     "trend": "{days} ngày qua",
-    "wait": "Thời gian chờ người trung vị (7 ngày)"
+    "wait": "Chờ bạn (trung vị)"
+  },
+  "progress": {
+    "landed": "Đã merge {landed}/{total}",
+    "step": "Bước {step}/{total}: {phase}",
+    "time": "Đã chạy {time}",
+    "timeVsUsual": "Đã chạy {time}, thường {usual}",
+    "pace": {
+      "fast": "Nhanh hơn thường lệ ở phase này",
+      "usual": "Lâu hơn trung vị, vẫn trong mức thường",
+      "slow": "Chậm",
+      "unknown": "Chưa có lần chạy gần đây của phase này để so"
+    },
+    "bucket": {
+      "landed": "{count} đã merge",
+      "building": "{count} đang build",
+      "held": "{count} bị giữ",
+      "dropped": "{count} đã bỏ",
+      "waiting": "{count} đang chờ"
+    },
+    "emptyEpics": "Không có epic nào đang chạy."
+  },
+  "running": {
+    "title": "Đang chạy",
+    "empty": "Không có agent nào đang chạy.",
+    "issue": "Issue",
+    "phase": "Giai đoạn",
+    "time": "Thời gian so với thường lệ",
+    "idle": "Nghỉ",
+    "cost": "Chi phí",
+    "activity": "Hoạt động",
+    "tool": "Công cụ gần nhất"
+  },
+  "epics": {
+    "title": "Epic"
   }
 }

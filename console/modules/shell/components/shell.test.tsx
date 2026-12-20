@@ -1,4 +1,9 @@
-import { cleanup, render as plain, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render as plain,
+  screen,
+} from "@testing-library/react";
 import { MantineProvider } from "@mantine/core";
 import { NextIntlClientProvider } from "next-intl";
 import type { ReactNode } from "react";
@@ -14,6 +19,7 @@ import {
   stepChord,
   type ShortcutEvent,
 } from "../lib/destinations";
+import { OverflowMenu, PaletteTrigger } from "./app-header";
 import { AppNav } from "./app-nav";
 import { ConnectionBadge } from "./connection-indicator";
 
@@ -22,6 +28,8 @@ vi.mock("next/navigation", () => ({
   usePathname: () => pathname,
   useRouter: () => ({ push: vi.fn() }),
 }));
+
+vi.mock("@/lib/i18n/actions", () => ({ setLocale: vi.fn() }));
 
 const wrap = (node: ReactNode) => (
   <MantineProvider theme={theme}>
@@ -86,6 +94,26 @@ test("the nav lists the six destinations and marks the current one", () => {
   // Flow replaced the Board and Epics screens, so the nav has no classic section.
   expect(screen.queryByRole("link", { name: /^Board/ })).toBeNull();
   expect(screen.queryByRole("link", { name: /^Epics/ })).toBeNull();
+});
+
+test("the overflow menu holds language, theme, and the built-in board", async () => {
+  plain(wrap(<OverflowMenu />));
+  fireEvent.click(screen.getByRole("button", { name: "More" }));
+  expect(await screen.findByText("English")).toBeInTheDocument();
+  expect(await screen.findByText("Tiếng Việt")).toBeInTheDocument();
+  expect(
+    await screen.findByText(/Switch to (dark|light) theme/),
+  ).toBeInTheDocument();
+  expect(
+    (await screen.findByText("Built-in board")).closest("a"),
+  ).toHaveAttribute("href", "/open-monitor");
+});
+
+test("the palette trigger names what it jumps to", () => {
+  plain(wrap(<PaletteTrigger />));
+  expect(
+    screen.getAllByRole("button", { name: /Jump to issue, run, epic/ }).length,
+  ).toBeGreaterThan(0);
 });
 
 const press = (

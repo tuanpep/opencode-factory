@@ -1,6 +1,6 @@
 "use client";
 
-import { Stack } from "@mantine/core";
+import { Box, Stack } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 
@@ -13,14 +13,15 @@ import {
   useStats,
 } from "@/lib/factory/queries";
 import { PageLayout } from "@/modules/ui/components/page-layout";
-import { Section } from "@/modules/ui/components/page-title";
+import { Panel } from "@/modules/ui/components/panel";
 import { QueryBoundary } from "@/modules/ui/components/query-boundary";
 
+import { epicsInProgress, runsInProgress } from "../lib/progress";
 import { todayFromStats } from "../lib/today";
-import { AgentTiles } from "./agent-tiles";
 import { AttentionQueue } from "./attention-queue";
-import { CapacityStrip } from "./capacity-strip";
-import { TodayRow } from "./today-row";
+import { EpicsList } from "./in-progress";
+import { RunningTable } from "./running-table";
+import { StatusBar } from "./status-bar";
 
 export function NowScreen() {
   const t = useTranslations("Now");
@@ -29,6 +30,7 @@ export function NowScreen() {
   const epics = useEpics();
   const capacity = useCapacity();
   const stats = useStats("7d", "day");
+  const phaseStats = useStats("7d", "phase");
 
   const items = useMemo(
     () =>
@@ -39,6 +41,20 @@ export function NowScreen() {
       }),
     [board.data, active.data, epics.data],
   );
+  const progressEpics = useMemo(
+    () => epicsInProgress(epics.data ?? []),
+    [epics.data],
+  );
+  const progressRuns = useMemo(
+    () => runsInProgress(active.data ?? [], phaseStats.data, epics.data),
+    [active.data, phaseStats.data, epics.data],
+  );
+  const titles = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const cards of Object.values(board.data?.columns ?? {}))
+      for (const card of cards ?? []) map.set(card.id, card.title);
+    return map;
+  }, [board.data]);
   const today = useMemo(
     () =>
       stats.data
@@ -49,51 +65,51 @@ export function NowScreen() {
 
   return (
     <PageLayout title={t("title")}>
-      <Stack gap="xl">
-        <QueryBoundary query={capacity}>
-          {(data) => <CapacityStrip capacity={data} />}
-        </QueryBoundary>
+      <Stack gap="sm">
+        <StatusBar capacity={capacity} stats={stats} today={today} />
 
-        <Section
-          title={t("attention.title")}
-          count={items.length}
-          leadingGap={false}
-        >
-          <QueryBoundary query={board}>
-            {(boardData) => (
-              <QueryBoundary query={epics}>
-                {(epicList) => (
-                  <QueryBoundary query={active}>
-                    {(runList) => (
-                      <AttentionQueue
-                        items={items}
-                        runs={runList}
-                        approvals={boardData.approvals}
-                        epics={epicList}
-                      />
+        <Box className="now-grid">
+          <Stack gap="sm" style={{ minWidth: 0 }}>
+            <Panel title={t("attention.title")} count={items.length}>
+              <QueryBoundary query={board}>
+                {(boardData) => (
+                  <QueryBoundary query={epics}>
+                    {(epicList) => (
+                      <QueryBoundary query={active}>
+                        {(runList) => (
+                          <AttentionQueue
+                            items={items}
+                            runs={runList}
+                            approvals={boardData.approvals}
+                            epics={epicList}
+                          />
+                        )}
+                      </QueryBoundary>
                     )}
                   </QueryBoundary>
                 )}
               </QueryBoundary>
-            )}
-          </QueryBoundary>
-        </Section>
+            </Panel>
 
-        <Section
-          title={t("agents.title")}
-          count={active.data?.length}
-          leadingGap={false}
-        >
-          <QueryBoundary query={active}>
-            {(list) => <AgentTiles runs={list} />}
-          </QueryBoundary>
-        </Section>
+            <Panel title={t("running.title")} count={active.data?.length}>
+              <QueryBoundary query={active}>
+                {(runList) => (
+                  <RunningTable
+                    runs={runList}
+                    progress={progressRuns}
+                    titles={titles}
+                  />
+                )}
+              </QueryBoundary>
+            </Panel>
+          </Stack>
 
-        <Section title={t("today.title")} leadingGap={false}>
-          <QueryBoundary query={stats}>
-            {() => (today ? <TodayRow today={today} /> : null)}
-          </QueryBoundary>
-        </Section>
+          <Panel title={t("epics.title")} count={progressEpics.length}>
+            <QueryBoundary query={epics}>
+              {() => <EpicsList epics={progressEpics} />}
+            </QueryBoundary>
+          </Panel>
+        </Box>
       </Stack>
     </PageLayout>
   );

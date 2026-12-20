@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Group, Stack, Text } from "@mantine/core";
+import { Group, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import Link from "next/link";
 import type {
@@ -10,12 +10,11 @@ import type {
 } from "opencode-factory/api";
 
 import type { AttentionItem, AttentionKind } from "@/lib/factory/attention";
-import { IdLink } from "@/modules/ui/components/id-link";
-import { ListPanel, ListRow } from "@/modules/ui/components/list-panel";
+import type { FactoryStatus } from "@/lib/factory/status";
 import { Empty } from "@/modules/ui/components/query-boundary";
 import { RelativeTime } from "@/modules/ui/components/relative-time";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
-import type { FactoryStatus } from "@/lib/factory/status";
+import { StatusDot } from "@/modules/ui/components/status-dot";
 
 import { describeAttention } from "../lib/attention-text";
 
@@ -30,7 +29,7 @@ const KIND_STATUS: Record<AttentionKind, FactoryStatus> = {
   "hold-retry": "held-retrying",
 };
 
-/** The ranked queue. Each row: shape, ID, one-line reason, age, link. The last cell is reserved for approve and reject (phase 2). */
+/** The ranked queue, one line per item: dot, ID, reason, kind, age. The whole row links to where the item lives. */
 export function AttentionQueue({
   items,
   runs,
@@ -43,51 +42,52 @@ export function AttentionQueue({
   epics: readonly EpicSummary[];
 }) {
   const t = useTranslations("Now");
-  if (items.length === 0) return <Empty>{t("attention.empty")}</Empty>;
+  if (items.length === 0) return <Empty flush>{t("attention.empty")}</Empty>;
   return (
-    <ListPanel>
+    <ul style={{ listStyle: "none", margin: 0, padding: 0 }}>
       {items.map((item, index) => {
         const text = describeAttention(item, { runs, approvals, epics });
         const id = item.issue ?? item.epic ?? "";
-        const target = item.issue ? `/issues/${item.issue}` : item.href;
+        const reason = t(`attention.${text.key}`, text.values);
         return (
-          <ListRow key={item.id} divider={index > 0}>
-            <Group
-              gap="md"
-              wrap="nowrap"
-              align="center"
+          <li
+            key={item.id}
+            style={
+              index > 0
+                ? { borderTop: "1px solid var(--antd-color-border-secondary)" }
+                : undefined
+            }
+          >
+            <Link
+              href={item.href}
+              className="row-link"
               data-attention={item.kind}
+              style={{ padding: "6px var(--mantine-spacing-md)" }}
             >
-              <StatusBadge status={KIND_STATUS[item.kind]} iconOnly />
-              <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
-                <Group gap="xs" wrap="wrap">
-                  {id && <IdLink href={target}>{id}</IdLink>}
-                  <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                    {t(`attention.${text.key}`, text.values)}
-                  </Text>
-                </Group>
-                <Group gap="sm">
-                  {item.since && (
-                    <Text size="xs" c="dimmed">
-                      {t("attention.waiting")}{" "}
-                      <RelativeTime iso={item.since} span size="xs" />
-                    </Text>
-                  )}
+              <Group gap="sm" wrap="nowrap">
+                <StatusDot status={KIND_STATUS[item.kind]} />
+                {id && (
                   <Text
-                    component={Link}
-                    href={item.href}
-                    size="xs"
+                    className="mono"
+                    fz="sm"
+                    fw={600}
                     c="var(--mantine-color-anchor)"
                   >
-                    {t("attention.open")}
+                    {id}
                   </Text>
-                </Group>
-              </Stack>
-              <Box data-slot="attention-actions" aria-hidden miw={0} />
-            </Group>
-          </ListRow>
+                )}
+                <Text size="sm" className="truncate" title={reason} flex={1}>
+                  {reason}
+                </Text>
+                <StatusBadge status={KIND_STATUS[item.kind]} />
+                {item.since && (
+                  <RelativeTime iso={item.since} size="xs" c="dimmed" />
+                )}
+              </Group>
+            </Link>
+          </li>
         );
       })}
-    </ListPanel>
+    </ul>
   );
 }

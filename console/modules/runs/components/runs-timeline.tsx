@@ -43,7 +43,7 @@ export function RunsTimeline({
   const t = useTranslations("Runs");
   const locale = useLocale();
   const label = useStatusLabel();
-  if (runs.length === 0) return <Empty>{t("timelineEmpty")}</Empty>;
+  if (runs.length === 0) return <Empty flush>{t("timelineEmpty")}</Empty>;
 
   const rows = timelineRows(runs, group);
   const span = to - from;
@@ -64,8 +64,8 @@ export function RunsTimeline({
 
   return (
     <Box data-testid="runs-timeline">
-      <Group gap="xs" wrap="nowrap" align="flex-end" mb={4}>
-        <Box w={120} style={{ flexShrink: 0 }} />
+      <Group gap="xs" wrap="nowrap" align="flex-end" mb={2}>
+        <Box w={64} style={{ flexShrink: 0 }} />
         <Box pos="relative" h={16} style={{ flex: 1 }}>
           {ticks.map((tick, index) => (
             <Text
@@ -100,7 +100,7 @@ export function RunsTimeline({
           <Text
             size="xs"
             className="mono"
-            w={120}
+            w={64}
             truncate
             style={{ flexShrink: 0 }}
           >

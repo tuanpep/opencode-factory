@@ -97,3 +97,21 @@ test("says so when nothing is recorded", async () => {
   render(<RunTrace run={trace.run} active={false} />);
   expect(await screen.findByText("No steps recorded yet.")).toBeInTheDocument();
 });
+
+test("says no trace was recorded when the server has none, instead of an error", async () => {
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(
+      async () =>
+        new Response(JSON.stringify({ error: "No trace for run." }), {
+          status: 404,
+          headers: { "content-type": "application/json" },
+        }),
+    ),
+  );
+  render(<RunTrace run={trace.run} active={false} />);
+  expect(await screen.findByTestId("trace-missing")).toHaveTextContent(
+    "No trace was recorded for this run.",
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+});

@@ -6,5 +6,6 @@
   "no_token": "Console chưa có token cho factory serve. Chạy factory serve với --token-file, hoặc đặt FACTORY_TOKEN.",
   "unauthorized": "factory serve từ chối token. Kiểm tra FACTORY_TOKEN hoặc tệp token.",
   "network": "Máy chủ console không phản hồi.",
-  "not_allowed": "Yêu cầu này không được phép."
+  "not_allowed": "Yêu cầu này không được phép.",
+  "missing_route": "factory serve cũ hơn console nên chưa có dữ liệu này. Khởi động lại factory serve để chạy phiên bản hiện tại."
 }

@@ -202,3 +202,143 @@ body {
   font-variant-ligatures: none;
   letter-spacing: 0;
 }
+
+/* Aligned digits in the body font, for counts, times, and costs that are not IDs. */
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Header tabs: one line, ink bar under the current destination. */
+.console-tabs {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.console-tab {
+  display: flex;
+  align-items: center;
+  padding: 0 10px;
+  color: var(--antd-tab-color);
+  font-size: var(--mantine-font-size-sm);
+  text-decoration: none;
+  white-space: nowrap;
+
+  &[data-active] {
+    box-shadow: inset 0 calc(-1 * var(--antd-tab-ink-height)) 0 0
+      var(--antd-tab-ink);
+    color: var(--antd-tab-selected-color);
+    font-weight: 600;
+  }
+}
+
+@media (hover: hover) {
+  .console-tab:hover:not([data-active]) {
+    background-color: var(--antd-nav-hover-bg);
+    color: var(--antd-tab-hover-color);
+  }
+}
+
+/* One surface: white panels with a hairline on the grey page. */
+.panel {
+  border: 1px solid var(--antd-color-border-secondary);
+  border-radius: var(--mantine-radius-md);
+  background: var(--antd-color-bg-container);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mantine-spacing-sm);
+  min-height: 36px;
+  padding: 0 var(--mantine-spacing-md);
+  border-bottom: 1px solid var(--antd-color-border-secondary);
+}
+
+/* Row that is one link across its whole width. */
+.row-link {
+  display: block;
+  color: inherit;
+  text-decoration: none;
+}
+
+@media (hover: hover) {
+  .row-link:hover {
+    background-color: var(--antd-color-fill-hover);
+  }
+}
+
+.truncate {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The Now status bar: stats separated by hairlines, wrapping on narrow screens. */
+.status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 6px 0;
+  row-gap: 4px;
+}
+
+.status-seg {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 var(--mantine-spacing-md);
+  border-inline-start: 1px solid var(--antd-color-border-secondary);
+  white-space: nowrap;
+
+  &:first-child {
+    border-inline-start: 0;
+  }
+}
+
+/* Now: queue and running table on the left, epics on the right; one column when narrow. */
+.now-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mantine-spacing-sm);
+  align-items: start;
+
+  @media (width >= 75em) {
+    grid-template-columns: minmax(0, 1fr) 340px;
+  }
+}
+
+/* Run facts: one strip, each fact set off by a hairline. */
+.fact-strip {
+  display: flex;
+  flex-wrap: wrap;
+
+  & > * {
+    padding: 6px var(--mantine-spacing-md);
+    border-inline-start: 1px solid var(--antd-color-border-secondary);
+  }
+
+  & > :first-child {
+    border-inline-start: 0;
+  }
+}
+
+/* Run trace: waterfall left, the selected step on the right when there is room. */
+.trace-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mantine-spacing-sm);
+  align-items: start;
+
+  &[data-detail] {
+    @media (width >= 62em) {
+      grid-template-columns: minmax(0, 1fr) 320px;
+    }
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 
 import { formatCost, formatDuration } from "@/lib/factory/format";
@@ -9,7 +9,7 @@ import type { Today } from "../lib/today";
 import { SPARK_DAYS } from "../lib/today";
 import { Sparkline } from "./sparkline";
 
-/** Today's runs finished, pass rate, and cost with their 7-day trend, and the median wait for a person. */
+/** Segments of the status bar: today's runs finished, pass rate, and cost with their 7-day trend, and the median wait for a person. */
 export function TodayRow({ today }: { today: Today }) {
   const t = useTranslations("Now");
   const cells = [
@@ -34,46 +34,31 @@ export function TodayRow({ today }: { today: Today }) {
     },
   ];
   return (
-    <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing="sm">
+    <>
       {cells.map((cell) => (
-        <Paper key={cell.key} withBorder p="sm" radius="md">
-          <Group justify="space-between" wrap="nowrap" align="flex-end">
-            <Stack gap={0}>
-              <Text size="xs" c="dimmed">
-                {t(`today.${cell.key}`)}
-              </Text>
-              <Text
-                size="xl"
-                fw={600}
-                ff="tabular-nums"
-                data-today={cell.key}
-                component="div"
-              >
-                {cell.text}
-              </Text>
-            </Stack>
-            <Sparkline
-              values={cell.series}
-              label={t("today.trend", { days: SPARK_DAYS })}
-              width={84}
-            />
-          </Group>
-        </Paper>
+        <div key={cell.key} className="status-seg">
+          <Text size="xs" c="dimmed">
+            {t(`today.${cell.key}`)}
+          </Text>
+          <Text fw={600} className="tnum" data-today={cell.key}>
+            {cell.text}
+          </Text>
+          <Sparkline
+            values={cell.series}
+            label={t("today.trend", { days: SPARK_DAYS })}
+            width={44}
+            height={16}
+          />
+        </div>
       ))}
-      <Paper withBorder p="sm" radius="md">
+      <div className="status-seg">
         <Text size="xs" c="dimmed">
           {t("today.wait")}
         </Text>
-        <Text
-          size="xl"
-          fw={600}
-          ff="tabular-nums"
-          data-today="wait"
-          component="div"
-        >
+        <Text fw={600} className="tnum" data-today="wait">
           {today.waitP50 === null ? "-" : formatDuration(today.waitP50)}
         </Text>
-      </Paper>
-    </SimpleGrid>
+      </div>
+    </>
   );
 }

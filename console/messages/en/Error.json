@@ -6,5 +6,6 @@
   "no_token": "The console has no token for factory serve. Start factory serve with --token-file, or set FACTORY_TOKEN.",
   "unauthorized": "factory serve refused the token. Check FACTORY_TOKEN or the token file.",
   "network": "The console server did not answer.",
-  "not_allowed": "That request is not allowed."
+  "not_allowed": "That request is not allowed.",
+  "missing_route": "factory serve is older than the console and lacks this data. Restart factory serve to load the current version."
 }

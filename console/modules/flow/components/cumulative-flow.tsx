@@ -1,7 +1,15 @@
 "use client";
 
 import { AreaChart } from "@mantine/charts";
-import { Button, Collapse, Group, Paper, Stack, Text } from "@mantine/core";
+import {
+  Box,
+  Button,
+  Collapse,
+  Group,
+  Paper,
+  Stack,
+  Text,
+} from "@mantine/core";
 import { IconChevronDown, IconChevronRight } from "@tabler/icons-react";
 import { useTranslations } from "next-intl";
 import { useId, useState } from "react";
@@ -79,14 +87,24 @@ function CumulativeFlowBody() {
 /** Cards per phase per day. A band that widens over the days is a bottleneck. Collapsed until opened. */
 export function CumulativeFlow({
   defaultOpen = false,
+  open: controlled,
 }: {
   defaultOpen?: boolean;
+  /** When given, the parent owns the toggle (the Flow toolbar) and this shows only the chart. */
+  open?: boolean;
 }) {
   const t = useTranslations("Flow");
-  const [open, setOpen] = useState(defaultOpen);
+  const [own, setOpen] = useState(defaultOpen);
   const id = useId();
+  if (controlled !== undefined)
+    return controlled ? (
+      <Box className="panel" p="sm" data-testid="cumulative-flow" id={id}>
+        <CumulativeFlowBody />
+      </Box>
+    ) : null;
+  const open = own;
   return (
-    <Paper withBorder p="sm" radius="md" data-testid="cumulative-flow">
+    <Paper withBorder p="xs" radius="md" data-testid="cumulative-flow">
       <Button
         variant="subtle"
         size="compact-sm"

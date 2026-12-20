@@ -42,7 +42,7 @@ for (const screen of SCREENS) {
 
 test("Now lists what needs a person and the live agent", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByTestId("agent-tile")).toBeVisible();
+  await expect(page.getByTestId("running-row")).toBeVisible();
   await expect(page.locator('[data-attention="stuck"]')).toBeVisible();
   await expect(page.getByTestId("capacity-strip")).toBeVisible();
 });

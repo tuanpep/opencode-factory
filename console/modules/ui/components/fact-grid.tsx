@@ -14,13 +14,13 @@ export function Fact({
 }) {
   return (
     <Stack gap={2} style={{ gridColumn: wide ? "1 / -1" : undefined }}>
-      <Text size="xs" c="dimmed" fw={600} lts="0.04em">
+      <Text size="xs" c="dimmed">
         {label}
       </Text>
       <Text
         component="div"
         size="sm"
-        ff="tabular-nums"
+        className="tnum"
         style={{ overflowWrap: "anywhere" }}
       >
         {children}
@@ -37,8 +37,13 @@ export function FactGrid({
   cols?: { base?: number; xs?: number; sm?: number; md?: number };
 }) {
   return (
-    <SimpleGrid cols={cols} spacing="lg">
+    <SimpleGrid cols={cols} spacing="md" verticalSpacing="sm">
       {children}
     </SimpleGrid>
   );
+}
+
+/** Facts as one horizontal strip: a hairline panel, each fact set off by a divider. Wraps when narrow. */
+export function FactStrip({ children }: { children: ReactNode }) {
+  return <div className="panel fact-strip">{children}</div>;
 }

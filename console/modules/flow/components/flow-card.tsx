@@ -1,9 +1,8 @@
 "use client";
 
-import { Box, Group, Paper, Stack, Text, UnstyledButton } from "@mantine/core";
-import { IconLoader2 } from "@tabler/icons-react";
-import { useTranslations } from "next-intl";
+import { Box, Group, Text } from "@mantine/core";
 import Link from "next/link";
+import { useTranslations } from "next-intl";
 import type { Card } from "opencode-factory/api";
 
 import { formatDuration } from "@/lib/factory/format";
@@ -12,10 +11,11 @@ import {
   StatusBadge,
   VariantBadge,
 } from "@/modules/ui/components/status-badge";
+import { StatusDot } from "@/modules/ui/components/status-dot";
 
 import { cardAgeSeconds } from "../lib/lanes";
 
-/** One issue: ID, title, how long it has been in its phase, attempts, and a pulse while an agent works on it. */
+/** One issue. Row one: running dot, ID, chips only when notable, age. Row two: the title, two lines at most. */
 export function FlowCard({
   card,
   now,
@@ -30,84 +30,57 @@ export function FlowCard({
     (approval) => approval.status === "pending",
   );
   const age = cardAgeSeconds(card, now);
-  const labels = card.labels.filter((label) => !label.startsWith("factory:"));
   const lastResult = card.lastRun?.result;
   const showResult = notableRunResult(lastResult);
   return (
     <Box component="li" data-testid="flow-card" data-card={card.id}>
-      <UnstyledButton
+      <Box
         component={Link}
         href={`/issues/${card.id}`}
-        display="block"
-        w="100%"
-        maw="100%"
-        ta="start"
+        className="panel row-link"
         aria-label={`${card.id} ${card.title}`}
+        px="sm"
+        py={6}
         style={{ minWidth: 0 }}
       >
-        <Paper
-          withBorder
-          p="sm"
-          radius="md"
-          maw="100%"
-          style={{ overflow: "hidden" }}
-          bg={pending ? "var(--mantine-color-orange-light)" : undefined}
-        >
-          <Stack gap={6}>
-            <Group gap="xs" justify="space-between" wrap="nowrap">
-              <Text
-                className="mono"
-                fz="sm"
-                fw={600}
-                c="blue"
-                style={{ overflowWrap: "anywhere" }}
-              >
-                {card.id}
-              </Text>
-              {running && (
-                <Group gap={4} wrap="nowrap" data-testid="running-pulse">
-                  <IconLoader2
-                    size={14}
-                    className="status-pulse"
-                    color="var(--mantine-color-blue-filled)"
-                    aria-hidden
-                  />
-                  <Text size="xs" c="blue">
-                    {t("running")}
-                  </Text>
-                </Group>
-              )}
-            </Group>
-            <Text size="sm" lineClamp={3} style={{ overflowWrap: "anywhere" }}>
-              {card.title}
+        <Group gap={6} wrap="nowrap">
+          {running && (
+            <span data-testid="running-pulse" title={t("running")}>
+              <StatusDot status="running" />
+            </span>
+          )}
+          <Text
+            className="mono"
+            fz="xs"
+            fw={600}
+            c="var(--mantine-color-anchor)"
+          >
+            {card.id}
+          </Text>
+          {pending && <StatusBadge status="pending" />}
+          {showResult && <StatusBadge status={lastResult} />}
+          {card.attempts > 0 && (
+            <VariantBadge variant={attemptsVariant(card.attempts)}>
+              {t("attempts", { count: card.attempts })}
+            </VariantBadge>
+          )}
+          {age !== undefined && (
+            <Text
+              size="xs"
+              c="dimmed"
+              className="tnum"
+              ml="auto"
+              title={t("phaseAge", { time: formatDuration(age) })}
+              data-testid="phase-age"
+            >
+              {formatDuration(age)}
             </Text>
-            <Group gap={4}>
-              {age !== undefined && (
-                <Text
-                  size="xs"
-                  c="dimmed"
-                  ff="tabular-nums"
-                  data-testid="phase-age"
-                >
-                  {t("phaseAge", { time: formatDuration(age) })}
-                </Text>
-              )}
-              {pending && <StatusBadge status="pending" />}
-              {showResult && <StatusBadge status={lastResult} />}
-              {card.attempts > 0 && (
-                <VariantBadge variant={attemptsVariant(card.attempts)}>
-                  {t("attempts", { count: card.attempts })}
-                </VariantBadge>
-              )}
-              {labels.map((label) => (
-                <VariantBadge key={label} variant="neutral">
-                  {label}
-                </VariantBadge>
-              ))}
-            </Group>
-          </Stack>
-        </Paper>
-      </UnstyledButton>
+          )}
+        </Group>
+        <Text size="sm" lineClamp={2} style={{ overflowWrap: "anywhere" }}>
+          {card.title}
+        </Text>
+      </Box>
     </Box>
   );
 }

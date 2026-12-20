@@ -1,9 +1,9 @@
 "use client";
 
-import { Button, Group, Stack, Text, TextInput } from "@mantine/core";
+import { Button, Group, Text, TextInput } from "@mantine/core";
 import type { ReactNode } from "react";
 
-/** Browse-list filter row: field, optional summary, and clear. */
+/** Browse-list filter row: field, controls, and the active-filter summary with clear, on one line. */
 export function FilterBar({
   label,
   placeholder,
@@ -25,21 +25,20 @@ export function FilterBar({
 }) {
   const trimmed = value.trim();
   return (
-    <Stack gap="xs">
-      <Group gap="md" align="center" wrap="wrap">
-        <TextInput
-          w={280}
-          style={{ flex: "1 1 200px", maxWidth: 360 }}
-          aria-label={label}
-          placeholder={placeholder}
-          value={value}
-          onChange={(event) => onChange(event.currentTarget.value)}
-        />
-        {aside}
-      </Group>
+    <Group gap="sm" align="center" wrap="wrap">
+      <TextInput
+        size="xs"
+        w={240}
+        style={{ flex: "0 1 240px" }}
+        aria-label={label}
+        placeholder={placeholder}
+        value={value}
+        onChange={(event) => onChange(event.currentTarget.value)}
+      />
+      {aside}
       {trimmed && summary && clearLabel && onClear ? (
-        <Group gap="sm" wrap="wrap">
-          <Text size="sm" c="dimmed" id="filter-summary">
+        <Group gap={4} wrap="nowrap">
+          <Text size="xs" c="dimmed" id="filter-summary">
             {summary}
           </Text>
           <Button
@@ -52,6 +51,6 @@ export function FilterBar({
           </Button>
         </Group>
       ) : null}
-    </Stack>
+    </Group>
   );
 }

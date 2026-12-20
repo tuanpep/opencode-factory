@@ -12,16 +12,22 @@ import {
   formatTokens,
   secondsBetween,
 } from "@/lib/factory/format";
-import { useActiveRuns, useRuns } from "@/lib/factory/queries";
+import {
+  useActiveRuns,
+  useBoard,
+  useRuns,
+  useStats,
+} from "@/lib/factory/queries";
 import { activityStatus, toolStatusKey } from "@/lib/factory/run-activity";
 import { CopyButton } from "@/modules/ui/components/copy-button";
 import { DetailPanel } from "@/modules/ui/components/detail-panel";
-import { Fact, FactGrid } from "@/modules/ui/components/fact-grid";
+import { Fact, FactGrid, FactStrip } from "@/modules/ui/components/fact-grid";
 import { IdLink } from "@/modules/ui/components/id-link";
 import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
 import { PageLayout } from "@/modules/ui/components/page-layout";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
+import { variantText } from "@/theme/status";
 
 import { RunLog } from "./run-log";
 import { RunTrace } from "./run-trace";
@@ -44,12 +50,31 @@ export function RunDetails({
   const cost = activity?.cost ?? usage?.cost;
   const tokens = activity?.tokens ?? usage?.tokens;
 
+  const board = useBoard();
+  const phaseStats = useStats("7d", "phase");
+  const phase = active?.phase ?? record?.phase;
+  const title = issue
+    ? Object.values(board.data?.columns ?? {})
+        .flat()
+        .find((card) => card?.id === issue)?.title
+    : undefined;
+  const usual = (
+    phaseStats.data?.by === "phase" ? phaseStats.data.groups : []
+  ).find((group) => group.key === phase)?.durationSeconds.p50;
+  const elapsed = active
+    ? active.elapsedSeconds
+    : secondsBetween(record?.startedAt, record?.endedAt);
+  const steps = activity?.steps ?? usage?.steps;
+  const tools = activity?.tools ?? usage?.tools;
+  const toolErrors = activity?.toolErrors ?? usage?.toolErrors;
+  const problem = active?.stuck ?? activity?.error ?? record?.error;
+
   return (
     <PageLayout
       breadcrumbs={<DetailBreadcrumbs section="runs" id={id} />}
       title={
-        <Group gap="sm" wrap="wrap">
-          <Text span ff="monospace" fz="0.85em" fw={600}>
+        <Group gap="sm" wrap="nowrap">
+          <Text span className="mono" fz="inherit" fw={600}>
             {id}
           </Text>
           <StatusBadge
@@ -57,104 +82,123 @@ export function RunDetails({
           />
         </Group>
       }
-    >
-      <Stack gap="lg">
-        <DetailPanel>
-          <FactGrid>
-            <Fact label={t("issue")}>
-              {issue ? <IdLink href={`/issues/${issue}`}>{issue}</IdLink> : "-"}
-            </Fact>
-            <Fact label={t("phase")}>
-              <StatusBadge status={active?.phase ?? record?.phase} />
-            </Fact>
-            <Fact label={t("startedAt")}>
-              {formatTime(active?.startedAt ?? record?.startedAt)}
-            </Fact>
-            <Fact label={t("duration")}>
-              {formatDuration(
-                active
-                  ? active.elapsedSeconds
-                  : secondsBetween(record?.startedAt, record?.endedAt),
-              )}
-            </Fact>
-            <Fact label={t("steps")}>
-              {activity?.steps ?? usage?.steps ?? "-"}
-            </Fact>
-            <Fact label={t("tools")}>
-              {activity
-                ? `${activity.tools} (${activity.toolErrors} ${t("errors")})`
-                : usage
-                  ? `${usage.tools} (${usage.toolErrors} ${t("errors")})`
-                  : "-"}
-            </Fact>
-            <Fact label={t("tokens")}>{formatTokens(tokens)}</Fact>
-            <Fact label={t("cost")}>{formatCost(cost)}</Fact>
-            {active && (
-              <Fact label={t("idle")}>
-                {formatDuration(active.idleSeconds)}
-              </Fact>
+      sub={
+        issue ? (
+          <>
+            <IdLink href={`/issues/${issue}`}>{issue}</IdLink>
+            {title && (
+              <Text
+                size="sm"
+                c="var(--mantine-color-text)"
+                className="truncate"
+                maw={420}
+              >
+                {title}
+              </Text>
             )}
-            {record && (
-              <Fact label={t("outcome")}>{record.outcome ?? "-"}</Fact>
-            )}
-            {activity?.tool && (
-              <Fact label={t("lastTool")} wide>
-                {`${activity.tool.name} (${
-                  t.has(toolStatusKey(activity.tool.status))
-                    ? t(toolStatusKey(activity.tool.status))
-                    : activity.tool.status
-                })${activity.tool.detail ? `: ${activity.tool.detail}` : ""}`}
-              </Fact>
-            )}
-            {activity?.text && (
-              <Fact label={t("lastText")} wide>
-                {activity.text}
-              </Fact>
-            )}
-            {(active?.stuck ?? activity?.error ?? record?.error) && (
-              <Fact label={t("problem")} wide>
-                <Text
-                  size="sm"
-                  c={active?.stuck ? "orange" : "red"}
-                  style={{ overflowWrap: "anywhere" }}
-                >
-                  {active?.stuck ?? activity?.error ?? record?.error}
-                </Text>
-              </Fact>
-            )}
-          </FactGrid>
-        </DetailPanel>
-
-        <Group gap="sm" wrap="wrap" data-testid="session-command">
-          <Text size="xs" c="dimmed" fw={600}>
-            {t("session")}
-          </Text>
+          </>
+        ) : undefined
+      }
+      titleAside={
+        <Group gap="xs" wrap="nowrap" data-testid="session-command">
           {session ? (
             <>
               <Code>{`opencode --session ${session}`}</Code>
               <CopyButton value={`opencode --session ${session}`} />
             </>
           ) : (
-            <Text size="sm" c="dimmed">
+            <Text size="xs" c="dimmed">
               {t("noSession")}
             </Text>
           )}
         </Group>
+      }
+    >
+      <Stack gap="sm">
+        <FactStrip>
+          <Fact label={t("phase")}>
+            <StatusBadge status={phase} />
+          </Fact>
+          <Fact label={t("startedAt")}>
+            {formatTime(active?.startedAt ?? record?.startedAt)}
+          </Fact>
+          <Fact label={t("elapsed")}>
+            {usual
+              ? t("elapsedUsual", {
+                  time: formatDuration(elapsed),
+                  usual: formatDuration(usual),
+                })
+              : formatDuration(elapsed)}
+          </Fact>
+          {active && (
+            <Fact label={t("idle")}>{formatDuration(active.idleSeconds)}</Fact>
+          )}
+          {record && <Fact label={t("outcome")}>{record.outcome ?? "-"}</Fact>}
+          <Fact label={t("tokens")}>{formatTokens(tokens)}</Fact>
+          <Fact label={t("cost")}>{formatCost(cost)}</Fact>
+        </FactStrip>
+
+        {(activity?.tool || activity?.text || problem) && (
+          <Stack gap={2}>
+            {activity?.tool && (
+              <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                {t("lastTool")}:{" "}
+                {`${activity.tool.name} (${
+                  t.has(toolStatusKey(activity.tool.status))
+                    ? t(toolStatusKey(activity.tool.status))
+                    : activity.tool.status
+                })${activity.tool.detail ? `: ${activity.tool.detail}` : ""}`}
+              </Text>
+            )}
+            {activity?.text && (
+              <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                {t("lastText")}: {activity.text}
+              </Text>
+            )}
+            {problem && (
+              <Text
+                size="xs"
+                c={
+                  active?.stuck ? variantText("warning") : variantText("danger")
+                }
+                style={{ overflowWrap: "anywhere" }}
+              >
+                {t("problem")}: {problem}
+              </Text>
+            )}
+          </Stack>
+        )}
 
         <Tabs defaultValue="trace" keepMounted={false}>
           <Tabs.List aria-label={t("tabs")}>
             <Tabs.Tab value="trace">{t("trace")}</Tabs.Tab>
             <Tabs.Tab value="log">{t("log")}</Tabs.Tab>
             <Tabs.Tab value="usage">{t("usage")}</Tabs.Tab>
+            {steps !== undefined && (
+              <Text
+                size="xs"
+                c="dimmed"
+                ml="auto"
+                pr="xs"
+                className="tnum"
+                data-testid="step-summary"
+              >
+                {t("stepSummary", {
+                  steps,
+                  tools: tools ?? 0,
+                  errors: toolErrors ?? 0,
+                })}
+              </Text>
+            )}
           </Tabs.List>
-          <Tabs.Panel value="trace" pt="md">
+          <Tabs.Panel value="trace" pt="sm">
             <RunTrace run={id} active={Boolean(active)} />
           </Tabs.Panel>
-          <Tabs.Panel value="log" pt="md">
+          <Tabs.Panel value="log" pt="sm">
             <RunLog run={id} />
           </Tabs.Panel>
-          <Tabs.Panel value="usage" pt="md">
-            <DetailPanel>
+          <Tabs.Panel value="usage" pt="sm">
+            <DetailPanel padding="sm">
               <FactGrid>
                 <Fact label={t("cost")}>{formatCost(cost)}</Fact>
                 <Fact label={t("steps")}>

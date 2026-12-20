@@ -30,7 +30,7 @@ export function RelativeTime({
       component="time"
       dateTime={iso}
       title={full}
-      ff="tabular-nums"
+      className="tnum"
       {...props}
     >
       {mounted ? formatRelativeTime(iso, now, locale) : full}

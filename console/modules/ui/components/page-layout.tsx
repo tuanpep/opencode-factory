@@ -2,7 +2,6 @@
 
 import { Box, Group, Stack, Title } from "@mantine/core";
 
-import { CollectionToolbar } from "@/modules/ui/components/collection-toolbar";
 import type { ReactNode } from "react";
 import { useEffect } from "react";
 
@@ -63,8 +62,8 @@ export function PageLayout({
           align="center"
           wrap="nowrap"
           gap="md"
-          mb="sm"
-          style={{ minHeight: 28 }}
+          mb="xs"
+          style={{ minHeight: 24 }}
         >
           <Box style={{ flex: 1, minWidth: 0 }}>{breadcrumbs}</Box>
           {headerActions && (
@@ -75,29 +74,32 @@ export function PageLayout({
         </Group>
       )}
 
-      {showTitleRow && (
+      {(showTitleRow || actionRow) && (
         <Group
-          justify="space-between"
-          align="flex-end"
+          align="center"
           wrap="wrap"
-          mb={belowTitle ? "sm" : "lg"}
-          gap="md"
+          mb={belowTitle ? "xs" : "sm"}
+          gap="sm"
+          style={{ minHeight: 32 }}
         >
-          <Stack gap={6}>
-            {title !== undefined && <Title order={1}>{title}</Title>}
-            {sub && (
-              <Group gap="sm" c="dimmed" wrap="wrap">
-                {sub}
-              </Group>
-            )}
-          </Stack>
-          {titleAside}
+          {title !== undefined && <Title order={1}>{title}</Title>}
+          {sub && (
+            <Group gap="xs" c="dimmed" wrap="wrap" fz="xs">
+              {sub}
+            </Group>
+          )}
+          {actionRow && (
+            <Box style={{ flex: "1 1 auto", minWidth: 0 }}>{actionRow}</Box>
+          )}
+          {titleAside && (
+            <Group gap="sm" wrap="wrap" ml="auto">
+              {titleAside}
+            </Group>
+          )}
         </Group>
       )}
 
-      {belowTitle && <Box mb="md">{belowTitle}</Box>}
-
-      {actionRow && <CollectionToolbar>{actionRow}</CollectionToolbar>}
+      {belowTitle && <Box mb="sm">{belowTitle}</Box>}
 
       <Box
         flex={body === "fixed" ? 1 : undefined}
