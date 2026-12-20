@@ -111,6 +111,8 @@ export interface RunPhaseOverrides {
     show?: BeadsClient['show'];
     buildPrompt?: typeof buildPrompt;
     spawn?: typeof spawnRunner;
+    /** The checkout's `git status --porcelain` output; tests replace it. */
+    gitStatus?: (directory: string) => string;
 }
 export interface RunPhaseOptions {
     overrides?: RunPhaseOverrides;
@@ -123,5 +125,6 @@ export interface RunPhaseOptions {
     /** The machine's run slots. A caller that already holds a slot for this run passes 'held'. */
     runSlot?: RunSlots | 'held';
 }
+export declare function buildingNotReady(directory: string, issue: string, workdir: string, config: FactoryConfig, gitStatus?: (directory: string) => string): string | undefined;
 export declare function runPhase(directory: string, issueID: string, { overrides, now, env, workdir, runEnv: extraEnv, runSlot }?: RunPhaseOptions): Promise<RunRecord>;
 export {};

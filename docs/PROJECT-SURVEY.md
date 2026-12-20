@@ -3,7 +3,7 @@
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
 - Surveyed at: v0.15.0 (2026-12-20)
-- Check: `npm run check` passes (229 tests: 226 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (272 tests in 45 files) and `npm run console:build` succeeds
+- Check: `npm run check` passes (233 tests: 229 pass, 4 skipped, the opt-in Beads integration (2) and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (272 tests in 45 files) and `npm run console:build` succeeds
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
@@ -72,7 +72,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `session-log.ts` | 101 | Parses `opencode run --format json`: a readable `runs/<run>.log`, raw `runs/<run>.events.jsonl`, and the session ID |
 | `board.ts` | 292 | Phase machine and outcomes (see [Board](#board)), plan check, review verdict parsing, approval decisions |
 | `stations.ts` | 223 | `repro` and `fix` stations. Run only the committed `test` command; write receipts |
-| `intake.ts` | 174 | Claim a ready Beads issue, write `intake/<issue>.md`, label it `factory:triage` |
+| `intake.ts` | 182 | Claim a ready Beads issue, recheck its blockers (release the claim if blocked), write `intake/<issue>.md`, label it `factory:triage` |
 | `beads.ts` | 353 | `bd` wrapper with a cross-process lock (`.git/factory/beads.lock`). A dead holder's lock is taken over by rename (`takeOverStaleLock`, so two processes cannot both take it), and a release removes only this process's own lock. Writes run synchronously under the lock; `runBeadsRead` and the `*Async` reads (`show`, `children`, `ready`, `swarm validate`) spawn without blocking, and `realAutoBeads` uses them. `createBeadsChild` creates a task under a parent (`bd create --parent`) for ship fix rounds. `readBeadsIssuesAsync` reads many issues with one `bd list --all --id` (about 0.5 s for 50 issues, where `bd show` costs about 0.35 s an issue); the board uses it. `cachedBeadsShow` shares a call still in flight and keeps an answer for its TTL after it arrives. `beadsVersionWarning` checks the minimum tested `bd` (1.3.0) for `check-host` and `factory init`. A failed call keeps the generic message and appends its cause (`beadsFailureCause`: timeout, missing `bd`, or exit code and the first stderr lines). Blocking calls time out at 30 s; non-blocking reads wait 120 s, because the embedded store answers one process at a time and reads queue behind other Factory processes. When the board's one bulk read fails, `collectBoard` reports a single `beads` problem instead of one per card |
 | `worktree.ts` | 158 | Git worktree, branch, and merge helpers. Claim globs, test-file detection |
 | `config.ts` | 166 | `factory.json` schema (zod), read from HEAD. `.opencode/factory.json` is the legacy location. `uncommittedConfigNote` warns when the working tree's copy differs; `factory status`, `factory auto-status`, the `factory auto` log, and `factory_auto` append it. Runner presets: `opencode` is the session runner (`host: 'opencode'`); a `{ command }` runner is `host: 'cli'` |
@@ -147,7 +147,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 |---|---|---|
 | `install.test.mjs` | 17 | Installer, ownership, config merge, the no-build-script rule |
 | `factory-auto.test.mjs` | 40 | Epic automation, merge queue, holds, scoped releases, resume after a held child is approved, retried Beads failures (startup and during a run), blocked epics, integrate without setup and exit 127, worktree recovery, full auto, shipping with a fake `gh` and a local bare remote, full-auto fix rounds for a failing check, a conflict, and a base merge that fails `integrate`, and their limit, base sync before the push and after a pull request falls behind, a local conflict found before GitHub sees it, unified `factory auto` resume, two epics sharing the run-slot pool |
-| `factory-board.test.mjs` | 15 | Board moves, approvals, verdicts |
+| `factory-board.test.mjs` | 18 | Board moves, approvals, verdicts |
 | `skill-routing.test.mjs` | 13 | Skill and agent text invariants. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
 | `factory-config.test.mjs` | 2 | Uncommitted `factory.json` edits are flagged and the committed copy still wins; a never-committed factory file is flagged |
 | `factory-stats.test.mjs` | 11 | Stats over fixed runs, events, and approvals: result split, percentiles, cost and tokens, day grouping, attempts, rework, lead time, human wait, flow, `parseSince` and the range cap, the text report, `factory stats` |
@@ -169,7 +169,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `check-host.test.mjs` | 9 | Local host inspection, `plugin.use` policy matching, Beads version, `integrate` without `setup` note |
 | `factory-triage.test.mjs`, `verify-replay.test.mjs` | 2 each | Triage session, verify and replay |
 | `opencode-smoke.test.mjs` | 2 | Real OpenCode 2.4.4+ host with a fake model (opt-in: `FACTORY_TEST_OPENCODE=1`): plugin load and injection, then `factory run` through phase sessions with real `bd`, checking denied edits and both run activity files. CI job `opencode-host` |
-| `init-repo.test.mjs`, `beads-integration.test.mjs` | 1 each | Repo init. Real `bd` (opt-in: `FACTORY_TEST_BEADS=1`) |
+| `init-repo.test.mjs`, `beads-integration.test.mjs` | 1, 2 | Repo init (the Beads file also covers the claim race). Real `bd` (opt-in: `FACTORY_TEST_BEADS=1`) |
 
 ## History in one screen
 
@@ -203,7 +203,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 - **The console is read-only.** It shows approvals but cannot decide them. Actions and the OpenCode bridge are console phase 2 (see the roadmap). The console's own checks run in the `console` CI job: `npm run console:check` (format, lint, stylelint, types, unit tests) and `npm run console:build`. Run them from the repository root. The Playwright smoke test (`npm run test:e2e` in `console/`) runs against `console/e2e/mock-factory-server.mjs`; nothing runs it in CI.
 - **Real-host tests use a fake model.** `opencode-smoke.test.mjs` runs in the `opencode-host` CI job (OpenCode 2.6.4, Beads 1.3.4) and locally with `FACTORY_TEST_OPENCODE=1`. It proves loading, injection, phase sessions, tool calls, and edit denials, not model judgment. The load test finds Factory tools in the Code Mode catalog, whose text format changed between 2.4 and 2.6.
 - **Phase permissions are not an OS sandbox.** The building agent's shell runs any command. `runEnv` keeps credentials out of its environment, but model provider keys stay and files it can read (such as `~/.ssh`) are not hidden. Triage, planning, and review get only read-only `git` shell patterns, which deny shell metacharacters. A `{ command }` runner has no phase limits.
-- **The Beads ready check and the claim are separate operations**, so a dependency can change between them. Only Factory's own interrupted triage claim is resumed automatically.
+- **Intake rechecks after claiming, but the ready check is still a separate read.** The claim is atomic (`bd update --claim`); Factory then re-reads the issue's blocking dependencies and releases the claim if one is open. Only Factory's own interrupted triage claim is resumed automatically. `factory auto` epic children have no building readiness check yet (the check lives in `runPhase`, which they also use, but their claim path is in `auto.ts` and is not rechecked).
 - **The harness library has no pruning.** Entries are never removed, and reuse outcomes only flag an entry.
 - **Per-task model roles in `models.conf`** work only on hosts with per-Task model selection. On V2, calls through the same named wrapper share one model.
 - **Run activity has been seen only with the fake model.** Retry and permission states are tested with synthetic host events; a real provider retry or an `ask` rule in a phase profile has not been observed. The fake model reports a cost of 0.

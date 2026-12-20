@@ -32,6 +32,8 @@ export interface IntakeOverrides {
     getIssue?: BeadsClient['show'];
     isReady?: BeadsClient['isReady'];
     claim?: BeadsClient['claim'];
+    /** Gives the claim back (default: bd update --status open with no assignee, only while Factory still holds it). */
+    release?: (directory: string, key: string, actor: string) => void | Promise<void>;
     addLabel?: BeadsClient['addLabel'];
 }
 export interface IntakeOptions {
@@ -47,6 +49,7 @@ export interface IntakeResult {
     triage: string | undefined;
     message: string;
 }
+export declare const STATUS_ARGS: string[];
 export declare function intakeIssue(directory: string, { key, session, overrides, startTriage }: IntakeOptions): Promise<IntakeResult>;
 export declare function isFactoryTriageClaim(issue: BeadsIssue | undefined): boolean;
 export declare const realFiles: Files;

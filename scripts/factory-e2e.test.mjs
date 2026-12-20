@@ -81,7 +81,7 @@ function project() {
   writeFileSync(join(bin, 'fake-agent'), FAKE_AGENT)
   chmodSync(join(bin, 'bd'), 0o755)
   chmodSync(join(bin, 'fake-agent'), 0o755)
-  writeFileSync(join(directory, 'factory.json'), JSON.stringify({ runner: { command: [process.execPath, join(bin, 'fake-agent'), '{promptFile}'] }, concurrency: 2, maxAttempts: 2, phaseTimeoutSeconds: 60 }))
+  writeFileSync(join(directory, 'factory.json'), JSON.stringify({ test: ['node', '--test', '{test}'], runner: { command: [process.execPath, join(bin, 'fake-agent'), '{promptFile}'] }, concurrency: 2, maxAttempts: 2, phaseTimeoutSeconds: 60 }))
   git('add', '.')
   git('commit', '-qm', 'base')
   const db = join(root, 'beads.json')

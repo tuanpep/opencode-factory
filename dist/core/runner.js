@@ -6,6 +6,8 @@ import { isIssueID, readBeadsIssue } from './beads.js';
 import { BOARD, phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { appendJsonLine } from './json.js';
+import { git as runGit } from './git.js';
+import { STATUS_ARGS } from './intake.js';
 import { killProcessGroup, spawnGroup } from './process.js';
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity } from './activity.js';
 import { createSessionLog } from './session-log.js';
@@ -350,6 +352,24 @@ export async function spawnRunner(runner, { env, timeoutSeconds, logPath, events
     const session = events?.session();
     return { exit, timedOut, ...(error === undefined ? {} : { error }), ...(session ? { session } : {}), ...(live ? { activity: live.current() } : {}) };
 }
+// Why a building run must not start yet, or undefined when it may. A plan is approved when planning moved the issue to
+// building without waiting for, or after, a person's approval. The clean-checkout rule covers only the first build
+// in the main checkout: a build that came back from review legitimately leaves uncommitted changes.
+export function buildingNotReady(directory, issue, workdir, config, gitStatus) {
+    if (!config.test)
+        return `no test command is configured in ${config.path} (set "test", with {test} once).`;
+    const events = readFactoryEvents(directory).filter((event) => event.issue === issue);
+    const approved = events.some((event) => event.phase === 'planning' && event.to === 'building' && event.status !== 'pending' && event.status !== 'rejected' && event.status !== 'failed');
+    if (!approved)
+        return 'no approved plan is recorded (planning has not moved it to building).';
+    const built = events.some((event) => event.phase === 'building' && event.outcome !== 'not-ready');
+    if (!built && workdir === directory) {
+        const status = gitStatus ? gitStatus(directory) : runGit(directory, STATUS_ARGS, { timeout: 10000 });
+        if (status.trim())
+            return 'the checkout is dirty; commit or stash changes so the build starts from a clean base.';
+    }
+    return undefined;
+}
 // Runs the issue's current phase once with the configured agent command and reports what happened.
 export async function runPhase(directory, issueID, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {}, runSlot } = {}) {
     if (!isIssueID(issueID))
@@ -368,6 +388,13 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         throw new Error(`${issueID} is not on the Factory board. Run \`factory intake ${issueID}\` first.`);
     if (!isWorkingPhase(phase))
         throw new Error(`${issueID} is in ${phase}, which waits for a person; nothing runs there.`);
+    if (phase === 'building') {
+        const reason = buildingNotReady(directory, issueID, workdir, config, overrides.gitStatus);
+        if (reason) {
+            appendFactoryEvent(directory, { at: now().toISOString(), issue: issueID, session: 'runner', agent: 'runner', source: 'runner', phase, outcome: 'not-ready', reason });
+            throw new Error(`${issueID} is not ready to build: ${reason} Nothing started.`);
+        }
+    }
     // A run of this issue whose Factory process died is recorded (and its runner stopped) before a new one starts.
     recoverOrphanRuns(directory, { now });
     const unlock = lockIssue(directory, issueID);

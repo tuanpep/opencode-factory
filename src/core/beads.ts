@@ -270,6 +270,22 @@ export function claimBeadsIssueAs(directory: string, key: string, actor: string)
   runBeads(directory, ['update', key, '--claim', '--actor', actor, '--json', '--sandbox'])
 }
 
+/** The issue's blocking dependencies that are not closed, from a `bd show` read. Parent links and related links do not block. */
+export function openBlockers(issue: BeadsIssue): string[] {
+  const deps = (issue as { dependencies?: unknown }).dependencies
+  if (!Array.isArray(deps)) return []
+  return deps
+    .filter((dep): dep is { id: string; status?: unknown; dependency_type?: unknown } => typeof dep?.id === 'string' && (dep.dependency_type === undefined || dep.dependency_type === 'blocks'))
+    .filter((dep) => dep.status !== 'closed')
+    .map((dep) => dep.id)
+}
+
+// Gives a claim back: open and unassigned again, only while the named actor still holds it.
+export function releaseBeadsClaim(directory: string, key: string, actor: string): void {
+  if (!/^factory-[a-zA-Z0-9_.-]+$/.test(actor)) throw new Error('Factory releases Beads claims only for a factory-<name> actor.')
+  runBeads(directory, ['update', key, '--status', 'open', '--assignee', '', '--if-assignee', actor, '--json', '--sandbox'])
+}
+
 /** An epic's children, closed ones included. */
 export function listBeadsChildren(directory: string, epic: string): BeadsIssue[] {
   const data = runBeads(directory, ['children', epic, '--json', '--readonly', '--sandbox'])

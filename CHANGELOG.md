@@ -6,6 +6,10 @@
 
 - `factory-fix` re-proves the fix on its final change. In a temporary worktree at the repro base it applies only the test files and expects the receipt's test to fail, then applies the whole change and expects it to pass. The fix receipt records `reproof: { withoutFix, withFix, at }`. A test that passes without the source change makes the verdict `unproven`. A change with only test files records `reproof: { skipped }`.
 
+### Fixed
+
+- Intake claims a Beads issue atomically (`bd update --claim`), then re-reads its dependencies. If a blocking dependency opened between the ready check and the claim, Factory releases the claim (open, unassigned) and does not intake the issue. A building run (`factory run`, the daemon) now refuses to start, and records a `not-ready` event with the reason, when no test command is configured, no approved planning outcome exists, or, on the first build in the main checkout, the checkout is dirty.
+
 ### Security
 
 - A phase run no longer inherits Factory's credentials. The new `runEnv` setting in `factory.json` is `"scrub"` by default: the run's environment drops `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*`, `SSH_AUTH_SOCK`, `KUBECONFIG`, names ending in `_SECRET`, `_PASSWORD`, or `_PRIVATE_KEY`, and similar credentials, and keeps model provider keys. `"allowlist"` passes only a base set (`PATH`, `HOME`, `LANG`, `FACTORY_*`, and a few more). Names in `runner.env` always pass. The run log names what was left out. Shipping is not affected.

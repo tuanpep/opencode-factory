@@ -244,3 +244,68 @@ test('the board reads every card in one Beads call and shares a slow read instea
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('intake releases the claim and builds nothing when a dependency reopens between the ready check and the claim', async () => {
+  const { intakeIssue } = await import('../dist/core/intake.js')
+  const reads = []
+  const issues = [{ id: 'app-a1', title: 'x', status: 'open', labels: [], dependencies: [] }, { id: 'app-a1', title: 'x', status: 'in_progress', labels: [], dependencies: [{ id: 'app-b2', status: 'open', dependency_type: 'blocks' }] }]
+  const steps = []
+  const files = { exists: () => false, write: () => steps.push('write'), remove() {}, ensureIgnored() {} }
+  const overrides = {
+    git: () => '', files,
+    getIssue: async () => { reads.push(1); return issues[Math.min(reads.length - 1, 1)] },
+    isReady: async () => true,
+    claim: async (_d, key, session) => steps.push(`claim ${key} ${session}`),
+    release: async (_d, key, actor) => steps.push(`release ${key} ${actor}`),
+    addLabel: async () => steps.push('label'),
+  }
+  await assert.rejects(intakeIssue('/repo', { key: 'app-a1', session: 'ses_x', overrides }), /became blocked by app-b2 after the ready check.*released the claim/)
+  assert.deepEqual(steps, ['claim app-a1 ses_x', 'release app-a1 factory-ses_x'])
+})
+
+test('intake keeps the claim when the dependencies are still closed after claiming', async () => {
+  const { intakeIssue } = await import('../dist/core/intake.js')
+  const steps = []
+  const issue = { id: 'app-a1', title: 'x', status: 'open', labels: [], dependencies: [{ id: 'app-b2', status: 'closed', dependency_type: 'blocks' }, { id: 'app-p', status: 'open', dependency_type: 'parent-child' }] }
+  const overrides = {
+    git: (_d, args) => args.includes('rev-parse') ? '.git/info/exclude' : '', files: { exists: () => false, write() {}, remove() {}, ensureIgnored() {} },
+    getIssue: async () => issue, isReady: async () => true, claim: async () => steps.push('claim'), release: async () => steps.push('release'), addLabel: async () => steps.push('label'),
+  }
+  const result = await intakeIssue('/repo', { key: 'app-a1', session: 'ses_x', overrides })
+  assert.match(result.message, /claimed app-a1/)
+  assert.deepEqual(steps, ['claim', 'label'])
+})
+
+test('a building run does not start without a test command, an approved plan, or a clean first checkout', async () => {
+  const { runPhase } = await import('../dist/core/runner.js')
+  const { parseFactoryConfig } = await import('../dist/core/config.js')
+  const root = mkdtempSync(join(tmpdir(), 'factory-ready-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: root })
+    const withTest = parseFactoryConfig('{"test": ["node", "--test", "{test}"], "runner": {"command": ["x", "{prompt}"]}}')
+    const withoutTest = parseFactoryConfig('{"runner": {"command": ["x", "{prompt}"]}}', { requireTest: false })
+    const issue = { id: 'app-a1', title: 'x', status: 'open', labels: ['factory:building'] }
+    let spawned = 0
+    const overrides = (config, gitStatus = () => '') => ({ config, show: async () => issue, gitStatus, spawn: async () => { spawned++; throw new Error('must not spawn') } })
+    const events = () => readFileSync(factoryStatePath(root, 'events.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const approve = (extra = {}) => appendFactoryEvent(root, { issue: 'app-a1', phase: 'planning', outcome: 'advance', to: 'building', ...extra })
+
+    await assert.rejects(runPhase(root, 'app-a1', { overrides: overrides(withoutTest) }), /not ready to build: no test command/)
+    await assert.rejects(runPhase(root, 'app-a1', { overrides: overrides(withTest) }), /not ready to build: no approved plan/)
+    approve({ status: 'pending' })
+    await assert.rejects(runPhase(root, 'app-a1', { overrides: overrides(withTest) }), /no approved plan/)
+    approve()
+    await assert.rejects(runPhase(root, 'app-a1', { overrides: overrides(withTest, () => ' M src/a.ts\n') }), /not ready to build: the checkout is dirty/)
+    assert.equal(spawned, 0)
+    const held = events().filter((event) => event.outcome === 'not-ready')
+    assert.equal(held.length, 4)
+    assert.match(held[0].reason, /test command/)
+    assert.equal(held[0].phase, 'building')
+    // A dirty checkout passes the check once a build ran before (the review loop leaves uncommitted work) and in a worktree.
+    appendFactoryEvent(root, { issue: 'app-a1', phase: 'building', outcome: 'review', to: 'review' })
+    await assert.rejects(runPhase(root, 'app-a1', { overrides: overrides(withTest, () => ' M src/a.ts\n') }), /must not spawn|runner/)
+    assert.equal(spawned, 1)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+})

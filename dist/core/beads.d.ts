@@ -51,6 +51,9 @@ export declare const boardBeadsShow: (directory: string, key: string) => MaybePr
 export declare function isBeadsIssueReady(directory: string, key: string): boolean;
 export declare function claimBeadsIssue(directory: string, key: string, sessionID: string): void;
 export declare function claimBeadsIssueAs(directory: string, key: string, actor: string): void;
+/** The issue's blocking dependencies that are not closed, from a `bd show` read. Parent links and related links do not block. */
+export declare function openBlockers(issue: BeadsIssue): string[];
+export declare function releaseBeadsClaim(directory: string, key: string, actor: string): void;
 /** An epic's children, closed ones included. */
 export declare function listBeadsChildren(directory: string, epic: string): BeadsIssue[];
 /** The epic's descendants that are open with no open blocker. */

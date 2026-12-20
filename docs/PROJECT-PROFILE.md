@@ -87,7 +87,6 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 |---|---|---|---|
 | 2 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
 | 3 | Retire harness entries that hurt (`factory library-forget`, or an automatic rule) | The library only grows, and a flagged entry still loads | M |
-| 4 | Make the Beads ready check and the claim one step, or recheck after claiming | A dependency can change between them | M |
 | 5 | Ship stage: review comments and single issues (roadmap phase 2) | Review comments on an epic PR still need a person; single issues do not ship | L |
 | 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
 | 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only and is now the board. Decisions need `factory approve` at a terminal | L |

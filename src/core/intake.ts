@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { addBeadsLabel, claimBeadsIssue, isBeadsIssueReady, isIssueID, readBeadsIssue } from './beads.ts'
+import { addBeadsLabel, claimBeadsIssue, isBeadsIssueReady, isIssueID, openBlockers, readBeadsIssue, releaseBeadsClaim } from './beads.ts'
 import { phaseOf } from './board.ts'
 import { git as runGit, isAbsolute } from './git.ts'
 import { errorCode, errorMessage, type BeadsClient, type BeadsIssue } from './types.ts'
@@ -67,6 +67,8 @@ export interface IntakeOverrides {
   getIssue?: BeadsClient['show']
   isReady?: BeadsClient['isReady']
   claim?: BeadsClient['claim']
+  /** Gives the claim back (default: bd update --status open with no assignee, only while Factory still holds it). */
+  release?: (directory: string, key: string, actor: string) => void | Promise<void>
   addLabel?: BeadsClient['addLabel']
 }
 
@@ -85,7 +87,7 @@ export interface IntakeResult {
   message: string
 }
 
-const STATUS_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all']
+export const STATUS_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all']
 
 // Claims one ready Beads issue (or resumes Factory's own triage claim), writes the ignored intake packet, and
 // labels the issue factory:triage. `startTriage(packet)` runs the triage station when the host has one.
@@ -111,6 +113,12 @@ export async function intakeIssue(directory: string, { key, session, overrides =
     if (!(await isReady(directory, key))) throw new Error('Beads issue is not ready or is blocked. Factory intake does not claim it.')
     const claim = overrides.claim ?? claimBeadsIssue
     await claim(directory, key, session)
+    // The claim is atomic, but the ready check before it is not: a dependency may have reopened in between.
+    const blockers = openBlockers(await getIssue(directory, key))
+    if (blockers.length) {
+      await (overrides.release ?? releaseBeadsClaim)(directory, key, `factory-${session}`)
+      throw new Error(`Beads issue ${key} became blocked by ${blockers.join(', ')} after the ready check. Factory released the claim and did not intake it.`)
+    }
   }
   try {
     if (!resume) await (overrides.addLabel ?? addBeadsLabel)(directory, key, 'factory:triage')

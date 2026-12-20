@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { addBeadsLabel, claimBeadsIssue, isBeadsIssueReady, isIssueID, readBeadsIssue } from './beads.js';
+import { addBeadsLabel, claimBeadsIssue, isBeadsIssueReady, isIssueID, openBlockers, readBeadsIssue, releaseBeadsClaim } from './beads.js';
 import { phaseOf } from './board.js';
 import { git as runGit, isAbsolute } from './git.js';
 import { errorCode, errorMessage } from './types.js';
@@ -37,7 +37,7 @@ export function renderFactoryPacket({ key, title, repository, symptom, fields })
         `Observed: ${clip(fields.observed, 500) || 'unavailable'}`, '',
     ].join('\n');
 }
-const STATUS_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all'];
+export const STATUS_ARGS = ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'status', '--porcelain=v1', '--untracked-files=all'];
 // Claims one ready Beads issue (or resumes Factory's own triage claim), writes the ignored intake packet, and
 // labels the issue factory:triage. `startTriage(packet)` runs the triage station when the host has one.
 export async function intakeIssue(directory, { key, session, overrides = {}, startTriage }) {
@@ -65,6 +65,12 @@ export async function intakeIssue(directory, { key, session, overrides = {}, sta
             throw new Error('Beads issue is not ready or is blocked. Factory intake does not claim it.');
         const claim = overrides.claim ?? claimBeadsIssue;
         await claim(directory, key, session);
+        // The claim is atomic, but the ready check before it is not: a dependency may have reopened in between.
+        const blockers = openBlockers(await getIssue(directory, key));
+        if (blockers.length) {
+            await (overrides.release ?? releaseBeadsClaim)(directory, key, `factory-${session}`);
+            throw new Error(`Beads issue ${key} became blocked by ${blockers.join(', ')} after the ready check. Factory released the claim and did not intake it.`);
+        }
     }
     try {
         if (!resume)
