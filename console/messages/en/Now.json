@@ -43,6 +43,8 @@
     "title": "Today",
     "finished": "Runs finished",
     "passRate": "Pass rate",
-    "cost": "Cost"
+    "cost": "Cost",
+    "trend": "Last {days} days",
+    "wait": "Median wait for a person (7 days)"
   }
 }

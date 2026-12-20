@@ -7,7 +7,7 @@ import {
   board,
   capacity,
   epics,
-  runs,
+  statsEmpty,
   trace,
 } from "@/test-utils/fixtures";
 import { mockFactory } from "@/test-utils/mock-factory";
@@ -24,7 +24,7 @@ const empty = {
   board: { ...board, approvals: [] },
   "runs/active": [],
   epics: [],
-  "runs?limit=200": [],
+  "stats?since=7d&by=day": { ...statsEmpty, by: "day" },
   capacity: {
     ...capacity,
     slots: { ...capacity.slots, used: 0, holders: [] },
@@ -117,8 +117,8 @@ test("shows a full slot pool", async () => {
   );
 });
 
-test("shows the pending approval and today's runs", async () => {
-  mockFactory({ ...empty, board, "runs?limit=200": runs, epics });
+test("shows the pending approval", async () => {
+  mockFactory({ ...empty, board, epics });
   render(<NowScreen />);
   expect(
     await screen.findByText(/Approval to move planning to building/),

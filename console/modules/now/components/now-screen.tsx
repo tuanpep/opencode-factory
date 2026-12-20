@@ -10,13 +10,13 @@ import {
   useBoard,
   useCapacity,
   useEpics,
-  useRuns,
+  useStats,
 } from "@/lib/factory/queries";
 import { PageLayout } from "@/modules/ui/components/page-layout";
 import { Section } from "@/modules/ui/components/page-title";
 import { QueryBoundary } from "@/modules/ui/components/query-boundary";
 
-import { todaySummary } from "../lib/today";
+import { todayFromStats } from "../lib/today";
 import { AgentTiles } from "./agent-tiles";
 import { AttentionQueue } from "./attention-queue";
 import { CapacityStrip } from "./capacity-strip";
@@ -28,7 +28,7 @@ export function NowScreen() {
   const active = useActiveRuns();
   const epics = useEpics();
   const capacity = useCapacity();
-  const runs = useRuns({ limit: 200 });
+  const stats = useStats("7d", "day");
 
   const items = useMemo(
     () =>
@@ -40,8 +40,11 @@ export function NowScreen() {
     [board.data, active.data, epics.data],
   );
   const today = useMemo(
-    () => (runs.data ? todaySummary(runs.data) : undefined),
-    [runs.data],
+    () =>
+      stats.data
+        ? todayFromStats(stats.data, Date.parse(stats.data.until))
+        : undefined,
+    [stats.data],
   );
 
   return (
@@ -87,7 +90,7 @@ export function NowScreen() {
         </Section>
 
         <Section title={t("today.title")} leadingGap={false}>
-          <QueryBoundary query={runs}>
+          <QueryBoundary query={stats}>
             {() => (today ? <TodayRow today={today} /> : null)}
           </QueryBoundary>
         </Section>

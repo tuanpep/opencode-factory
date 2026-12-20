@@ -43,6 +43,8 @@
     "title": "Hôm nay",
     "finished": "Lượt chạy đã xong",
     "passRate": "Tỉ lệ đạt",
-    "cost": "Chi phí"
+    "cost": "Chi phí",
+    "trend": "{days} ngày qua",
+    "wait": "Thời gian chờ người trung vị (7 ngày)"
   }
 }

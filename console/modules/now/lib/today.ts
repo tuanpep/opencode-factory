@@ -1,27 +1,56 @@
-import type { RunRecord } from "opencode-factory/api";
+import type { StatsResponse } from "opencode-factory/api";
 
-import { isToday } from "@/lib/factory/format";
+type Group = StatsResponse["groups"][number];
 
-export interface Today {
-  finished: number;
-  /** Runs that reported an outcome, of those that finished and were not transient or interrupted. Undefined without any. */
-  passRate: number | undefined;
-  cost: number;
+export interface TodayCell {
+  /** Today's value, or undefined when nothing finished today. */
+  value: number | undefined;
+  /** The last seven UTC days, oldest first, today last. Days with no runs are zero. */
+  series: number[];
 }
 
-/** Today's finished runs from the runs list (the stats endpoint replaces this later). */
-export function todaySummary(
-  runs: readonly RunRecord[],
-  now: Date = new Date(),
-): Today {
-  const finished = runs.filter(
-    (run) => run.endedAt && isToday(run.endedAt, now),
+export interface Today {
+  finished: TodayCell;
+  /** Passed runs of the runs that reported or failed; transient and interrupted runs do not count. 0 to 1. */
+  passRate: TodayCell;
+  cost: TodayCell;
+  /** Median seconds an approval waited for a person, over the whole range. Stats has no per-day figure. */
+  waitP50: number | null;
+}
+
+const DAY_MS = 86_400_000;
+export const SPARK_DAYS = 7;
+
+const dayKey = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+
+const rate = (group: Group | undefined): number | undefined => {
+  if (!group) return undefined;
+  const { passed, failed, noOutcome } = group.runs;
+  const counted = passed + failed + noOutcome;
+  return counted > 0 ? passed / counted : undefined;
+};
+
+/** Today and the 7-day trend from `GET /stats?by=day`. */
+export function todayFromStats(stats: StatsResponse, now: number): Today {
+  const byDay = new Map(stats.groups.map((group) => [group.key, group]));
+  const days = Array.from({ length: SPARK_DAYS }, (_, index) =>
+    byDay.get(dayKey(now - (SPARK_DAYS - 1 - index) * DAY_MS)),
   );
-  const counted = finished.filter((run) => !run.transient && !run.interrupted);
-  const passed = counted.filter((run) => run.result !== "no-outcome").length;
+  const today = days[SPARK_DAYS - 1];
+  const cell = (pick: (group: Group) => number | undefined): TodayCell => {
+    const value = today ? pick(today) : undefined;
+    return {
+      value,
+      series: days.map((group) => (group ? (pick(group) ?? 0) : 0)),
+    };
+  };
   return {
-    finished: finished.length,
-    passRate: counted.length ? passed / counted.length : undefined,
-    cost: finished.reduce((sum, run) => sum + (run.usage?.cost ?? 0), 0),
+    finished: cell((group) => group.runs.total),
+    passRate: {
+      value: rate(today),
+      series: days.map((group) => rate(group) ?? 0),
+    },
+    cost: cell((group) => group.cost),
+    waitP50: stats.humanWait.p50,
   };
 }
