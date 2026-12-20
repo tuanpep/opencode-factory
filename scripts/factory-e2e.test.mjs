@@ -110,12 +110,12 @@ test('an issue goes from intake to done through runners, approvals, and the boar
   try {
     const intake = await intakeIssue(p.directory, { key: 'app-1', session: 'ses_cli_test' })
     assert.match(intake.message, /left it in triage/)
-    assert.deepEqual(p.issue().labels, ['factory:triage'])
+    assert.deepEqual(p.issue().labels, ['factory:triage', 'injection-suspect'])
     assert.equal(p.issue().assignee, 'factory-ses_cli_test')
 
     const triage = await runPhase(p.directory, 'app-1')
     assert.equal(triage.result, 'moved')
-    assert.deepEqual(p.issue().labels.sort(), ['factory:planning', 'severity:high'])
+    assert.deepEqual(p.issue().labels.sort(), ['factory:planning', 'injection-suspect', 'severity:high'])
 
     const planning = await runPhase(p.directory, 'app-1')
     assert.equal(planning.result, 'pending-approval')

@@ -1,4 +1,4 @@
-import { type BeadsClient, type BeadsIssue } from './types.ts';
+import { type AppendEvent, type BeadsClient, type BeadsIssue } from './types.ts';
 export declare function parseFactoryIntake(text: string): {
     key: string;
 };
@@ -18,8 +18,12 @@ export interface PacketInput {
     repository: string;
     symptom: string;
     fields: EvidenceFields;
+    /** Injection flags found in the issue text; a heading warns the reader when present. */
+    flags?: string[];
+    /** Categories of hidden content Factory removed (never the content). */
+    removed?: string[];
 }
-export declare function renderFactoryPacket({ key, title, repository, symptom, fields }: PacketInput): string;
+export declare function renderFactoryPacket({ key, title, repository, symptom, fields, flags, removed }: PacketInput): string;
 export interface Files {
     exists(path: string): boolean;
     write(path: string, contents: string): void;
@@ -35,6 +39,7 @@ export interface IntakeOverrides {
     /** Gives the claim back (default: bd update --status open with no assignee, only while Factory still holds it). */
     release?: (directory: string, key: string, actor: string) => void | Promise<void>;
     addLabel?: BeadsClient['addLabel'];
+    appendEvent?: AppendEvent;
 }
 export interface IntakeOptions {
     key: string;

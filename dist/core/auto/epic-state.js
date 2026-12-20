@@ -285,6 +285,8 @@ export function applyReleases(rt) {
         // Releasing a guard hold lets that exact commit merge; releasing a failure hold only retries it.
         if (child.hold && child.guardHead)
             child.releasedHead = child.guardHead;
+        if (child.hold?.startsWith('injection suspect:'))
+            child.injectionReleased = true;
         clearHold(child);
         child.holdRetries = 0;
         child.mergeAttempts = 0;

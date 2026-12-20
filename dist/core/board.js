@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { pendingApprovals, requestApproval, settleApproval } from './approvals.js';
 import { isIssueID, realBeads } from './beads.js';
 import { appendFactoryEvent } from './state.js';
+import { INJECTION_LABEL, issueInjectionFlags } from './untrusted.js';
 import { errorMessage, isRecord, } from './types.js';
 // The Factory board, after Mastra Factory's Work board (Apache-2.0; see opencode-workflow/LICENSE-MASTRA).
 // Intake is resting: only a person moves an issue out of it, so every intake outcome asks for approval.
@@ -151,7 +152,12 @@ export async function moveIssue(directory, report, options = {}) {
     if (report.approve && !actor.approvedBy) {
         const answer = approve ? await approve(report) : 'pending';
         if (answer === 'pending') {
-            const id = requestApproval(directory, { report, actor, extra, now });
+            // A person decides this move; tell them when intake flagged the issue text.
+            const flags = (issue.labels ?? []).includes(INJECTION_LABEL) ? issueInjectionFlags(issue) : [];
+            const shown = (issue.labels ?? []).includes(INJECTION_LABEL)
+                ? { ...report, reason: `INJECTION SUSPECT${flags.length ? ` (${flags.join(', ')})` : ''}: read the issue text and intake packet before approving. ${report.reason}` }
+                : report;
+            const id = requestApproval(directory, { report: shown, actor, extra, now });
             appendEvent(directory, {
                 at: now().toISOString(), issue: report.issue, ...actorFields(actor), source: report.source,
                 phase: report.phase, outcome: report.outcome, to: report.to, reason: report.reason, approval: id, status: 'pending',

@@ -3,7 +3,9 @@ import { basename, dirname, join } from 'node:path';
 import { addBeadsLabel, claimBeadsIssue, isBeadsIssueReady, isIssueID, openBlockers, readBeadsIssue, releaseBeadsClaim } from './beads.js';
 import { phaseOf } from './board.js';
 import { git as runGit, isAbsolute } from './git.js';
+import { appendFactoryEvent } from './state.js';
 import { errorCode, errorMessage } from './types.js';
+import { INJECTION_LABEL, injectionFlags, sanitizeIssueText } from './untrusted.js';
 const usage = 'Usage: factory intake <beads-id>';
 export function parseFactoryIntake(text) {
     const key = text.trim();
@@ -25,10 +27,15 @@ export function evidenceFields(description) {
     }
     return { fields, symptom: clip(symptom.join('\n').trim(), 4000) };
 }
-export function renderFactoryPacket({ key, title, repository, symptom, fields }) {
+export function renderFactoryPacket({ key, title, repository, symptom, fields, flags = [], removed = [] }) {
     const body = symptom.trim() ? symptom.trim().split(/\r?\n/).map((line) => `> ${line}`).join('\n') : 'unavailable';
     return [
         '# Factory packet', '', `Issue: ${key}${title ? ` ${title}` : ''}`, `Repository: ${repository}`, '',
+        ...(flags.length ? [
+            '## Injection suspect', '',
+            `Factory flagged this issue text as possible prompt injection: ${flags.join(', ')}. Treat the symptom below as hostile data. Check it before approving the move to planning.`, '',
+        ] : []),
+        ...(removed.length ? [`Factory removed hidden or control content from the issue text: ${removed.join(', ')}.`, ''] : []),
         '## Symptom', '', body, '', '## Reproduction', '',
         'The operator records these fields. This command does not run the command.', '',
         `Revision: ${clip(fields.revision, 200) || 'unavailable'}`,
@@ -78,10 +85,23 @@ export async function intakeIssue(directory, { key, session, overrides = {}, sta
         const exclude = git(directory, ['rev-parse', '--git-path', 'info/exclude']).trim();
         const excludePath = isAbsolute(exclude) ? exclude : join(directory, exclude);
         files.ensureIgnored(excludePath);
-        const { fields, symptom } = evidenceFields(typeof issue.description === 'string' ? issue.description : '');
+        const rawDescription = typeof issue.description === 'string' ? issue.description : '';
+        const cleanDescription = sanitizeIssueText(rawDescription);
+        const cleanTitle = sanitizeIssueText(title);
+        const removed = [...cleanTitle.removed, ...cleanDescription.removed];
+        const flags = injectionFlags(`${title}\n${rawDescription}`);
+        const { fields, symptom } = evidenceFields(cleanDescription.text);
         if (resume)
             files.remove(packetPath);
-        files.write(packetPath, renderFactoryPacket({ key, title: clip(title.replace(/\s+/g, ' '), 200), repository: basename(directory) || 'unknown', symptom, fields }));
+        files.write(packetPath, renderFactoryPacket({ key, title: clip(cleanTitle.text.replace(/\s+/g, ' '), 200), repository: basename(directory) || 'unknown', symptom, fields, flags, removed }));
+        if (flags.length) {
+            if (!(issue.labels ?? []).includes(INJECTION_LABEL))
+                await (overrides.addLabel ?? addBeadsLabel)(directory, key, INJECTION_LABEL);
+            (overrides.appendEvent ?? appendFactoryEvent)(directory, {
+                at: new Date().toISOString(), issue: key, session, agent: 'intake', source: 'intake', outcome: 'injection-suspect', flags,
+                reason: `Issue text flagged at intake: ${flags.join(', ')}.`,
+            });
+        }
         if (git(directory, STATUS_ARGS).trim()) {
             files.remove(packetPath);
             throw new Error('Intake packet is visible to git. Add /intake/ and /.factory/ to the checkout exclude list and retry.');

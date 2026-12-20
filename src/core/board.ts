@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { pendingApprovals, requestApproval, settleApproval } from './approvals.ts'
 import { isIssueID, realBeads } from './beads.ts'
 import { appendFactoryEvent } from './state.ts'
+import { INJECTION_LABEL, issueInjectionFlags } from './untrusted.ts'
 import {
   errorMessage,
   isRecord,
@@ -185,7 +186,12 @@ export async function moveIssue(directory: string, report: Report, options: Move
   if (report.approve && !actor.approvedBy) {
     const answer = approve ? await approve(report) : 'pending'
     if (answer === 'pending') {
-      const id = requestApproval(directory, { report, actor, extra, now })
+      // A person decides this move; tell them when intake flagged the issue text.
+      const flags = (issue.labels ?? []).includes(INJECTION_LABEL) ? issueInjectionFlags(issue) : []
+      const shown = (issue.labels ?? []).includes(INJECTION_LABEL)
+        ? { ...report, reason: `INJECTION SUSPECT${flags.length ? ` (${flags.join(', ')})` : ''}: read the issue text and intake packet before approving. ${report.reason}` }
+        : report
+      const id = requestApproval(directory, { report: shown, actor, extra, now })
       appendEvent(directory, {
         at: now().toISOString(), issue: report.issue, ...actorFields(actor), source: report.source,
         phase: report.phase, outcome: report.outcome, to: report.to, reason: report.reason, approval: id, status: 'pending',

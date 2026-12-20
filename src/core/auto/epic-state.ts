@@ -36,6 +36,8 @@ export interface ChildState {
   releasedHead?: string
   /** Before releasedHead: a person allowed its guarded changes. Honoured for the current build only. */
   released?: boolean
+  /** A person released an injection-suspect hold; the scheduler does not hold this child for it again. */
+  injectionReleased?: boolean
   /** Times full auto put it back to building after it left for planning, triage, or intake. */
   autoReturns?: number
   /** The hold came from a passing failure (Beads busy, a git lock, a setup download): Factory retries it itself. */
@@ -428,6 +430,7 @@ export function applyReleases(rt: Runtime): void {
     changed = true
     // Releasing a guard hold lets that exact commit merge; releasing a failure hold only retries it.
     if (child.hold && child.guardHead) child.releasedHead = child.guardHead
+    if (child.hold?.startsWith('injection suspect:')) child.injectionReleased = true
     clearHold(child)
     child.holdRetries = 0
     child.mergeAttempts = 0
