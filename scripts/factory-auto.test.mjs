@@ -1112,6 +1112,26 @@ test('check states fold the rollup, and the API reports ship changes', () => {
   assert.deepEqual(events.map((item) => item.event), ['epic.ship'])
 })
 
+test('a child that adds a skipped test holds as weakening tests', async () => {
+  const { directory, cleanup } = project({ 'a.test.js': "it('works', () => { assert.ok(1) })\n" })
+  try {
+    const run = async (config) => {
+      const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'Skip', description: 'Files: a.test.js' }]))
+      const runPhase = fakeAgent(beads, (workdir) => writeFileSync(join(workdir, 'a.test.js'), "it.skip('works', () => { assert.ok(1) })\n"))
+      await startEpic(directory, 'ep', { approvedBy: 'config', beads, config })
+      const lines = []
+      const summary = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+      return { summary, lines, state: readAutoState(directory, 'ep') }
+    }
+    const held = await run(configFor())
+    assert.equal(held.summary.finished, false, held.lines.join('\n'))
+    assert.match(held.state.children['ep.1'].hold, /weakens tests \(a\.test\.js: skip\)/)
+    assert.equal(held.state.children['ep.1'].merged, undefined)
+  } finally {
+    cleanup()
+  }
+})
+
 // ---- hard guards ------------------------------------------------------------------------------------------------
 
 test('under autoApprove a hard-guard change holds for a person while a src change merges, and a release lets it land', async () => {

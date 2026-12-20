@@ -5,7 +5,7 @@ import { commandEnv } from '../stations.js';
 import { appendFactoryEvent } from '../state.js';
 import { errorMessage } from '../types.js';
 import { addWorktree, changedFiles, checkedOutBranches, commitAll, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit } from '../worktree.js';
-import { guardReasons, hardGuardHits, hardGuardReason } from './guards.js';
+import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './guards.js';
 import { AUTO_AGENT, autoActor, commandNotFound, setupWarning, save, hold, autoReleaseCommand } from './epic-state.js';
 // ---- merge queue ------------------------------------------------------------------------------------------------
 // Commits the child's work, checks it against the guards, merges it into the epic tip in the integration worktree,
@@ -49,7 +49,10 @@ export async function mergeChild(rt, id) {
         return hold(rt, child, `${hardGuardReason(hard)}. Inspect ${child.worktree}, then run ${autoReleaseCommand(state.epic, id)} to merge it.`, 'failure');
     }
     if (!waived) {
-        const reasons = guardReasons(changed, rt.config.guardedPaths, child.claims);
+        const findings = weakeningFindings(rt.toplevel, tip, head, changed);
+        for (const finding of findings.filter((item) => item.rule === 'snapshot'))
+            rt.log(`${id} ${finding.file}: ${finding.detail}.`);
+        const reasons = guardReasons(changed, rt.config.guardedPaths, child.claims, findings);
         if (reasons.length && rt.config.autoApprove) {
             rt.log(`${id} ${reasons.join('; ')}; merging anyway (autoApprove).`);
             appendFactoryEvent(rt.directory, {

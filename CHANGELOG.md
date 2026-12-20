@@ -5,7 +5,6 @@
 ### Added
 
 - `factory-fix` re-proves the fix on its final change. In a temporary worktree at the repro base it applies only the test files and expects the receipt's test to fail, then applies the whole change and expects it to pass. The fix receipt records `reproof: { withoutFix, withFix, at }`. A test that passes without the source change makes the verdict `unproven`. A change with only test files records `reproof: { skipped }`.
-
 - `factory audit` verifies the hash chain of `events.jsonl` and `runs.jsonl` and exits 1 on a break. `GET /api/v1/health` carries `audit: { events, runs }` (`ok`, `broken`, or `unchained`).
 
 ### Fixed
@@ -16,10 +15,9 @@
 
 - A phase run no longer inherits Factory's credentials. The new `runEnv` setting in `factory.json` is `"scrub"` by default: the run's environment drops `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*`, `SSH_AUTH_SOCK`, `KUBECONFIG`, names ending in `_SECRET`, `_PASSWORD`, or `_PRIVATE_KEY`, and similar credentials, and keeps model provider keys. `"allowlist"` passes only a base set (`PATH`, `HOME`, `LANG`, `FACTORY_*`, and a few more). Names in `runner.env` always pass. The run log names what was left out. Shipping is not affected.
 - A phase run that changes Factory's state by writing it directly is detected and refused. Before each run Factory hashes `approvals.json` and every receipt and records the length and hash of `events.jsonl` and `runs.jsonl`. After it, `approvals.json` and receipts must still match the snapshot or the last hash a Factory writer recorded in the new `.git/factory/writes.jsonl` ledger, and the logs may only grow. On a mismatch the run is recorded as the new result `tampered`, `approvals.json` is restored, a `tampered` event names the files, the run's outcome is ignored, and the issue is held (attempts read as 99) until a person runs it by hand. The ledger is a plain file, so an agent that also forges it is not caught; the sandbox work covers that. The four `factory-run-*` agents now deny edits to `.git/*` and `.factory/*` (planning keeps `.factory/plans/*`).
-
 - Hard guards hold even under `autoApprove`. The new `hardGuardedPaths` setting defaults to `.github/workflows/**`, `.github/actions/**`, `factory.json`, `.opencode/**`, and `.beads/**`. A project's list extends the defaults; `"!<pattern>"` removes one. A child that changes these always holds for a person with a reason starting "hard guard:", and `factory auto <epic> --release <issue>` still releases it. Ship refuses to push an epic branch whose diff against the base touches a hard guard at content no person released. The approval and run prompt text name the hard guards.
-
 - `events.jsonl` and `runs.jsonl` are hash-chained: each new line carries `prev`, the SHA-256 of the previous line (`genesis` for the first, or the first after an unchained line, so old logs keep working). Appends take a short lock file. An edit to a middle line breaks the next link and `factory audit` names it. The chain detects edits only: anyone who can write the file can rewrite every later line and recompute it.
+- A child whose diff weakens tests now holds for a person like one that deletes tests, and `autoApprove` logs it and merges. The new `src/core/test-guard.ts` reads the diff of test files and flags net removed assertions (JS/TS, Python, Go), added `.skip`, `.only`, `.todo`, `xit`, `@pytest.mark.skip`, and `t.Skip`, and a lowered coverage threshold in vitest, jest, nyc, c8, or coverage.py config. The reason reads `weakens tests (<file>: <rule>, ...)`. Snapshot files changed with no source change are only logged. This is not a hard guard.
 
 ### Changed
 
