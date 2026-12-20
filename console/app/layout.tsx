@@ -1,4 +1,5 @@
 import "@mantine/core/styles.layer.css";
+import "@mantine/charts/styles.layer.css";
 import "@mantine/spotlight/styles.layer.css";
 import "./antd.css";
 import "./status.css";

@@ -47,3 +47,12 @@ export const STATUS_STYLE: Record<
   merged: { color: "violet", icon: "git-merge" },
   canceled: { color: "gray", icon: "ban" },
 };
+
+/** Colors for the run outcome series in Insights, from the status vocabulary above. */
+export const OUTCOME_COLOR = {
+  passed: STATUS_STYLE.passed.color,
+  failed: STATUS_STYLE.failed.color,
+  noOutcome: "yellow",
+  transient: STATUS_STYLE.transient.color,
+  interrupted: STATUS_STYLE.interrupted.color,
+} as const;

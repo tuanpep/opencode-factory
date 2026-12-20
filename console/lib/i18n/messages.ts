@@ -8,6 +8,7 @@ import enCommon from "@/messages/en/Common.json";
 import enEpics from "@/messages/en/Epics.json";
 import enFlow from "@/messages/en/Flow.json";
 import enError from "@/messages/en/Error.json";
+import enInsights from "@/messages/en/Insights.json";
 import enIssue from "@/messages/en/Issue.json";
 import enLive from "@/messages/en/Live.json";
 import enNav from "@/messages/en/Nav.json";
@@ -25,6 +26,7 @@ import viCommon from "@/messages/vi/Common.json";
 import viEpics from "@/messages/vi/Epics.json";
 import viFlow from "@/messages/vi/Flow.json";
 import viError from "@/messages/vi/Error.json";
+import viInsights from "@/messages/vi/Insights.json";
 import viIssue from "@/messages/vi/Issue.json";
 import viLive from "@/messages/vi/Live.json";
 import viNav from "@/messages/vi/Nav.json";
@@ -46,6 +48,7 @@ const en: Messages = {
   Epics: enEpics,
   Flow: enFlow,
   Error: enError,
+  Insights: enInsights,
   Issue: enIssue,
   Live: enLive,
   Nav: enNav,
@@ -66,6 +69,7 @@ const vi: Messages = {
   Epics: viEpics,
   Flow: viFlow,
   Error: viError,
+  Insights: viInsights,
   Issue: viIssue,
   Live: viLive,
   Nav: viNav,

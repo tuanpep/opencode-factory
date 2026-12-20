@@ -1,0 +1,52 @@
+{
+  "title": "Insights",
+  "empty": "No runs in this range.",
+  "link": {
+    "runs": "Open runs",
+    "timeline": "Open timeline",
+    "flow": "Open Flow",
+    "approvals": "Open approvals"
+  },
+  "cost": {
+    "title": "Cost and tokens",
+    "total": "Cost",
+    "tokens": "Tokens",
+    "series": "Cost"
+  },
+  "outcomes": {
+    "title": "Run outcomes by phase",
+    "passed": "Passed",
+    "failed": "Failed",
+    "noOutcome": "No outcome",
+    "transient": "Transient",
+    "interrupted": "Interrupted",
+    "runsIn": "{phase}: {count, plural, one {# run} other {# runs}}"
+  },
+  "durations": {
+    "title": "Duration by phase",
+    "minutes": "{value} min"
+  },
+  "attempts": {
+    "title": "Attempts and rework",
+    "mean": "Attempts per issue",
+    "max": "Most attempts",
+    "rework": "Rework rate",
+    "reworkDetail": "{count} of {reviews} reviews sent back to building.",
+    "top": "Most attempts",
+    "count": "{count, plural, one {# attempt} other {# attempts}}",
+    "reworked": "Sent back"
+  },
+  "lead": {
+    "title": "Lead time and waiting for a person",
+    "leadP50": "Lead time p50",
+    "leadP90": "Lead time p90",
+    "waitP50": "Wait p50",
+    "waitTotal": "Total wait",
+    "pending": "{count, plural, one {# approval is waiting now} other {# approvals are waiting now}}"
+  },
+  "tools": {
+    "title": "Tool errors",
+    "rate": "Error rate",
+    "line": "{phase}: {errors} errors in {calls} calls"
+  }
+}

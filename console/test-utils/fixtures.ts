@@ -9,6 +9,7 @@ import type {
   IssueResponse,
   RunRecord,
   RunsResponse,
+  StatsResponse,
   RunTraceResponse,
 } from "opencode-factory/api";
 
@@ -301,4 +302,102 @@ export const trace: RunTraceResponse = {
       input: "/etc/hosts",
     },
   ],
+};
+
+const statsGroup = (
+  key: string,
+  extra: Partial<StatsResponse["total"]> = {},
+): StatsResponse["total"] => ({
+  key,
+  runs: {
+    total: 10,
+    passed: 6,
+    failed: 2,
+    noOutcome: 1,
+    transient: 1,
+    interrupted: 0,
+  },
+  durationSeconds: { count: 10, p50: 300, p90: 900 },
+  cost: 1.5,
+  tokens: {
+    input: 90_000,
+    output: 15_000,
+    reasoning: 0,
+    cacheRead: 0,
+    cacheWrite: 0,
+  },
+  tools: { calls: 100, errors: 5, rate: 0.05 },
+  ...extra,
+});
+
+const statsRest = {
+  since: "2026-12-12T00:00:00.000Z",
+  until: "2026-12-19T00:00:00.000Z",
+  total: statsGroup("all", { cost: 3 }),
+  attempts: {
+    issues: 4,
+    total: 7,
+    mean: 1.75,
+    max: 3,
+    top: [
+      { issue: "bd-1", attempts: 3 },
+      { issue: "bd-2", attempts: 2 },
+    ],
+  },
+  rework: { count: 1, reviews: 4, rate: 0.25, issues: ["bd-1"] },
+  leadTime: { count: 3, p50: 7200, p90: 28_800 },
+  humanWait: { count: 2, p50: 600, p90: 1800, totalSeconds: 2400, pending: 1 },
+  flow: [
+    { day: "2026-12-17", counts: { intake: 3, building: 2, done: 1 } },
+    { day: "2026-12-18", counts: { intake: 2, building: 3, done: 2 } },
+    { day: "2026-12-19", counts: { intake: 1, building: 4, done: 4 } },
+  ],
+};
+
+export const statsByPhase: StatsResponse = {
+  ...statsRest,
+  by: "phase",
+  groups: [
+    statsGroup("planning", { cost: 0.5 }),
+    statsGroup("building", {
+      cost: 2,
+      tools: { calls: 80, errors: 8, rate: 0.1 },
+    }),
+    statsGroup("review", { cost: 0.5 }),
+  ],
+};
+
+export const statsByDay: StatsResponse = {
+  ...statsRest,
+  by: "day",
+  groups: [
+    statsGroup("2026-12-17", { cost: 1 }),
+    statsGroup("2026-12-18", { cost: 0.5 }),
+    statsGroup("2026-12-19", { cost: 1.5 }),
+  ],
+};
+
+export const statsEmpty: StatsResponse = {
+  ...statsRest,
+  by: "phase",
+  groups: [],
+  total: statsGroup("all", {
+    runs: {
+      total: 0,
+      passed: 0,
+      failed: 0,
+      noOutcome: 0,
+      transient: 0,
+      interrupted: 0,
+    },
+    durationSeconds: { count: 0, p50: null, p90: null },
+    cost: 0,
+    tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
+    tools: { calls: 0, errors: 0, rate: 0 },
+  }),
+  attempts: { issues: 0, total: 0, mean: 0, max: 0, top: [] },
+  rework: { count: 0, reviews: 0, rate: 0, issues: [] },
+  leadTime: { count: 0, p50: null, p90: null },
+  humanWait: { count: 0, p50: null, p90: null, totalSeconds: 0, pending: 0 },
+  flow: [],
 };

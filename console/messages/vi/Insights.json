@@ -1,0 +1,52 @@
+{
+  "title": "Thống kê",
+  "empty": "Không có lượt chạy nào trong khoảng này.",
+  "link": {
+    "runs": "Mở lượt chạy",
+    "timeline": "Mở dòng thời gian",
+    "flow": "Mở Luồng việc",
+    "approvals": "Mở các lần duyệt"
+  },
+  "cost": {
+    "title": "Chi phí và token",
+    "total": "Chi phí",
+    "tokens": "Token",
+    "series": "Chi phí"
+  },
+  "outcomes": {
+    "title": "Kết quả lượt chạy theo giai đoạn",
+    "passed": "Đạt",
+    "failed": "Thất bại",
+    "noOutcome": "Không có kết quả",
+    "transient": "Lỗi tạm thời",
+    "interrupted": "Bị gián đoạn",
+    "runsIn": "{phase}: {count} lượt chạy"
+  },
+  "durations": {
+    "title": "Thời lượng theo giai đoạn",
+    "minutes": "{value} phút"
+  },
+  "attempts": {
+    "title": "Số lần thử và làm lại",
+    "mean": "Lần thử mỗi issue",
+    "max": "Nhiều lần thử nhất",
+    "rework": "Tỉ lệ làm lại",
+    "reworkDetail": "{count} trên {reviews} lần review bị trả về building.",
+    "top": "Nhiều lần thử nhất",
+    "count": "{count} lần thử",
+    "reworked": "Bị trả về"
+  },
+  "lead": {
+    "title": "Thời gian hoàn thành và chờ người",
+    "leadP50": "Thời gian hoàn thành p50",
+    "leadP90": "Thời gian hoàn thành p90",
+    "waitP50": "Thời gian chờ p50",
+    "waitTotal": "Tổng thời gian chờ",
+    "pending": "{count} lần duyệt đang chờ"
+  },
+  "tools": {
+    "title": "Lỗi công cụ",
+    "rate": "Tỉ lệ lỗi",
+    "line": "{phase}: {errors} lỗi trong {calls} lần gọi"
+  }
+}
