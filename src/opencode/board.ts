@@ -14,7 +14,7 @@ export interface BoardOverrides {
 }
 
 // When the harness runs OpenCode headless (FACTORY_RUN is set), nobody can answer a host prompt, so
-// approvals wait on record for `factory approve` or the web board instead.
+// approvals wait on record for `factory approve` instead.
 export function hostApprover(ctx: HostContext, sessionID: string, context: ToolContext | undefined, env: NodeJS.ProcessEnv = process.env): Approver | undefined {
   if (env.FACTORY_RUN) return undefined
   return async (report) => {

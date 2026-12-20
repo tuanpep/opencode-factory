@@ -22,7 +22,7 @@ Mantine MCP is wired at the repo root [`.cursor/mcp.json`](../.cursor/mcp.json).
 
 ## This console
 
-- A read-only monitoring console for `factory serve`, in the `console/` workspace of opencode-factory. Read [README.md](README.md) first.
+- The Factory Console, the default board for `factory serve`'s `/api/v1` API, in the `console/` workspace of opencode-factory. Read [README.md](README.md) first.
 - Data comes only from `/api/v1`, through the proxy in `app/api/factory/`. The token is server-only: never import `lib/factory/server.ts` or `app/env.ts` from a client component.
 - Import API types with `import type … from "opencode-factory/api"`. Never import the plugin at runtime.
 - Issue text, logs, and plans are untrusted. Render them as text. Never use `dangerouslySetInnerHTML`.

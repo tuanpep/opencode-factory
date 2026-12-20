@@ -213,16 +213,3 @@ test('activity files are read defensively', () => {
   }
 })
 
-test('the board shows what each run is doing and what it cost', async () => {
-  const { renderBoard } = await import('../dist/core/web-views.js')
-  const ctx = { token: 't', nonce: 'n', path: '/' }
-  const board = { columns: { triage: [], planning: [], building: [], review: [], done: [], canceled: [], intake: [] }, approvals: [], problems: [], runs: [] }
-  const base = { id: RUN, issue: 'app-a1', phase: 'building', startedAt: at.toISOString(), log: '/x.log', workdir: '/repo', pid: 1, idleSeconds: 5, elapsedSeconds: 120 }
-  const blocked = { ...emptyActivity(RUN, at), state: 'blocked', permission: { action: 'edit', resources: ['<src>'], at: at.toISOString() }, cost: 0.5 }
-  const html = renderBoard(ctx, board, [], [{ ...base, stuck: 'waiting on permission edit, which nobody can answer in a headless run', activity: blocked }])
-  assert.match(html, /badge stuck">blocked</)
-  assert.match(html, /blocked on permission edit \(&lt;src&gt;\)/, 'activity text is escaped')
-  assert.match(html, /\$0\.50/)
-  const plain = renderBoard(ctx, board, [], [{ ...base, stuck: undefined, activity: undefined }])
-  assert.match(plain, /badge running">running</)
-})

@@ -96,7 +96,7 @@ test("the nav lists the six destinations and marks the current one", () => {
   expect(screen.queryByRole("link", { name: /^Epics/ })).toBeNull();
 });
 
-test("the overflow menu holds language, theme, and the built-in board", async () => {
+test("the overflow menu holds language and theme, with no built-in board link", async () => {
   plain(wrap(<OverflowMenu />));
   fireEvent.click(screen.getByRole("button", { name: "More" }));
   expect(await screen.findByText("English")).toBeInTheDocument();
@@ -104,9 +104,8 @@ test("the overflow menu holds language, theme, and the built-in board", async ()
   expect(
     await screen.findByText(/Switch to (dark|light) theme/),
   ).toBeInTheDocument();
-  expect(
-    (await screen.findByText("Built-in board")).closest("a"),
-  ).toHaveAttribute("href", "/open-monitor");
+  expect(screen.queryByText("Built-in board")).toBeNull();
+  expect(screen.queryByRole("link", { name: /Built-in/ })).toBeNull();
 });
 
 test("the palette trigger names what it jumps to", () => {

@@ -5,20 +5,15 @@ import { hostname, networkInterfaces } from 'node:os';
 import { dirname } from 'node:path';
 import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId } from './api.js';
 import { readApprovals } from './approvals.js';
-import { autoLogPath, autoRunning, readAutoStates, realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote } from './auto.js';
+import { autoLogPath, autoRunning, readAutoStates, realAutoBeads } from './auto.js';
 import { isIssueID } from './beads.js';
-import { decideApproval } from './board.js';
-import { DEFAULT_GUARDED_PATHS } from './config.js';
 import { collectBoard } from './daemon.js';
-import { approveAndStart, autoDecidedIssues, cachedBeads, collectCapacity, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
+import { cachedBeads, collectCapacity, collectEpic, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { readRuns } from './runner.js';
 import { parseSince, readStats } from './stats.js';
 import { readRunTrace } from './trace.js';
-import { readSettings, saveSettings, settingsFromForm } from './settings.js';
 import { readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
-import { escape, renderBoard, renderEpic, renderError, renderIssue, renderSettings } from './web-views.js';
-export { renderBoard } from './web-views.js';
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
 /**
  * The token kept in `path`: reused when the file holds one of the expected shape, otherwise a new one is written
@@ -63,42 +58,6 @@ function sameToken(given, token) {
     const b = Buffer.from(token);
     return a.length === b.length && timingSafeEqual(a, b);
 }
-export class BodyTooLarge extends Error {
-}
-/** A form body of at most `limit` bytes, counted in bytes so a multi-byte body cannot slip past the limit. */
-function readBody(request, limit = 8192) {
-    return new Promise((resolve, reject) => {
-        const declared = Number(request.headers['content-length']);
-        if (Number.isFinite(declared) && declared > limit)
-            return reject(new BodyTooLarge('Body too large'));
-        const chunks = [];
-        let size = 0;
-        let done = false;
-        request.on('data', (chunk) => {
-            if (done)
-                return;
-            size += chunk.length;
-            if (size > limit) {
-                done = true;
-                request.pause();
-                return reject(new BodyTooLarge('Body too large'));
-            }
-            chunks.push(chunk);
-        });
-        request.on('end', () => {
-            if (done)
-                return;
-            done = true;
-            resolve(new URLSearchParams(Buffer.concat(chunks).toString('utf8')));
-        });
-        request.on('error', (error) => {
-            if (done)
-                return;
-            done = true;
-            reject(error);
-        });
-    });
-}
 /** Open live streams per server; past it a new one is refused, so a stuck page cannot exhaust file handles. */
 export const MAX_STREAMS = 64;
 /** Reads at most `limit` bytes of a file from `start`. */
@@ -128,7 +87,7 @@ export function listenAddresses(host) {
         list.push({ address: bare, optional: false });
     return list;
 }
-/** Host names a browser may send for this board (`name:port`, lower case). */
+/** Host names a client may send for this API (`name:port`, lower case). */
 export function allowedHosts(port, host, interfaces = networkInterfaces(), name = hostname()) {
     const names = new Set(['127.0.0.1', 'localhost', '[::1]']);
     const bare = host ? unbracket(host.trim().toLowerCase()) : undefined;
@@ -153,13 +112,11 @@ function listenOn(server, port, address) {
         });
     });
 }
-const BY = 'person (web board)';
-const saved = ({ path, commit, changed }) => (changed ? `Saved ${path} in commit ${commit}.` : `Nothing changed in ${path}.`);
-export function createWebBoard(directory, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} } = {}) {
+/** The Factory API server: the read-only `/api/v1` JSON and SSE API that the Factory Console reads. */
+export function createApiServer(directory, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} } = {}) {
     const beads = cachedBeads(overrides.beads ?? realAutoBeads);
     const loadBoard = overrides.collectBoard ?? ((dir) => collectBoard(dir, { show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }));
     const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) };
-    const streams = new Set();
     let root;
     const stateDir = () => (root ??= stateRoot(directory));
     // Port 0 asks the system for a free port, known once the server listens.
@@ -171,8 +128,7 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
     const hosts = () => (accepted ??= allowedHosts(boundPort(), host));
     const extras = [];
     const handler = async (request, response) => {
-        const nonce = randomBytes(16).toString('base64');
-        const send = (status, body, type = 'text/html; charset=utf-8', headers = {}) => {
+        const send = (status, body, type = 'text/plain; charset=utf-8', headers = {}) => {
             response.writeHead(status, {
                 'content-type': type,
                 'cache-control': 'no-store',
@@ -181,127 +137,29 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
                 'cross-origin-opener-policy': 'same-origin',
                 'cross-origin-resource-policy': 'same-origin',
                 'referrer-policy': 'same-origin',
-                'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+                'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
                 ...headers,
             });
             response.end(body);
         };
         try {
             const requestHost = request.headers.host?.toLowerCase();
-            // A local board only: other host names (DNS rebinding) and other origins (cross-site forms) are refused.
+            // A local server only: other host names (DNS rebinding) are refused.
             if (!requestHost || !hosts().includes(requestHost)) {
-                return send(403, `Forbidden host ${request.headers.host ?? '(none)'}. Open one of: ${hosts().map((value) => `http://${value}/`).join(', ')}. From another machine or a WSL setup where localhost does not reach WSL, restart with factory serve --host 0.0.0.0.`, 'text/plain');
+                return send(403, `Forbidden host ${request.headers.host ?? '(none)'}. This server answers on: ${hosts().map((value) => `http://${value}/api/v1`).join(', ')}. From another machine or a WSL setup where localhost does not reach WSL, restart with factory serve --host 0.0.0.0.`);
             }
             const url = new URL(request.url ?? '/', `http://${requestHost}`);
-            const ctx = (flash) => ({ token, nonce, path: url.pathname, flash });
-            const flash = url.searchParams.get('flash')?.slice(0, 2000) || undefined;
             if (url.pathname.startsWith('/api/v1/') || url.pathname === '/api/v1')
                 return await v1(request, response, url, send);
-            if (request.method === 'GET') {
-                if (!sameToken(url.searchParams.get('token'), token))
-                    return send(403, 'Open the address that `factory serve` printed.', 'text/plain');
-                if (url.pathname === '/' || url.pathname === '/api/board') {
-                    const board = await loadBoard(directory);
-                    if (url.pathname === '/api/board')
-                        return send(200, JSON.stringify(board), 'application/json');
-                    const queued = mergeQueueIssues(directory);
-                    const owned = autoDecidedIssues(directory, deps);
-                    const columns = Object.fromEntries(Object.entries(board.columns).map(([phase, cards]) => [phase, cards.map((card) => ({ ...card, approvals: personApprovals(card.approvals, queued, owned) }))]));
-                    const shown = { ...board, columns, approvals: personApprovals(board.approvals, queued, owned) };
-                    return send(200, renderBoard(ctx(flash), shown, epicSummaries(directory), runHealth(directory, deps)));
-                }
-                if (url.pathname === '/epic') {
-                    const id = url.searchParams.get('id')?.trim() ?? '';
-                    if (!isIssueID(id))
-                        return send(400, 'Give an epic ID.', 'text/plain');
-                    return send(303, '', 'text/plain', { location: `/epic/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}` });
-                }
-                const page = /^\/(epic|issue)\/([^/]+)$/.exec(url.pathname);
-                if (page) {
-                    const id = safeRead(() => decodeURIComponent(page[2] ?? ''), '');
-                    if (!isIssueID(id))
-                        return send(400, 'Not a Beads issue ID.', 'text/plain');
-                    if (page[1] === 'epic')
-                        return send(200, renderEpic(ctx(flash), await collectEpic(directory, id, deps)));
-                    const view = await collectIssue(directory, id, deps);
-                    const run = url.searchParams.get('run');
-                    const path = run ? runLogPath(directory, run) : undefined;
-                    const past = run && path ? { run, text: readRange(path, Math.max(0, statSync(path).size - 200_000), 200_000) } : undefined;
-                    return send(200, renderIssue(ctx(flash), view, past));
-                }
-                if (url.pathname === '/settings')
-                    return send(200, renderSettings(ctx(flash), readSettings(directory), { guardedPaths: DEFAULT_GUARDED_PATHS }));
-                if (url.pathname === '/api/stream')
-                    return openStreams() >= MAX_STREAMS ? send(503, 'Too many open streams.', 'text/plain') : stream(response);
-                if (url.pathname === '/api/log') {
-                    const run = url.searchParams.get('run') ?? '';
-                    const path = runLogPath(directory, run);
-                    if (!path)
-                        return send(404, 'No such run log.', 'text/plain');
-                    if (openStreams() >= MAX_STREAMS)
-                        return send(503, 'Too many open streams.', 'text/plain');
-                    return tailLog(response, path, () => runIsActive(stateDir() ?? '', run));
-                }
-                return send(404, 'Not found', 'text/plain');
-            }
-            if (request.method === 'POST') {
-                const origin = request.headers.origin;
-                if (origin && !hosts().map((value) => `http://${value}`).includes(origin.toLowerCase()))
-                    return send(403, 'Cross-origin request refused', 'text/plain');
-                if (request.headers['sec-fetch-site'] === 'cross-site')
-                    return send(403, 'Cross-site request refused', 'text/plain');
-                // The settings form carries the whole config; other forms are small.
-                let body;
-                try {
-                    body = await readBody(request, url.pathname.startsWith('/settings') ? 65536 : 8192);
-                }
-                catch (error) {
-                    if (!(error instanceof BodyTooLarge))
-                        throw error;
-                    response.setHeader('connection', 'close');
-                    return send(413, 'Request body too large.', 'text/plain');
-                }
-                if (!sameToken(body.get('token'), token))
-                    return send(403, 'Bad token', 'text/plain');
-                const backPath = body.get('back') ?? '/';
-                const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+|settings)?$/.test(backPath) ? backPath : '/';
-                const done = (message) => send(303, '', 'text/plain', { location: `${back}?token=${encodeURIComponent(token)}${message ? `&flash=${encodeURIComponent(message.slice(0, 1500))}` : ''}` });
-                const id = (name) => {
-                    const value = body.get(name) ?? '';
-                    if (!isIssueID(value))
-                        throw new Error(`${name} must be a Beads issue ID.`);
-                    return value;
-                };
-                try {
-                    switch (url.pathname) {
-                        case '/decide':
-                            await (overrides.decideApproval ?? decideApproval)(directory, body.get('id') ?? '', body.get('decision'), { by: 'web board', note: body.get('note')?.slice(0, 500) || undefined });
-                            return done();
-                        case '/epic/start':
-                            return done(await approveAndStart(directory, id('epic'), { ...deps, ...(overrides.spawn ? { spawn: overrides.spawn } : {}) }));
-                        case '/epic/stop':
-                            return done(requestAutoStop(directory, id('epic')));
-                        case '/child/release':
-                            return done(await releaseChild(directory, id('epic'), id('issue'), { by: BY, beads }));
-                        case '/child/send-back':
-                            return done(await sendBackWithNote(directory, id('issue'), body.get('note') ?? '', { by: BY, beads }));
-                        case '/settings':
-                            return done(saved(saveSettings(directory, JSON.stringify(settingsFromForm(body, readSettings(directory).raw)), { base: body.get('base') ?? '' })));
-                        case '/settings/json':
-                            return done(saved(saveSettings(directory, body.get('json') ?? '', { base: body.get('base') ?? '' })));
-                        default:
-                            return send(404, 'Not found', 'text/plain');
-                    }
-                }
-                catch (error) {
-                    return send(409, renderError(ctx(), errorMessage(error), back));
-                }
-            }
-            return send(405, 'Method not allowed', 'text/plain');
+            if (request.method !== 'GET')
+                return send(405, 'Method not allowed.');
+            if (url.pathname === '/')
+                return send(200, 'The Factory Console is the board. This server serves the API at /api/v1.\n');
+            return send(404, 'Not found.');
         }
         catch (error) {
             if (!response.headersSent)
-                return send(500, escape(errorMessage(error)), 'text/plain');
+                return send(500, errorMessage(error));
             response.end();
         }
     };
@@ -477,7 +335,7 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
     // One poller feeds every v1 stream: it diffs a small snapshot of the state files and keeps the last 500 events.
     const buffer = new EventBuffer(500);
     const clients = new Set();
-    const openStreams = () => streams.size + clients.size;
+    const openStreams = () => clients.size;
     let pollTimer;
     let beatTimer;
     let snapshot;
@@ -544,33 +402,10 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
         clients.add(response);
         response.on('close', () => clients.delete(response));
     }
-    const sse = (response) => {
-        response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
-        response.write('retry: 3000\n\n');
-        streams.add(response);
-        response.on('close', () => streams.delete(response));
-    };
-    // Tells the page when any state file moved, so it refetches itself.
-    function stream(response) {
-        sse(response);
-        const dir = stateDir();
-        const signature = () => (dir ? stateSignature(dir) : '');
-        let last = signature();
-        let beats = 0;
-        const timer = setInterval(() => {
-            const next = signature();
-            if (next !== last) {
-                last = next;
-                response.write(`event: change\ndata: ${Date.now()}\n\n`);
-            }
-            else if (++beats % 8 === 0)
-                response.write(': keep-alive\n\n');
-        }, pollSeconds * 1000);
-        response.on('close', () => clearInterval(timer));
-    }
     // Streams a log: the last 64 KB, then whatever it appends, until `active` says its writer has ended.
     function tailLog(response, path, active) {
-        sse(response);
+        response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
+        response.write('retry: 3000\n\n');
         let offset = Math.max(0, statSync(path).size - 65536);
         let idle = 0;
         const pump = () => {
@@ -605,7 +440,7 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
         server,
         token,
         get url() {
-            return `http://127.0.0.1:${boundPort()}/?token=${token}`;
+            return `http://127.0.0.1:${boundPort()}`;
         },
         get urls() {
             // Loopback first; then, for --host, the addresses another machine (or Windows, outside WSL) would use. IPv6
@@ -622,7 +457,7 @@ export function createWebBoard(directory, { port = 4477, portAttempts = 1, host,
             }
             else if (bare && !LOOPBACK.has(bare))
                 shown.push(`${bracket(bare)}:${boundPort()}`);
-            return [...new Set(shown)].map((value) => `http://${value}/?token=${token}`);
+            return [...new Set(shown)].map((value) => `http://${value}`);
         },
         async listen() {
             const [primary, ...rest] = listenAddresses(host);

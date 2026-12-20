@@ -92,7 +92,7 @@ opencode service restart
 opencode reload
 ```
 
-In the repository you are watching: `factory serve --token-file .git/factory/serve.token`. In this clone: `npm run console` (or `npm run console:start` after a build). Open http://localhost:4202. Use `npm run console:dev` only while editing the console workspace.
+The Factory Console is the board, and `factory serve` is only its API. In the repository you are watching: `factory serve --token-file .git/factory/serve.token`. In this clone: `npm run console` (or `npm run console:start` after a build). Open http://localhost:4202. Use `npm run console:dev` only while editing the console workspace.
 
 ## 4. Leave these settings alone
 

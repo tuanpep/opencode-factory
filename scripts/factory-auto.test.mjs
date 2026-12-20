@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { request as httpRequest } from 'node:http'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -492,7 +491,7 @@ test('switching autoApprove on clears holds that were waiting for a person, old 
   }
 })
 
-test('the web board hides approvals Factory decides itself under autoApprove', async () => {
+test('personApprovals hides approvals Factory decides itself under autoApprove', async () => {
   const { personApprovals } = await import('../dist/core/monitor.js')
   const approvals = [
     { id: 'a', report: { issue: 'ep.1', phase: 'building', outcome: 'done' } },
@@ -673,141 +672,6 @@ test('with autoApprove the factory_auto tool starts the plan without asking', as
     assert.match(readAutoState(directory, 'ep').approvedBy, /autoApprove/)
     assert.throws(() => configFor({ autoApprove: 'yes' }), /autoApprove must be true or false/)
   } finally {
-    cleanup()
-  }
-})
-
-// ---- web board ----------------------------------------------------------------------------------------------------
-
-function web(port, { method = 'GET', path = '/', body, headers = {} } = {}) {
-  return new Promise((resolve, reject) => {
-    const req = httpRequest({ host: '127.0.0.1', port, method, path, headers: { host: `127.0.0.1:${port}`, ...(body ? { 'content-type': 'application/x-www-form-urlencoded' } : {}), ...headers } }, (res) => {
-      let data = ''
-      res.on('data', (chunk) => { data += chunk })
-      res.on('end', () => resolve({ status: res.statusCode, body: data, headers: res.headers }))
-    })
-    req.on('error', reject)
-    req.end(body)
-  })
-}
-
-// Reads a Server-Sent Events stream until `until(text)` holds or the time runs out.
-function readStream(port, path, until, timeoutMs = 8000) {
-  return new Promise((resolve, reject) => {
-    let text = ''
-    const req = httpRequest({ host: '127.0.0.1', port, path, headers: { host: `127.0.0.1:${port}` } }, (res) => {
-      res.on('data', (chunk) => {
-        text += chunk
-        if (until(text)) { req.destroy(); resolve(text) }
-      })
-      res.on('end', () => resolve(text))
-    })
-    req.on('error', (error) => (text && until(text) ? resolve(text) : reject(error)))
-    req.end()
-    setTimeout(() => { req.destroy(); resolve(text) }, timeoutMs)
-  })
-}
-
-async function board(directory, overrides) {
-  const { createWebBoard } = await import('../dist/core/web.js')
-  const server = createWebBoard(directory, { port: 0, token: 'tok', pollSeconds: 0.2, overrides })
-  await server.listen()
-  return { port: Number(new URL(server.url).port), close: () => server.server.close() }
-}
-
-const form = (fields) => new URLSearchParams({ token: 'tok', ...fields }).toString()
-
-test('the web board approves an epic plan, starts it, and shows each child, its diff, and its timeline', async () => {
-  const { directory, cleanup } = project()
-  const beads = memoryBeads(epicIssues([
-    { id: 'ep.1', title: 'A', description: 'Files: a.txt' },
-    { id: 'ep.2', title: 'B', description: 'Files: b.txt', deps: ['ep.1'] },
-  ]))
-  const config = configFor()
-  const runPhase = fakeAgent(beads, (workdir, issue) => writeFileSync(join(workdir, issue === 'ep.1' ? 'a.txt' : 'b.txt'), `${issue}\n`))
-  let run
-  const spawn = (dir, epic) => {
-    run = runAuto(dir, epic, { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
-    return { pid: 42, log: 'auto.log' }
-  }
-  const { port, close } = await board(directory, { beads, config, spawn })
-  try {
-    const before = await web(port, { path: '/epic/ep?token=tok' })
-    assert.equal(before.status, 200)
-    assert.match(before.body, /Approve plan and start/)
-    assert.match(before.body, /Plan to approve/)
-    assert.match(before.headers['content-security-policy'], /script-src 'nonce-/)
-    assert.match(before.body, /<script nonce="/)
-    assert.equal((await web(port, { method: 'POST', path: '/epic/start', body: form({ epic: 'ep', back: '/epic/ep' }), headers: { origin: 'http://evil.example' } })).status, 403)
-    assert.equal((await web(port, { method: 'POST', path: '/epic/start', body: form({ epic: 'ep', back: '/epic/ep' }), headers: { 'sec-fetch-site': 'cross-site' } })).status, 403)
-    const started = await web(port, { method: 'POST', path: '/epic/start', body: form({ epic: 'ep', back: '/epic/ep' }), headers: { origin: `http://127.0.0.1:${port}` } })
-    assert.equal(started.status, 303)
-    assert.match(decodeURIComponent(started.headers.location), /^\/epic\/ep\?token=tok&flash=Approved the plan and started ep/)
-    assert.equal(readAutoState(directory, 'ep').approvedBy, 'person (web board)')
-    assert.equal((await run).finished, true)
-    const after = await web(port, { path: '/epic/ep?token=tok' })
-    assert.equal((after.body.match(/class="badge merged">merged/g) ?? []).length, 2)
-    const issue = await web(port, { path: '/issue/ep.1?token=tok' })
-    assert.match(issue.body, /<span class="add">\+ep\.1<\/span>/)
-    assert.match(issue.body, /review → done/)
-    const home = await web(port, { path: '/?token=tok' })
-    assert.match(home.body, /2 of 2 merged into <code>factory\/ep<\/code>/)
-    assert.equal((await web(port, { path: '/issue/..%2F..%2Fetc?token=tok' })).status, 400)
-    assert.equal((await web(port, { path: '/api/log?token=tok&run=../../events' })).status, 404)
-    assert.equal((await web(port, { path: '/epic/ep' })).status, 403)
-  } finally {
-    close()
-    cleanup()
-  }
-})
-
-test('the web board releases a held child and sends a change in review back with a note', async () => {
-  const { directory, cleanup } = project()
-  const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'Deps', description: 'Files: lib.js' }]))
-  const config = configFor()
-  const runPhase = fakeAgent(beads, (workdir) => writeFileSync(join(workdir, 'package-lock.json'), '{}\n'))
-  const { port, close } = await board(directory, { beads, config })
-  try {
-    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
-    await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
-    const page = await web(port, { path: '/epic/ep?token=tok' })
-    assert.match(page.body, /class="badge held">held/)
-    assert.match(page.body, /action="\/child\/release"/)
-    const home = await web(port, { path: '/?token=tok' })
-    assert.match(home.body, /data-waiting="1"/)
-
-    const sent = await web(port, { method: 'POST', path: '/child/send-back', body: form({ issue: 'ep.1', note: 'Do not touch the lockfile.', back: '/issue/ep.1' }) })
-    assert.equal(sent.status, 303)
-    assert.ok(beads.db.get('ep.1').labels.includes('factory:building'))
-    const back = readFactoryEvents(directory).filter((event) => event.outcome === 'request-changes').at(-1)
-    assert.deepEqual(back.blocking, ['Do not touch the lockfile.'])
-    assert.equal(back.agent, 'person (web board)')
-    const again = await web(port, { method: 'POST', path: '/child/send-back', body: form({ issue: 'ep.1', note: 'x', back: '/issue/ep.1' }) })
-    assert.equal(again.status, 409, 'only a change in review can be sent back')
-    assert.match(again.body, /is not in review/)
-  } finally {
-    close()
-    cleanup()
-  }
-})
-
-test('the live stream announces state changes and the log stream tails a run log', async () => {
-  const { directory, cleanup } = project()
-  const { port, close } = await board(directory, { beads: memoryBeads([]), config: configFor() })
-  try {
-    const changed = readStream(port, '/api/stream?token=tok', (text) => text.includes('event: change'))
-    await new Promise((resolve) => setTimeout(resolve, 500))
-    const { appendFactoryEvent, factoryStatePath } = await import('../dist/core/state.js')
-    appendFactoryEvent(directory, { issue: 'x-1', outcome: 'test' })
-    assert.match(await changed, /event: change/)
-    const { mkdirSync } = await import('node:fs')
-    mkdirSync(factoryStatePath(directory, 'runs'), { recursive: true })
-    writeFileSync(factoryStatePath(directory, 'runs/run-20261218000000-abcdef.log'), 'hello from the agent\n')
-    const log = await readStream(port, '/api/log?token=tok&run=run-20261218000000-abcdef', (text) => text.includes('event: end'))
-    assert.match(log, /data: "hello from the agent\\n"/)
-    assert.match(log, /event: end/)
-  } finally {
-    close()
     cleanup()
   }
 })

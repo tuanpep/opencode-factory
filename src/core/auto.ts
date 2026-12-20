@@ -124,7 +124,7 @@ export interface AutoBeads extends BeadsClient {
   create?(directory: string, input: NewChild): MaybePromise<string>
 }
 
-// Reads spawn `bd` asynchronously, so the scheduler (and the web board) keep serving running agents meanwhile.
+// Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
 export const realAutoBeads: AutoBeads = {
   ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, create: createBeadsChild,
 }
@@ -706,7 +706,7 @@ export interface TickResult {
 
 // One scheduling pass for an epic run.
 async function autoTick(rt: Runtime): Promise<TickResult> {
-  // A person may approve more children (terminal or web board) while this process runs; keep their approval.
+  // A person may approve more children at a terminal while this process runs; keep their approval.
   const disk = readAutoState(rt.directory, rt.epic)
   const added = (disk?.planned ?? []).filter((id) => !rt.state.planned.includes(id))
   if (added.length) {
@@ -1582,30 +1582,3 @@ export function spawnAutoDetached(directory: string, epic: string, env: NodeJS.P
 }
 
 const stopPath = (directory: string, epic: string) => factoryStatePath(directory, `auto/${epic}.stop`)
-
-// Asks a running automation to stop starting work; running agents and the merge in progress finish first.
-export function requestAutoStop(directory: string, epic: string): string {
-  if (!readAutoState(directory, epic)) throw new Error(`${epic} is not automated.`)
-  if (!autoRunning(directory, epic)) return `Factory auto is not running for ${epic}.`
-  writeFileSync(stopPath(directory, epic), new Date().toISOString())
-  return `Asked Factory auto to stop ${epic}; running agents finish first.`
-}
-
-// A person's review feedback: the pending review approval is rejected and the note becomes a blocking finding that
-// sends the issue back to building. A held epic child is released so the automation picks it up again.
-export async function sendBackWithNote(directory: string, issueID: string, note: string, { by = 'person', beads = realAutoBeads }: { by?: string; beads?: AutoBeads } = {}): Promise<string> {
-  const text = note.trim()
-  if (!text || text.length > 1000) throw new Error('Write the change you want, in at most 1000 characters.')
-  const issue = await beads.show(directory, issueID)
-  if (phaseOf(issue.labels) !== 'review' || issue.status === 'closed') throw new Error(`${issueID} is not in review; only a change in review can be sent back.`)
-  for (const approval of pendingApprovals(directory).filter((item) => item.report.issue === issueID && item.report.phase === 'review')) {
-    await decideApproval(directory, approval.id, 'reject', { by, note: text, beads })
-  }
-  const { report, extra } = parseVerdict({ issue: issueID, verdict: 'request-changes', reason: `${by} asked for changes.`, blocking: [text] })
-  const message = await moveIssue(directory, report, { beads, actor: { session: 'web', agent: by, approvedBy: by }, extra })
-  for (const state of readAutoStates(directory)) {
-    const child = state.children[issueID]
-    if (child && !child.merged && !child.dropped && child.hold) await releaseChild(directory, state.epic, issueID, { by, beads })
-  }
-  return message
-}

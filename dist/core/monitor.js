@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { ACTIVITY_FILE, HOST_ACTIVITY_FILE, mergeActivity, readActivityFile } from './activity.js';
 import { pendingApprovals } from './approvals.js';
-import { autoManagedIssues, autoRunning, epicShippingPending, previewEpic, readAutoState, readAutoStates, realAutoBeads, spawnAutoDetached, startEpic, } from './auto.js';
+import { autoManagedIssues, autoRunning, epicShippingPending, previewEpic, readAutoState, readAutoStates, realAutoBeads, } from './auto.js';
 import { phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { readActiveRuns, readRuns } from './runner.js';
@@ -278,30 +278,6 @@ export function stateRoot(directory) {
     catch {
         return undefined;
     }
-}
-// The web board's "approve and start": the person saw the plan on the epic page; the board token is their key.
-export async function approveAndStart(directory, epic, { spawn = spawnAutoDetached, ...deps } = {}) {
-    const existing = readAutoState(directory, epic);
-    const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
-    if (existing && epicShippingPending(existing, config)) {
-        if (autoRunning(directory, epic))
-            return `Factory auto is already running for ${epic}.`;
-        const { pid, log } = spawn(directory, epic);
-        return `Resumed shipping for ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}`;
-    }
-    const preview = await previewEpic(directory, epic, deps);
-    if (preview.problems.length)
-        throw new Error(preview.text);
-    const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id));
-    let approved = false;
-    if (!existing || existing.status === 'finished' || unapproved.length) {
-        await startEpic(directory, epic, { ...deps, approvedBy: 'person (web board)' });
-        approved = true;
-    }
-    if (autoRunning(directory, epic))
-        return `${approved ? 'Approved the plan. ' : ''}Factory auto is already running for ${epic}; it picks up the approval on its next pass.`;
-    const { pid, log } = spawn(directory, epic);
-    return `${approved ? 'Approved the plan and started' : 'Resumed'} ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}`;
 }
 function safe(fn, fallback) {
     try {

@@ -5,7 +5,7 @@ import { formatRelativeTime } from "./format";
 const locale = "en-US";
 const now = Date.parse("2026-12-20T12:00:00.000Z");
 
-test("formatRelativeTime uses short labels like the built-in monitor", () => {
+test("formatRelativeTime uses short labels", () => {
   expect(formatRelativeTime("2026-12-20T11:59:30.000Z", now, locale)).toMatch(
     /now/i,
   );

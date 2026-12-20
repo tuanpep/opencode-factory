@@ -243,9 +243,4 @@ export declare function spawnAutoDetached(directory: string, epic: string, env?:
     pid: number | undefined;
     log: string;
 };
-export declare function requestAutoStop(directory: string, epic: string): string;
-export declare function sendBackWithNote(directory: string, issueID: string, note: string, { by, beads }?: {
-    by?: string;
-    beads?: AutoBeads;
-}): Promise<string>;
 export {};

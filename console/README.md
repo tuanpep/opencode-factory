@@ -1,8 +1,8 @@
 # Factory Console
 
-A read-only web console for `factory serve`. It answers five questions: what needs me now, what the agents are doing, where work piles up, why a run failed, and what the factory cost.
+The Factory board: a read-only web console for `factory serve`. It answers five questions: what needs me now, what the agents are doing, where work piles up, why a run failed, and what the factory cost.
 
-It is a Next.js app in the `console/` npm workspace of opencode-factory. It reads the `/api/v1` API of `factory serve` through a server-side proxy, so the token never reaches the browser. The plugin package does not include it.
+It is a Next.js app in the `console/` npm workspace of opencode-factory. It reads the `/api/v1` API of `factory serve` through a server-side proxy, so the token never reaches the browser. `factory serve` serves only that API; the built-in board pages were removed so this Console is the default board. The plugin package does not include it.
 
 ## Run it
 
@@ -18,7 +18,7 @@ npm run console          # next start on 4202 (builds first via turbo)
 # npm run console:dev    # hot reload only while editing the console
 ```
 
-Open http://localhost:4202. The console reads the token from `.git/factory/serve.token`. It reads the file on every request, so a restarted `factory serve` needs no console restart.
+Open http://localhost:4202. Point `FACTORY_URL` and `FACTORY_TOKEN_FILE` (or `FACTORY_TOKEN`) in `console/.env.local` at the running `factory serve` and its token; see Environment below. The console reads the token on every request, so a restarted `factory serve` needs no console restart.
 
 `factory serve` defaults to port 4477. If that port is taken, it picks the next free one and prints it. Set `FACTORY_URL` to match.
 
@@ -59,7 +59,7 @@ The count on the Now tab counts what needs a person, and the same count shows in
 
 ## Read-only
 
-Phase 1 only reads. Approvals show up, but there are no approve or reject buttons. Decide with `factory approve` or the built-in board. Actions come in phase 2.
+Phase 1 only reads. Approvals show up, but there are no approve or reject buttons. Decide with `factory approve` or `factory reject` at a terminal. Actions come in phase 2.
 
 ## How it works
 

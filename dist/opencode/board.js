@@ -3,7 +3,7 @@ import { OPEN_PHASES, RATINGS, checkPlan, describeBoard, moveIssue, parseReport,
 import { appendFactoryEvent } from '../core/state.js';
 import { addFactoryTool, assertAction } from './tool.js';
 // When the harness runs OpenCode headless (FACTORY_RUN is set), nobody can answer a host prompt, so
-// approvals wait on record for `factory approve` or the web board instead.
+// approvals wait on record for `factory approve` instead.
 export function hostApprover(ctx, sessionID, context, env = process.env) {
     if (env.FACTORY_RUN)
         return undefined;

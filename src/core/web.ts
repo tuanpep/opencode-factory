@@ -5,21 +5,16 @@ import { hostname, networkInterfaces } from 'node:os'
 import { dirname } from 'node:path'
 import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId, type ApiEvent, type ApiInput, type ApiSnapshot, type ErrorResponse, type HealthResponse } from './api.ts'
 import { readApprovals } from './approvals.ts'
-import { autoLogPath, autoRunning, readAutoStates, realAutoBeads, releaseChild, requestAutoStop, sendBackWithNote, type AutoBeads } from './auto.ts'
+import { autoLogPath, autoRunning, readAutoStates, realAutoBeads, type AutoBeads } from './auto.ts'
 import { isIssueID } from './beads.ts'
-import { decideApproval } from './board.ts'
-import { DEFAULT_GUARDED_PATHS, type FactoryConfig } from './config.ts'
+import type { FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
-import { approveAndStart, autoDecidedIssues, cachedBeads, collectCapacity, collectEpic, mergeQueueIssues, personApprovals, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature, type WebStart } from './monitor.ts'
+import { cachedBeads, collectCapacity, collectEpic, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.ts'
 import { readRuns } from './runner.ts'
 import { parseSince, readStats } from './stats.ts'
 import { readRunTrace } from './trace.ts'
-import { readSettings, saveSettings, settingsFromForm, type SaveSettingsResult } from './settings.ts'
 import { readFactoryEvents } from './state.ts'
 import { errorCode, errorMessage, type Approval, type FactoryEvent, type RunRecord } from './types.ts'
-import { escape, renderBoard, renderEpic, renderError, renderIssue, renderSettings, type PageContext } from './web-views.ts'
-
-export { renderBoard } from './web-views.ts'
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/
 
@@ -65,39 +60,6 @@ function sameToken(given: string | null | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b)
 }
 
-export class BodyTooLarge extends Error {}
-
-/** A form body of at most `limit` bytes, counted in bytes so a multi-byte body cannot slip past the limit. */
-function readBody(request: IncomingMessage, limit = 8192): Promise<URLSearchParams> {
-  return new Promise((resolve, reject) => {
-    const declared = Number(request.headers['content-length'])
-    if (Number.isFinite(declared) && declared > limit) return reject(new BodyTooLarge('Body too large'))
-    const chunks: Buffer[] = []
-    let size = 0
-    let done = false
-    request.on('data', (chunk: Buffer) => {
-      if (done) return
-      size += chunk.length
-      if (size > limit) {
-        done = true
-        request.pause()
-        return reject(new BodyTooLarge('Body too large'))
-      }
-      chunks.push(chunk)
-    })
-    request.on('end', () => {
-      if (done) return
-      done = true
-      resolve(new URLSearchParams(Buffer.concat(chunks).toString('utf8')))
-    })
-    request.on('error', (error) => {
-      if (done) return
-      done = true
-      reject(error)
-    })
-  })
-}
-
 /** Open live streams per server; past it a new one is refused, so a stuck page cannot exhaust file handles. */
 export const MAX_STREAMS = 64
 
@@ -113,13 +75,13 @@ function readRange(path: string, start: number, limit: number): string {
   }
 }
 
-export interface WebBoardOptions {
+export interface ApiServerOptions {
   port?: number
   /** Ports to try upward from `port` when it is taken; 1 means only `port`. */
   portAttempts?: number
   /**
-   * Another address to listen on besides loopback, such as 0.0.0.0 when a browser outside WSL cannot reach
-   * WSL's localhost. Host headers naming that address (or, for a wildcard, any local interface) are accepted.
+   * Another address to listen on besides loopback, such as 0.0.0.0 when the Console runs on another machine.
+   * Host headers naming that address (or, for a wildcard, any local interface) are accepted.
    */
   host?: string
   token?: string
@@ -127,19 +89,17 @@ export interface WebBoardOptions {
   pollSeconds?: number
   overrides?: {
     collectBoard?: (directory: string) => Promise<Board>
-    decideApproval?: typeof decideApproval
     beads?: AutoBeads
     config?: FactoryConfig
-    spawn?: WebStart['spawn']
   }
 }
 
-export interface WebBoard {
+export interface FactoryApi {
   /** The first listener; closing it closes the others too. */
   server: Server
   token: string
   url: string
-  /** Every address the board answers on, each with the token. */
+  /** Every address the API answers on. */
   urls: string[]
   listen(): Promise<void>
 }
@@ -159,7 +119,7 @@ export function listenAddresses(host: string | undefined): { address: string; op
   return list
 }
 
-/** Host names a browser may send for this board (`name:port`, lower case). */
+/** Host names a client may send for this API (`name:port`, lower case). */
 export function allowedHosts(port: number, host: string | undefined, interfaces = networkInterfaces(), name = hostname()): string[] {
   const names = new Set(['127.0.0.1', 'localhost', '[::1]'])
   const bare = host ? unbracket(host.trim().toLowerCase()) : undefined
@@ -180,15 +140,11 @@ function listenOn(server: Server, port: number, address: string): Promise<void> 
   })
 }
 
-const BY = 'person (web board)'
-
-const saved = ({ path, commit, changed }: SaveSettingsResult) => (changed ? `Saved ${path} in commit ${commit}.` : `Nothing changed in ${path}.`)
-
-export function createWebBoard(directory: string, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} }: WebBoardOptions = {}): WebBoard {
+/** The Factory API server: the read-only `/api/v1` JSON and SSE API that the Factory Console reads. */
+export function createApiServer(directory: string, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), pollSeconds = 2, overrides = {} }: ApiServerOptions = {}): FactoryApi {
   const beads = cachedBeads(overrides.beads ?? realAutoBeads)
   const loadBoard = overrides.collectBoard ?? ((dir: string) => collectBoard(dir, { show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }))
   const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) }
-  const streams = new Set<ServerResponse>()
   let root: string | undefined
   const stateDir = () => (root ??= stateRoot(directory))
   // Port 0 asks the system for a free port, known once the server listens.
@@ -201,8 +157,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
   const extras: Server[] = []
 
   const handler = async (request: IncomingMessage, response: ServerResponse) => {
-    const nonce = randomBytes(16).toString('base64')
-    const send = (status: number, body: string, type = 'text/html; charset=utf-8', headers: OutgoingHttpHeaders = {}) => {
+    const send = (status: number, body: string, type = 'text/plain; charset=utf-8', headers: OutgoingHttpHeaders = {}) => {
       response.writeHead(status, {
         'content-type': type,
         'cache-control': 'no-store',
@@ -211,112 +166,24 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         'cross-origin-opener-policy': 'same-origin',
         'cross-origin-resource-policy': 'same-origin',
         'referrer-policy': 'same-origin',
-        'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'`,
+        'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
         ...headers,
       })
       response.end(body)
     }
     try {
       const requestHost = request.headers.host?.toLowerCase()
-      // A local board only: other host names (DNS rebinding) and other origins (cross-site forms) are refused.
+      // A local server only: other host names (DNS rebinding) are refused.
       if (!requestHost || !hosts().includes(requestHost)) {
-        return send(403, `Forbidden host ${request.headers.host ?? '(none)'}. Open one of: ${hosts().map((value) => `http://${value}/`).join(', ')}. From another machine or a WSL setup where localhost does not reach WSL, restart with factory serve --host 0.0.0.0.`, 'text/plain')
+        return send(403, `Forbidden host ${request.headers.host ?? '(none)'}. This server answers on: ${hosts().map((value) => `http://${value}/api/v1`).join(', ')}. From another machine or a WSL setup where localhost does not reach WSL, restart with factory serve --host 0.0.0.0.`)
       }
       const url = new URL(request.url ?? '/', `http://${requestHost}`)
-      const ctx = (flash?: string): PageContext => ({ token, nonce, path: url.pathname, flash })
-      const flash = url.searchParams.get('flash')?.slice(0, 2000) || undefined
-
       if (url.pathname.startsWith('/api/v1/') || url.pathname === '/api/v1') return await v1(request, response, url, send)
-
-      if (request.method === 'GET') {
-        if (!sameToken(url.searchParams.get('token'), token)) return send(403, 'Open the address that `factory serve` printed.', 'text/plain')
-        if (url.pathname === '/' || url.pathname === '/api/board') {
-          const board = await loadBoard(directory)
-          if (url.pathname === '/api/board') return send(200, JSON.stringify(board), 'application/json')
-          const queued = mergeQueueIssues(directory)
-          const owned = autoDecidedIssues(directory, deps)
-          const columns = Object.fromEntries(Object.entries(board.columns).map(([phase, cards]) => [phase, cards.map((card) => ({ ...card, approvals: personApprovals(card.approvals, queued, owned) }))])) as Board['columns']
-          const shown = { ...board, columns, approvals: personApprovals(board.approvals, queued, owned) }
-          return send(200, renderBoard(ctx(flash), shown, epicSummaries(directory), runHealth(directory, deps)))
-        }
-        if (url.pathname === '/epic') {
-          const id = url.searchParams.get('id')?.trim() ?? ''
-          if (!isIssueID(id)) return send(400, 'Give an epic ID.', 'text/plain')
-          return send(303, '', 'text/plain', { location: `/epic/${encodeURIComponent(id)}?token=${encodeURIComponent(token)}` })
-        }
-        const page = /^\/(epic|issue)\/([^/]+)$/.exec(url.pathname)
-        if (page) {
-          const id = safeRead(() => decodeURIComponent(page[2] ?? ''), '')
-          if (!isIssueID(id)) return send(400, 'Not a Beads issue ID.', 'text/plain')
-          if (page[1] === 'epic') return send(200, renderEpic(ctx(flash), await collectEpic(directory, id, deps)))
-          const view = await collectIssue(directory, id, deps)
-          const run = url.searchParams.get('run')
-          const path = run ? runLogPath(directory, run) : undefined
-          const past = run && path ? { run, text: readRange(path, Math.max(0, statSync(path).size - 200_000), 200_000) } : undefined
-          return send(200, renderIssue(ctx(flash), view, past))
-        }
-        if (url.pathname === '/settings') return send(200, renderSettings(ctx(flash), readSettings(directory), { guardedPaths: DEFAULT_GUARDED_PATHS }))
-        if (url.pathname === '/api/stream') return openStreams() >= MAX_STREAMS ? send(503, 'Too many open streams.', 'text/plain') : stream(response)
-        if (url.pathname === '/api/log') {
-          const run = url.searchParams.get('run') ?? ''
-          const path = runLogPath(directory, run)
-          if (!path) return send(404, 'No such run log.', 'text/plain')
-          if (openStreams() >= MAX_STREAMS) return send(503, 'Too many open streams.', 'text/plain')
-          return tailLog(response, path, () => runIsActive(stateDir() ?? '', run))
-        }
-        return send(404, 'Not found', 'text/plain')
-      }
-
-      if (request.method === 'POST') {
-        const origin = request.headers.origin
-        if (origin && !hosts().map((value) => `http://${value}`).includes(origin.toLowerCase())) return send(403, 'Cross-origin request refused', 'text/plain')
-        if (request.headers['sec-fetch-site'] === 'cross-site') return send(403, 'Cross-site request refused', 'text/plain')
-        // The settings form carries the whole config; other forms are small.
-        let body: URLSearchParams
-        try {
-          body = await readBody(request, url.pathname.startsWith('/settings') ? 65536 : 8192)
-        } catch (error) {
-          if (!(error instanceof BodyTooLarge)) throw error
-          response.setHeader('connection', 'close')
-          return send(413, 'Request body too large.', 'text/plain')
-        }
-        if (!sameToken(body.get('token'), token)) return send(403, 'Bad token', 'text/plain')
-        const backPath = body.get('back') ?? '/'
-        const back = /^\/(?:(?:epic|issue)\/[A-Za-z0-9_.-]+|settings)?$/.test(backPath) ? backPath : '/'
-        const done = (message?: string) =>
-          send(303, '', 'text/plain', { location: `${back}?token=${encodeURIComponent(token)}${message ? `&flash=${encodeURIComponent(message.slice(0, 1500))}` : ''}` })
-        const id = (name: string) => {
-          const value = body.get(name) ?? ''
-          if (!isIssueID(value)) throw new Error(`${name} must be a Beads issue ID.`)
-          return value
-        }
-        try {
-          switch (url.pathname) {
-            case '/decide':
-              await (overrides.decideApproval ?? decideApproval)(directory, body.get('id') ?? '', body.get('decision'), { by: 'web board', note: body.get('note')?.slice(0, 500) || undefined })
-              return done()
-            case '/epic/start':
-              return done(await approveAndStart(directory, id('epic'), { ...deps, ...(overrides.spawn ? { spawn: overrides.spawn } : {}) }))
-            case '/epic/stop':
-              return done(requestAutoStop(directory, id('epic')))
-            case '/child/release':
-              return done(await releaseChild(directory, id('epic'), id('issue'), { by: BY, beads }))
-            case '/child/send-back':
-              return done(await sendBackWithNote(directory, id('issue'), body.get('note') ?? '', { by: BY, beads }))
-            case '/settings':
-              return done(saved(saveSettings(directory, JSON.stringify(settingsFromForm(body, readSettings(directory).raw)), { base: body.get('base') ?? '' })))
-            case '/settings/json':
-              return done(saved(saveSettings(directory, body.get('json') ?? '', { base: body.get('base') ?? '' })))
-            default:
-              return send(404, 'Not found', 'text/plain')
-          }
-        } catch (error) {
-          return send(409, renderError(ctx(), errorMessage(error), back))
-        }
-      }
-      return send(405, 'Method not allowed', 'text/plain')
+      if (request.method !== 'GET') return send(405, 'Method not allowed.')
+      if (url.pathname === '/') return send(200, 'The Factory Console is the board. This server serves the API at /api/v1.\n')
+      return send(404, 'Not found.')
     } catch (error) {
-      if (!response.headersSent) return send(500, escape(errorMessage(error)), 'text/plain')
+      if (!response.headersSent) return send(500, errorMessage(error))
       response.end()
     }
   }
@@ -459,7 +326,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
   // One poller feeds every v1 stream: it diffs a small snapshot of the state files and keeps the last 500 events.
   const buffer = new EventBuffer(500)
   const clients = new Set<ServerResponse>()
-  const openStreams = () => streams.size + clients.size
+  const openStreams = () => clients.size
   let pollTimer: NodeJS.Timeout | undefined
   let beatTimer: NodeJS.Timeout | undefined
   let snapshot: ApiSnapshot | undefined
@@ -520,33 +387,10 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
     response.on('close', () => clients.delete(response))
   }
 
-  const sse = (response: ServerResponse) => {
-    response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
-    response.write('retry: 3000\n\n')
-    streams.add(response)
-    response.on('close', () => streams.delete(response))
-  }
-
-  // Tells the page when any state file moved, so it refetches itself.
-  function stream(response: ServerResponse): void {
-    sse(response)
-    const dir = stateDir()
-    const signature = () => (dir ? stateSignature(dir) : '')
-    let last = signature()
-    let beats = 0
-    const timer = setInterval(() => {
-      const next = signature()
-      if (next !== last) {
-        last = next
-        response.write(`event: change\ndata: ${Date.now()}\n\n`)
-      } else if (++beats % 8 === 0) response.write(': keep-alive\n\n')
-    }, pollSeconds * 1000)
-    response.on('close', () => clearInterval(timer))
-  }
-
   // Streams a log: the last 64 KB, then whatever it appends, until `active` says its writer has ended.
   function tailLog(response: ServerResponse, path: string, active: () => boolean): void {
-    sse(response)
+    response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
+    response.write('retry: 3000\n\n')
     let offset = Math.max(0, statSync(path).size - 65536)
     let idle = 0
     const pump = () => {
@@ -578,7 +422,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
     server,
     token,
     get url() {
-      return `http://127.0.0.1:${boundPort()}/?token=${token}`
+      return `http://127.0.0.1:${boundPort()}`
     },
     get urls() {
       // Loopback first; then, for --host, the addresses another machine (or Windows, outside WSL) would use. IPv6
@@ -591,7 +435,7 @@ export function createWebBoard(directory: string, { port = 4477, portAttempts = 
         }
         shown.push(`${hostname().toLowerCase()}:${boundPort()}`)
       } else if (bare && !LOOPBACK.has(bare)) shown.push(`${bracket(bare)}:${boundPort()}`)
-      return [...new Set(shown)].map((value) => `http://${value}/?token=${token}`)
+      return [...new Set(shown)].map((value) => `http://${value}`)
     },
     async listen() {
       const [primary, ...rest] = listenAddresses(host)

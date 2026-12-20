@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as api from '../dist/core/api.js'
-import { createWebBoard, resolveTokenFile } from '../dist/core/web.js'
+import { createApiServer, resolveTokenFile } from '../dist/core/web.js'
 
 const { API_VERSION, EventBuffer, diffApi, snapshotOf } = api
 const TOKEN = 'secret-token-0123456789'
@@ -55,7 +55,7 @@ function fixture() {
 }
 
 async function serve(dir, options = {}) {
-  const web = createWebBoard(dir, { port: 0, token: TOKEN, pollSeconds: 0.05, overrides: { beads }, ...options })
+  const web = createApiServer(dir, { port: 0, token: TOKEN, pollSeconds: 0.05, overrides: { beads }, ...options })
   await web.listen()
   return { web, port: Number(new URL(web.url).port) }
 }
@@ -129,9 +129,14 @@ test('v1 routes take a Bearer or query token, and keep the host check', async ()
     assert.equal(forged.status, 403)
     assert.match(forged.body, /Forbidden host/)
     assert.equal((await get(port, { path: '/api/v1/health', headers: bearer })).headers['cache-control'], 'no-store')
-    // The old routes keep working.
-    assert.equal((await get(port, { path: `/api/board?token=${TOKEN}` })).status, 200)
-    assert.equal((await get(port, { path: '/api/board' })).status, 403)
+    // The built-in board routes are gone; the API is the only web surface.
+    assert.equal((await get(port, { path: `/api/board?token=${TOKEN}` })).status, 404)
+    assert.equal((await get(port, { path: `/api/stream?token=${TOKEN}` })).status, 404)
+    assert.equal((await get(port, { path: `/settings?token=${TOKEN}` })).status, 404)
+    assert.equal((await get(port, { path: `/epic/x?token=${TOKEN}` })).status, 404)
+    const root = await get(port, { path: '/' })
+    assert.equal(root.status, 200)
+    assert.match(root.body, /Factory Console is the board/)
   } finally {
     web.server.close()
     cleanup()
@@ -403,10 +408,10 @@ test('/api/v1/stream sends typed events, replays after Last-Event-ID, and resync
     await new Promise((resolve) => setTimeout(resolve, 100))
     assert.equal(refused.status, 403)
 
-    // The old stream keeps working.
+    // The old board stream is gone.
     const old = open({ path: `/api/stream?token=${TOKEN}` })
     await new Promise((resolve) => setTimeout(resolve, 100))
-    assert.equal(old.status, 200)
+    assert.equal(old.status, 404)
   } finally {
     for (const stream of streams) stream.close()
     web.server.close()

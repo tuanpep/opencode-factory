@@ -13,7 +13,7 @@ import { collectBoard, tick } from '../dist/core/daemon.js'
 import { intakeIssue } from '../dist/core/intake.js'
 import { buildPrompt, cliRuntime, runPhase } from '../dist/core/runner.js'
 import { readFactoryEvents } from '../dist/core/state.js'
-import { createWebBoard } from '../dist/core/web.js'
+import { createApiServer } from '../dist/core/web.js'
 
 // A stand-in for the Beads CLI: the commands Factory calls, backed by one JSON file.
 const FAKE_BD = `#!/usr/bin/env node
@@ -223,7 +223,7 @@ function http(port, { method = 'GET', path = '/', host = `127.0.0.1:${port}`, bo
   })
 }
 
-test('the web board listens on IPv4 and IPv6 loopback, and --host widens only the hosts it names', async () => {
+test('the API listens on IPv4 and IPv6 loopback, and --host widens only the hosts it names', async () => {
   const { allowedHosts, listenAddresses } = await import('../dist/core/web.js')
   assert.deepEqual(listenAddresses(undefined).map((item) => item.address), ['127.0.0.1', '::1'])
   assert.deepEqual(listenAddresses('0.0.0.0').map((item) => item.address), ['0.0.0.0', '::1'])
@@ -235,13 +235,13 @@ test('the web board listens on IPv4 and IPv6 loopback, and --host widens only th
   assert.deepEqual(allowedHosts(80, '0.0.0.0', interfaces, 'Box'), ['127.0.0.1:80', 'localhost:80', '[::1]:80', '192.168.0.9:80', '[fd00::9]:80', 'box:80'])
   assert.deepEqual(allowedHosts(80, '10.0.0.5', interfaces, 'Box'), ['127.0.0.1:80', 'localhost:80', '[::1]:80', '10.0.0.5:80'])
 
-  const web = createWebBoard('/unused', { port: 0, token: 't', overrides: { collectBoard: async () => ({ columns: { intake: [], triage: [], planning: [], building: [], review: [], done: [], canceled: [] }, approvals: [], problems: [], runs: [] }) } })
+  const web = createApiServer('/unused', { port: 0, token: 't', overrides: { collectBoard: async () => ({ columns: { intake: [], triage: [], planning: [], building: [], review: [], done: [], canceled: [] }, approvals: [], problems: [], runs: [] }) } })
   await web.listen()
   const port = Number(new URL(web.url).port)
   try {
-    assert.deepEqual(web.urls, [`http://127.0.0.1:${port}/?token=t`, `http://localhost:${port}/?token=t`])
+    assert.deepEqual(web.urls, [`http://127.0.0.1:${port}`, `http://localhost:${port}`])
     const v6 = await new Promise((resolve) => {
-      const req = request({ host: '::1', port, path: '/?token=t', headers: { host: `[::1]:${port}` } }, (res) => { res.resume(); resolve(res.statusCode) })
+      const req = request({ host: '::1', port, path: '/api/v1/health?token=t', headers: { host: `[::1]:${port}` } }, (res) => { res.resume(); resolve(res.statusCode) })
       req.on('error', () => resolve('no ipv6'))
       req.end()
     })
@@ -251,32 +251,28 @@ test('the web board listens on IPv4 and IPv6 loopback, and --host widens only th
   }
 })
 
-test('the web board needs its token and local host, and decides approvals', async () => {
-  const decided = []
-  const board = { columns: { intake: [], triage: [], planning: [{ id: 'app-1', title: '<script>x</script>', status: 'in_progress', phase: 'planning', labels: [], approvals: [{}], attempts: 0 }], building: [], review: [], done: [], canceled: [] }, approvals: [{ id: 'app-1.advance.abc', report: { issue: 'app-1', phase: 'planning', outcome: 'advance', to: 'building', label: 'Plan approved', reason: 'Fix it.', artifact: '.factory/plans/app-1.md' } }], problems: [], runs: [] }
-  const web = createWebBoard('/unused', { port: 0, token: 'secret-token', overrides: { collectBoard: async () => board, decideApproval: async (...args) => decided.push(args) } })
+test('the API needs its token and local host, and the old board routes are gone', async () => {
+  const web = createApiServer('/unused', { port: 0, token: 'secret-token' })
   await web.listen()
   const port = Number(new URL(web.url).port)
   try {
-    await assert.rejects(createWebBoard('/unused', { port }).listen(), /Port \d+ is taken on 127\.0\.0\.1/)
-    const next = createWebBoard('/unused', { port, portAttempts: 5 })
+    await assert.rejects(createApiServer('/unused', { port }).listen(), /Port \d+ is taken on 127\.0\.0\.1/)
+    const next = createApiServer('/unused', { port, portAttempts: 5 })
     await next.listen()
     assert.notEqual(Number(new URL(next.url).port), port, 'a taken default port moves to the next free one')
     next.server.close()
-    assert.equal((await http(port)).status, 403)
-    const forged = await http(port, { path: '/?token=secret-token', host: 'evil.example' })
+    assert.equal((await http(port, { path: '/api/v1/health' })).status, 403)
+    const forged = await http(port, { path: '/api/v1/health?token=secret-token', host: 'evil.example' })
     assert.equal(forged.status, 403)
     assert.match(forged.body, /Forbidden host evil\.example.*--host 0\.0\.0\.0/s)
-    assert.equal((await http(port, { path: '/?token=secret-token', host: `LOCALHOST:${port}` })).status, 200, 'host names compare without case')
-    assert.equal((await http(port, { path: '/?token=secret-token', host: `[::1]:${port}` })).status, 200)
-    const page = await http(port, { path: '/?token=secret-token' })
-    assert.equal(page.status, 200)
-    assert.match(page.body, /Waiting for you/)
-    assert.doesNotMatch(page.body, /<script>x<\/script>/)
-    assert.equal((await http(port, { method: 'POST', path: '/decide', body: 'token=wrong&id=app-1.advance.abc&decision=approve' })).status, 403)
-    const post = await http(port, { method: 'POST', path: '/decide', body: 'token=secret-token&id=app-1.advance.abc&decision=approve&note=ok' })
-    assert.equal(post.status, 303)
-    assert.deepEqual(decided[0].slice(1), ['app-1.advance.abc', 'approve', { by: 'web board', note: 'ok' }])
+    assert.equal((await http(port, { path: '/api/v1/health?token=secret-token', host: `LOCALHOST:${port}` })).status, 200, 'host names compare without case')
+    assert.equal((await http(port, { path: '/api/v1/health?token=secret-token', host: `[::1]:${port}` })).status, 200)
+    const root = await http(port, { path: '/' })
+    assert.equal(root.status, 200)
+    assert.match(root.body, /Factory Console is the board/)
+    assert.equal((await http(port, { path: '/api/board?token=secret-token' })).status, 404)
+    assert.equal((await http(port, { path: '/epic/app-1?token=secret-token' })).status, 404)
+    assert.equal((await http(port, { method: 'POST', path: '/decide', body: 'token=secret-token' })).status, 405)
   } finally {
     web.server.close()
   }

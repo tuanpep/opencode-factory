@@ -39,7 +39,7 @@ export interface FactoryConfig {
     maxMergeAttempts: number;
     /** Globs a child may change only with a person's approval before it merges. */
     guardedPaths: string[];
-    /** Minutes without new log output before the web board flags a run as stuck. */
+    /** Minutes without new log output before the Console flags a run as stuck. */
     stuckMinutes: number;
     /**
      * Full auto: `factory auto` starts an epic and decides every approval itself (plan, late children, done and

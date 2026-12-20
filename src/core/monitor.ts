@@ -10,8 +10,6 @@ import {
   readAutoState,
   readAutoStates,
   realAutoBeads,
-  spawnAutoDetached,
-  startEpic,
   type AutoBeads,
   type AutoState,
   type ChildState,
@@ -25,8 +23,8 @@ import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsIssue, type FactoryEvent, type RunRecord } from './types.ts'
 import { runGit } from './worktree.ts'
 
-// What the web board shows about epics, runs, and one issue. Every reader here only reads; a broken source shows up
-// as a problem on the page instead of failing it.
+// What the Factory Console shows about epics, runs, and one issue. Every reader here only reads; a broken source shows
+// up as a problem instead of failing it.
 
 export interface MonitorDeps {
   beads?: AutoBeads
@@ -361,34 +359,6 @@ export function stateRoot(directory: string): string | undefined {
   } catch {
     return undefined
   }
-}
-
-export interface WebStart {
-  beads?: AutoBeads
-  config?: FactoryConfig
-  spawn?: typeof spawnAutoDetached
-}
-
-// The web board's "approve and start": the person saw the plan on the epic page; the board token is their key.
-export async function approveAndStart(directory: string, epic: string, { spawn = spawnAutoDetached, ...deps }: WebStart = {}): Promise<string> {
-  const existing = readAutoState(directory, epic)
-  const config = deps.config ?? readFactoryConfig(directory, { requireTest: false })
-  if (existing && epicShippingPending(existing, config)) {
-    if (autoRunning(directory, epic)) return `Factory auto is already running for ${epic}.`
-    const { pid, log } = spawn(directory, epic)
-    return `Resumed shipping for ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}`
-  }
-  const preview = await previewEpic(directory, epic, deps)
-  if (preview.problems.length) throw new Error(preview.text)
-  const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id))
-  let approved = false
-  if (!existing || existing.status === 'finished' || unapproved.length) {
-    await startEpic(directory, epic, { ...deps, approvedBy: 'person (web board)' })
-    approved = true
-  }
-  if (autoRunning(directory, epic)) return `${approved ? 'Approved the plan. ' : ''}Factory auto is already running for ${epic}; it picks up the approval on its next pass.`
-  const { pid, log } = spawn(directory, epic)
-  return `${approved ? 'Approved the plan and started' : 'Resumed'} ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}`
 }
 
 function safe<T>(fn: () => T, fallback: T): T {

@@ -2,7 +2,7 @@ import type { ChildState, EpicSummary, EpicView } from "opencode-factory/api";
 
 import { childStatus, runHealthStatus } from "./status";
 
-/** Status word for an epic list row. Matches the built-in monitor. */
+/** Status word for an epic list row. */
 export function epicStatus(summary: EpicSummary): string {
   if (summary.stopped) return "stopped";
   if (summary.running) return "running";

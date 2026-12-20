@@ -135,7 +135,7 @@ function actorFields(actor) {
 }
 // Moves an issue for a checked report: phase check, approval, ratings, label move, close on done, event.
 // `approve(report)` returns 'approved' or 'pending', or throws when the person refuses. Without it, approval
-// outcomes wait as pending approvals that a person decides with `factory approve` or the web board.
+// outcomes wait as pending approvals that a person decides with `factory approve`.
 export async function moveIssue(directory, report, options = {}) {
     const { approve, actor = {}, extra = {} } = options;
     const now = options.now ?? (() => new Date());
@@ -156,7 +156,7 @@ export async function moveIssue(directory, report, options = {}) {
                 at: now().toISOString(), issue: report.issue, ...actorFields(actor), source: report.source,
                 phase: report.phase, outcome: report.outcome, to: report.to, reason: report.reason, approval: id, status: 'pending',
             });
-            return `${report.issue} stays in ${report.phase}: ${report.phase} → ${report.outcome} waits for a person's approval (${id}). Approve it with \`factory approve ${id}\` or on the web board.`;
+            return `${report.issue} stays in ${report.phase}: ${report.phase} → ${report.outcome} waits for a person's approval (${id}). Approve it with \`factory approve ${id}\`.`;
         }
         if (answer !== 'approved')
             throw new Error(`Approval for ${report.phase}:${report.outcome} was not given.`);

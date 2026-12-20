@@ -49,7 +49,7 @@ export function formatTime(iso: string | undefined, locale?: string): string {
   return Number.isFinite(date.getTime()) ? date.toLocaleString(locale) : "-";
 }
 
-/** Like the built-in monitor timestamps: short relative text, full time when older than a day. */
+/** Short relative text, full time when older than a day. */
 export function formatRelativeTime(
   iso: string | undefined,
   nowMs: number = Date.now(),

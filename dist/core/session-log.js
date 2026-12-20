@@ -1,5 +1,5 @@
 // Reads the JSON event stream of `opencode run --format json`. The raw events go to `<run>.events.jsonl`, a readable
-// transcript goes to `<run>.log` (the file the web board tails), and the OpenCode session ID is kept for the run record.
+// transcript goes to `<run>.log` (the file the Console tails), and the OpenCode session ID is kept for the run record.
 import { appendFileSync } from 'node:fs';
 import { isRecord } from './types.js';
 const clip = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);

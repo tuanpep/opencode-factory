@@ -1,5 +1,5 @@
 import { type RunActivity } from './activity.ts';
-import { spawnAutoDetached, type AutoBeads, type AutoState, type ChildState, type EpicPreview } from './auto.ts';
+import { type AutoBeads, type AutoState, type ChildState, type EpicPreview } from './auto.ts';
 import { type FactoryConfig } from './config.ts';
 import { type ActiveRun } from './runner.ts';
 import { type SlotHolder } from './slots.ts';
@@ -92,12 +92,6 @@ export declare function runIsActive(root: string, run: string): boolean;
 export declare function stateSignature(root: string): string;
 /** The Factory state folder, or undefined outside a Git checkout. */
 export declare function stateRoot(directory: string): string | undefined;
-export interface WebStart {
-    beads?: AutoBeads;
-    config?: FactoryConfig;
-    spawn?: typeof spawnAutoDetached;
-}
-export declare function approveAndStart(directory: string, epic: string, { spawn, ...deps }?: WebStart): Promise<string>;
 export declare function cachedBeads(base: AutoBeads, ttlMs?: number, now?: () => number): AutoBeads;
 /** One run slot held by a live process. */
 export interface CapacityHolder extends SlotHolder {

@@ -27,7 +27,7 @@ OpenCode is the runtime, not one runner among several. Sessions, permissions, su
 ## Users and jobs
 
 1. **A developer at the terminal** who wants daily work done well: a known-home edit, a blind review, an investigation. They talk to the `factory` agent.
-2. **A developer with a backlog** who wants issues carried from intake to done with approvals: the phase board, the daemon, and the web board.
+2. **A developer with a backlog** who wants issues carried from intake to done with approvals: the phase board, the daemon, and the Factory Console.
 3. **A developer with an epic** who wants it built in parallel and merged safely: epic automation, and full auto when they trust it.
 
 Out of scope: hosted or multi-user service, non-OpenCode coding agents as first-class hosts, and running commands taken from issue text.
@@ -91,7 +91,7 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 | 4 | Make the Beads ready check and the claim one step, or recheck after claiming | A dependency can change between them | M |
 | 5 | Ship stage: review comments and single issues (roadmap phase 2) | Review comments on an epic PR still need a person; single issues do not ship | L |
 | 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
-| 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only. Decisions still need `factory approve` or the built-in board | L |
+| 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only and is now the board. Decisions need `factory approve` at a terminal | L |
 | 8 | Console phase 3: an OpenCode desktop launcher for a run's session | Cost and events now have screens; the session still opens only by copying `opencode --session` | S |
 | 9 | Run the console's Playwright smoke test in CI | Nothing runs it; the `console` job runs only checks and the build | S |
 | 10 | Expose `maxAttempts` and `ship.fixAttempts` in `/api/v1`, and per-day-and-phase cost in `stats` | Flow cards show attempts without a limit, Ship shows the fix round without its bound, and Insights shows cost by day and by phase as separate views | S |
@@ -102,6 +102,7 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-20 | The Factory Console is the default board. `factory serve` serves only the `/api/v1` API; the built-in board pages, their form actions, the settings editor, and the old `/api/board`, `/api/stream`, `/api/log` routes are removed | One board to maintain and one UI to improve; the Console already reads the API. Approvals stay in the terminal until Console phase 2 adds actions |
 | 2026-12-20 | The console is organized as six destinations (Now, Flow, Runs, Ship, Insights, Activity) with a drill path from fleet to epic to issue to run to step; Board and the Epics list became Flow; charts use `@mantine/charts` | A person watching a factory asks five questions the admin lists did not answer. Design: `docs/CONSOLE-REDESIGN.md` |
 | 2026-12-19 | Before every push, Factory merges the fetched base into `factory/<epic>` in the integration worktree, gated on `setup` and `integrate`, in every mode (not only `autoApprove`); a conflict or failing check on that merge goes to a fix round or a person | Epics branch off the base when the plan is approved, so parallel epics conflicted on GitHub and a base that requires up-to-date branches held auto-merge forever. A clean, passing base merge is what GitHub's "Update branch" does and needs no review; Factory still never pushes or moves the base |
 | 2026-12-19 | A failing check or conflict on a full-auto epic's PR becomes a new child issue of the epic, built off `factory/<epic>` and landed through the merge queue, bounded by `ship.fixAttempts` (not `maxMergeAttempts`); only `autoApprove` epics do it | No existing child owns a CI or base-branch failure. A new child reuses the worktree, review, and `integrate` gate unchanged, and leaves a Beads record of the round. A separate bound keeps PR fixes apart from local merge retries. Without `autoApprove` a person approved only the plan, not unreviewed fixes |
@@ -123,9 +124,9 @@ Recheck these at each release. A sudden change is a reason to look closer.
 
 | Signal | At 2026-12-20 | How to measure |
 |---|---|---|
-| Tests | 231 (228 pass, 3 opt-in skipped); console 272 in 45 files | `npm run check`, `npm run console:check` |
-| Source lines | 10,736 (core 8,647, adapters 1,003) | `wc -l src/*.ts src/*/*.ts` |
-| Largest module | `auto.ts`, 1,611 lines | same |
+| Tests | 221 (218 pass, 3 opt-in skipped); console 272 in 45 files | `npm run check`, `npm run console:check` |
+| Source lines | 9,720 (core 7,626, adapters 1,003) | `wc -l src/*.ts src/*/*.ts` |
+| Largest module | `auto.ts`, 1,584 lines | same |
 | Runtime dependencies | 2 | `package.json` |
 | Shipped skills | 55 pstack, 3 thermos, 10 workflow | `ls */skills` |
 | Real-host coverage | OpenCode 2.4.6 and 2.6.4, Beads 1.3.4 | `opencode-host` CI job |

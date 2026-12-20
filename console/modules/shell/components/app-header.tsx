@@ -15,7 +15,6 @@ import {
 import {
   IconCheck,
   IconDots,
-  IconExternalLink,
   IconMoon,
   IconSearch,
   IconSun,
@@ -86,7 +85,7 @@ const LANGUAGES = [
   { value: "en", label: "English" },
 ] as const;
 
-/** Language, theme, notifications, and the built-in board. */
+/** Language, theme, and notifications. */
 export function OverflowMenu() {
   const t = useTranslations("App");
   const nav = useTranslations("Nav");
@@ -142,16 +141,6 @@ export function OverflowMenu() {
             {dark ? t("lightTheme") : t("darkTheme")}
           </Menu.Item>
           <NotificationMenuItem />
-          <Menu.Divider />
-          <Menu.Item
-            component="a"
-            href="/open-monitor"
-            target="_blank"
-            rel="noopener noreferrer"
-            leftSection={<IconExternalLink size={16} />}
-          >
-            {nav("openMonitor")}
-          </Menu.Item>
         </Menu.Dropdown>
       </Menu>
       {languageError && (

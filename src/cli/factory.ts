@@ -20,7 +20,7 @@ import { runPhase } from '../core/runner.ts'
 import { formatStats, parseSince, readStats } from '../core/stats.ts'
 import { runFix, runRepro } from '../core/stations.ts'
 import { errorMessage, type Actor } from '../core/types.ts'
-import { createWebBoard, resolveTokenFile } from '../core/web.ts'
+import { createApiServer, resolveTokenFile } from '../core/web.ts'
 
 const HELP = `factory: run the Factory board on local Beads issues, with or without OpenCode.
 
@@ -40,11 +40,11 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
 Every phase run (auto, daemon, run) takes one of this machine's run slots: maxRuns in factory.json (default 2;
 FACTORY_MAX_RUNS overrides it on one machine).
   factory serve [--port 4477] [--host addr] [--token-file path]
-                                             local web board with approve and reject buttons, and a read-only
-                                             JSON and SSE API under /api/v1; without --port it takes the next
-                                             free port. --host 0.0.0.0 also answers on this machine's addresses
-                                             (WSL NAT, or a VPN that breaks localhost). --token-file keeps the
-                                             token in that file (mode 0600) so a console can reuse it
+                                             local JSON and SSE API under /api/v1 for the Factory Console (the
+                                             board); without --port it takes the next free port. --host 0.0.0.0
+                                             also answers on this machine's addresses (WSL NAT, or a VPN that
+                                             breaks localhost). --token-file keeps the token in that file
+                                             (mode 0600) so the Console can reuse it
 
 Epic automation (a Beads epic whose children and dependencies are the plan):
   factory auto-plan <epic>                   show the waves, claims, and anything that blocks a start
@@ -445,7 +445,7 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
     case 'approve':
     case 'reject': {
       // Approval is a person's decision: refuse inside a phase run and without a terminal to confirm at.
-      if (!interactive(env)) throw new Error(`factory ${command} needs a person at an interactive terminal (or use factory serve).`)
+      if (!interactive(env)) throw new Error(`factory ${command} needs a person at an interactive terminal.`)
       const [id] = need(args, 1, `factory ${command} <approval>`)
       const item = pendingApprovals(directory).find((entry) => entry.id === id)
       if (!item) throw new Error(`No pending approval ${id}.`)
@@ -468,25 +468,30 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
       return 'Daemon stopped.'
     }
     case 'serve': {
-      if (env.FACTORY_RUN) throw new Error('A phase run cannot start the web board.')
+      if (env.FACTORY_RUN) throw new Error('A phase run cannot start the API server.')
       const port = values.port === undefined ? 4477 : Number(values.port)
       if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('--port must be a port number from 0 to 65535.')
       const tokenFile = values['token-file'] ? resolveTokenFile(resolve(values['token-file'])) : undefined
-      const web = createWebBoard(directory, { port, portAttempts: values.port === undefined ? 20 : 1, ...(values.host ? { host: values.host } : {}), ...(tokenFile ? { token: tokenFile.token } : {}) })
+      const web = createApiServer(directory, { port, portAttempts: values.port === undefined ? 20 : 1, ...(values.host ? { host: values.host } : {}), ...(tokenFile ? { token: tokenFile.token } : {}) })
       await web.listen()
       const [first, ...others] = web.urls
-      const lines = [`Factory board: ${first}`, ...others.map((url) => `           or: ${url}`)]
-      if (values.host) lines.push(`It also answers on ${values.host}: anyone who can reach this machine and has the token can approve. Keep it on a trusted network.`)
-      else if (isWsl(env)) lines.push('WSL: open the address in a Windows browser. If it does not load (NAT networking with localhost forwarding off, or a VPN), restart with --host 0.0.0.0 and open the address that shows this WSL IP.')
-      if (tokenFile) lines.push(`Token file: ${resolve(values['token-file'] ?? '')} (${tokenFile.created ? 'created' : 'reused'}). The API is at /api/v1; send the token as Authorization: Bearer.`)
-      lines.push('The token in this address is the only key to approvals; do not share it. Ctrl-C stops the board.')
+      const lines = [
+        `Factory API: ${first}/api/v1`,
+        ...others.map((url) => `          or: ${url}/api/v1`),
+        'Factory Console (the board): http://localhost:4202; start it with `npm run console` in the opencode-factory clone.',
+      ]
+      if (values.host) lines.push(`It also answers on ${values.host}: anyone who can reach this machine and has the token can read the API. Keep it on a trusted network.`)
+      else if (isWsl(env)) lines.push('WSL: if localhost does not reach WSL (NAT networking with localhost forwarding off, or a VPN), restart with --host 0.0.0.0 and point the Console at the address that shows this WSL IP.')
+      if (tokenFile) lines.push(`Token file: ${resolve(values['token-file'] ?? '')} (${tokenFile.created ? 'created' : 'reused'}). The Console reads this file; send the token as Authorization: Bearer to the API.`)
+      else lines.push(`Token: ${web.token} (send as Authorization: Bearer; pass --token-file so the Console can read it).`)
+      lines.push('The token is the only key to the API; do not share it. Ctrl-C stops the server.')
       console.log(lines.join('\n'))
       await new Promise<void>((done) => {
         process.once('SIGINT', () => done())
         process.once('SIGTERM', () => done())
       })
       web.server.close()
-      return 'Board stopped.'
+      return 'Server stopped.'
     }
     default:
       throw new Error(`Unknown command: ${command}\n\n${HELP}`)

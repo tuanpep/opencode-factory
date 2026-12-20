@@ -9,7 +9,7 @@ import { takeOverStaleLock, withBeadsLock } from '../dist/core/beads.js'
 import { proposeHarness } from '../dist/core/harness.js'
 import { writeJsonAtomic } from '../dist/core/json.js'
 import { spawnGroup } from '../dist/core/process.js'
-import { createWebBoard } from '../dist/core/web.js'
+import { createApiServer } from '../dist/core/web.js'
 import { headlessActor } from '../dist/opencode/board.js'
 
 const TOKEN = 'secret-token-0123456789'
@@ -112,21 +112,19 @@ test('writeJsonAtomic leaves no temporary file behind', () => {
   }
 })
 
-test('the web board sends nosniff, refuses bad encodings and large bodies', async () => {
+test('the API sends nosniff, refuses a malformed path and method, and has no old board routes', async () => {
   const { dir, cleanup } = repo()
-  const web = createWebBoard(dir, { port: 0, token: TOKEN, overrides: { collectBoard: async () => ({ columns: {}, approvals: [], problems: [], runs: [] }) } })
+  const web = createApiServer(dir, { port: 0, token: TOKEN, overrides: { collectBoard: async () => ({ columns: {}, approvals: [], problems: [], runs: [] }) } })
   await web.listen()
   const port = Number(new URL(web.url).port)
   try {
-    const page = await send(port, { path: `/issue/%E0%A4%A?token=${TOKEN}` })
-    assert.equal(page.status, 400, 'a malformed escape is a bad request, not a server error')
-    assert.equal(page.headers['x-content-type-options'], 'nosniff')
+    const bad = await send(port, { path: `/api/v1/issues/%E0%A4%A?token=${TOKEN}` })
+    assert.equal(bad.status, 400, 'a malformed escape is a bad request, not a server error')
+    assert.equal(bad.headers['x-content-type-options'], 'nosniff')
     const api = await send(port, { path: `/api/v1/health?token=${TOKEN}` })
     assert.equal(api.headers['x-content-type-options'], 'nosniff')
-
-    const big = `token=${TOKEN}&note=${'é'.repeat(5000)}` // 10 KB in bytes, 5 KB in characters
-    const posted = await send(port, { method: 'POST', path: '/decide', headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': Buffer.byteLength(big) }, body: big })
-    assert.equal(posted.status, 413)
+    assert.equal((await send(port, { path: `/issue/x?token=${TOKEN}` })).status, 404)
+    assert.equal((await send(port, { method: 'POST', path: '/decide', body: `token=${TOKEN}` })).status, 405)
   } finally {
     web.server.close()
     cleanup()
