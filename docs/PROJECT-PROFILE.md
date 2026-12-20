@@ -124,8 +124,8 @@ Recheck these at each release. A sudden change is a reason to look closer.
 | Signal | At 2026-12-20 | How to measure |
 |---|---|---|
 | Tests | 229 (226 pass, 3 opt-in skipped); console 272 in 45 files | `npm run check`, `npm run console:check` |
-| Source lines | 9,756 (core 7,662, adapters 1,003) | `wc -l src/*.ts src/*/*.ts` |
-| Largest module | `auto.ts`, 1,584 lines | same |
+| Source lines | 9,823 (core 7,729, adapters 1,003) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
+| Largest module | `harness.ts`, 637 lines (`auto.ts` split into `auto/*`, 362 to 439 lines each) | same |
 | Runtime dependencies | 2 | `package.json` |
 | Shipped skills | 55 pstack, 3 thermos, 10 workflow | `ls */skills` |
 | Real-host coverage | OpenCode 2.4.6 and 2.6.4, Beads 1.3.4 | `opencode-host` CI job |

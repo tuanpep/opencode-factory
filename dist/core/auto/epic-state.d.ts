@@ -1,0 +1,199 @@
+import { type NewChild, type SwarmPlan } from '../beads.ts';
+import { type FactoryConfig, type ShipConfig } from '../config.ts';
+import { type RunSlots } from '../slots.ts';
+import { type RunPhaseOptions } from '../runner.ts';
+import { type Gh, type GitNet, type ShipState } from '../ship.ts';
+import { runCommand } from '../stations.ts';
+import { type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from '../types.ts';
+export interface ChildState {
+    issue: string;
+    title: string;
+    worktree: string;
+    branch: string;
+    /** The epic branch tip the child was cut from. */
+    base: string;
+    slot: number;
+    claims: string[];
+    /** Claims guarded paths, so it builds alone. */
+    exclusive: boolean;
+    mergeAttempts: number;
+    startedAt: string;
+    merged?: string;
+    dropped?: string;
+    /** Why the child waits for a person; `factory auto <epic> --release <issue>` clears it. */
+    hold?: string;
+    /** approval: a decision autoApprove makes on its own; failure: something only a fix can move. */
+    holdKind?: HoldKind;
+    /** The commit a guard hold stopped (guarded paths, deleted tests, edits outside the claim). */
+    guardHead?: string;
+    /** The commit a person allowed to merge past the guards; a later build is checked again. */
+    releasedHead?: string;
+    /** Before releasedHead: a person allowed its guarded changes. Honoured for the current build only. */
+    released?: boolean;
+    /** Times full auto put it back to building after it left for planning, triage, or intake. */
+    autoReturns?: number;
+    /** The hold came from a passing failure (Beads busy, a git lock, a setup download): Factory retries it itself. */
+    holdRetry?: boolean;
+    /** When the current hold began. */
+    heldAt?: string;
+    /** Retryable holds Factory has cleared by itself for this child. */
+    holdRetries?: number;
+}
+export type HoldKind = 'approval' | 'failure';
+export interface AutoState {
+    epic: string;
+    title: string;
+    branch: string;
+    /** The commit and branch the epic branch started from. */
+    base: string;
+    baseRef: string;
+    approvedBy: string;
+    approvedAt: string;
+    status: 'running' | 'finished';
+    integration: string;
+    /** The open children the person approved; a child added later needs a new approval. */
+    planned: string[];
+    children: Record<string, ChildState>;
+    /** The pull request Factory opened for the finished epic, when the committed config ships it. */
+    ship?: ShipState;
+    /** The fix round in progress: the child that fixes the pull request, and for a conflict the base commit it merges. */
+    shipFix?: ShipFix;
+}
+export interface ShipFix {
+    issue: string;
+    kind: 'checks' | 'conflict' | 'base-check';
+    round: number;
+    /** The pull request's base branch, fetched; a conflict fix starts with it merged into the child's worktree. */
+    baseCommit?: string;
+}
+/** What bringing the epic branch up to date with the pull request's base found. */
+export type BaseSync = {
+    kind: 'current';
+    base: string;
+} | {
+    kind: 'merged';
+    base: string;
+    commit: string;
+} | {
+    kind: 'conflict';
+    base: string;
+    files: string[];
+} | {
+    kind: 'check-failed';
+    base: string;
+    output: string;
+} | {
+    kind: 'skipped';
+    reason: string;
+};
+export interface AutoBeads extends BeadsClient {
+    children(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
+    ready(directory: string, epic: string): MaybePromise<BeadsIssue[]>;
+    claimAs(directory: string, key: string, actor: string): MaybePromise<void>;
+    swarm(directory: string, epic: string): MaybePromise<SwarmPlan>;
+    /** Many issues in one read, for the board. Optional: without it, callers fall back to show per issue. */
+    showMany?(directory: string, keys: string[]): MaybePromise<Map<string, BeadsIssue>>;
+    reopen(directory: string, key: string, reason: string): MaybePromise<void>;
+    /** Creates a task under the epic and returns its id: the child a ship fix round builds. Without it, rounds wait for a person. */
+    create?(directory: string, input: NewChild): MaybePromise<string>;
+}
+export declare const realAutoBeads: AutoBeads;
+export type Log = (line: string) => void;
+export type PhaseRunner = (directory: string, issue: string, options: RunPhaseOptions) => Promise<RunRecord>;
+export interface AutoDeps {
+    beads?: AutoBeads;
+    config?: FactoryConfig;
+    runPhase?: PhaseRunner;
+    runCommand?: typeof runCommand;
+    now?: Clock;
+    log?: Log;
+    /** `gh` for the ship step; tests pass a fake. */
+    gh?: Gh;
+    /** `git` for push and branch delete in the ship step; tests may pass a fake. */
+    gitNet?: GitNet;
+    /** The machine's run slots, shared with every other Factory process; tests pass their own pool. */
+    slots?: RunSlots;
+    /** Wait before retrying a failed Beads read at startup, doubled each try; tests pass a few milliseconds. */
+    readRetryMs?: number;
+}
+export declare const AUTO_AGENT = "factory-auto";
+/** Failed scheduler passes in a row, with nothing running, before the run gives up and waits for a person. */
+export declare const MAX_TICK_FAILURES = 8;
+/** Retryable holds Factory clears by itself per child, waiting 1, 2, then 4 minutes, before a person must look. */
+export declare const MAX_HOLD_RETRIES = 3;
+/** The wait after `failures` failed scheduler passes in a row: the interval doubling, at most 5 minutes. */
+export declare const tickBackoffSeconds: (intervalSeconds: number, failures: number) => number;
+export declare const autoActor: {
+    session: string;
+    agent: string;
+};
+export declare function readAutoState(directory: string, epic: string): AutoState | undefined;
+export declare function saveAutoState(directory: string, state: AutoState): void;
+export declare function readAutoStates(directory: string): AutoState[];
+/** Issues an unfinished epic run owns; the plain daemon leaves them alone. */
+export declare function autoManagedIssues(directory: string): Set<string>;
+export declare function processAlive(pid: number): boolean;
+export declare function lockEpic(directory: string, epic: string): () => void;
+/** Paths a child issue claims, from `Files:` (or `Paths:`) lines, inline or as a bullet list after the label. */
+export declare function parseClaims(text: unknown): string[];
+export declare const isWorkItem: (issue: BeadsIssue) => boolean;
+export interface Blocker {
+    id: string;
+    title: string;
+    status: string;
+}
+/** Open issues that block this one through a Beads `blocks` dependency, as `bd show --json` lists them. */
+export declare function openBlockers(issue: BeadsIssue | undefined): Blocker[];
+export declare const describeBlockers: (issue: string, blockers: Blocker[]) => string;
+/** A missing program: the shell's exit 127, or a spawn that found no executable. */
+export declare const commandNotFound: (result: {
+    exit: number | null;
+    error?: string | undefined;
+}) => boolean;
+/** Retries a Beads read that may fail for a moment (a busy or locked database), as the scheduler does during a run. */
+export declare function retryRead<T>(read: () => MaybePromise<T>, delayMs: number, attempts?: number): Promise<T>;
+/** Why `integrate` without `setup` fails: the merge check runs in a worktree with nothing installed. */
+export declare function setupWarning(config: Pick<FactoryConfig, 'path' | 'integrate'>, integration: string): string;
+/** What approving the plan lets Factory do once every child lands, in the plan text the person approves. */
+export declare function shipPromise(ship: ShipConfig, branch: string, base: string): string;
+export interface Runtime {
+    /** The one in-memory copy of the epic's state; every change saves it whole. */
+    state: AutoState;
+    directory: string;
+    toplevel: string;
+    epic: string;
+    config: FactoryConfig;
+    beads: AutoBeads;
+    runPhase: PhaseRunner;
+    runCommand: typeof runCommand;
+    now: Clock;
+    log: Log;
+    running: Map<string, Promise<void>>;
+    queue: string[];
+    merging: Promise<void> | undefined;
+    noted: Set<string>;
+    wake: () => void;
+    slots: RunSlots;
+    /** Set by a pass that had work to start but no free machine slot; the epic keeps polling instead of stopping. */
+    slotWait: boolean;
+    /** Set by a pass that has a run or a hold waiting out a retry backoff; the epic keeps polling for it. */
+    retryWait: boolean;
+}
+export declare function takeSlot(rt: Runtime, issue: string, phase: string): (() => void) | undefined;
+export declare function note(rt: Runtime, key: string, line: string): void;
+export declare const save: (rt: Runtime) => void;
+export declare function hold(rt: Runtime, child: ChildState, reason: string, kind?: HoldKind, { retry }?: {
+    retry?: boolean;
+}): void;
+/** True when a hold's cause is worth retrying without a person. */
+export declare const isPassingFailure: (text: string) => boolean;
+export declare function clearHold(child: ChildState): void;
+/** A retryable hold whose backoff has passed is cleared; one still waiting keeps the epic polling. */
+export declare function retryHold(rt: Runtime, child: ChildState): void;
+/** A hold autoApprove decides by itself: an approval, a guard, or a child that left building. */
+export declare function isApprovalHold(child: ChildState): boolean;
+export declare function describeAuto(state: AutoState, finished?: boolean, blockers?: Blocker[]): string;
+export declare const releasesPath: (directory: string, epic: string) => string;
+export declare function applyReleases(rt: Runtime): void;
+/** CLI form for clearing a held child under epic automation. */
+export declare const autoReleaseCommand: (epic: string, issue: string) => string;
