@@ -2,5 +2,9 @@
   "loading": "Loading",
   "copy": "Copy",
   "copied": "Copied",
-  "readOnly": "Read-only here. Use Built-in board for approve, reject, and settings."
+  "readOnly": "Read-only here. Use Built-in board for approve, reject, and settings.",
+  "timeRange": "Time range",
+  "range_24h": "24 hours",
+  "range_7d": "7 days",
+  "range_30d": "30 days"
 }

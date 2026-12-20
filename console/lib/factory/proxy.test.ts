@@ -28,6 +28,14 @@ describe("resolveUpstream", () => {
     ).toBe(true);
     expect(resolveUpstream(["stream"], q())?.stream).toBe(true);
     expect(resolveUpstream(["capacity"], q())?.path).toBe("/api/v1/capacity");
+    expect(resolveUpstream(["stats"], q("since=7d&by=day"))).toMatchObject({
+      path: "/api/v1/stats",
+      search: "?since=7d&by=day",
+      stream: false,
+    });
+    expect(
+      resolveUpstream(["stats"], q("since=2026-12-01&by=phase"))?.search,
+    ).toBe("?since=2026-12-01&by=phase");
     expect(resolveUpstream(["epics", "bd-1", "log"], q())).toMatchObject({
       path: "/api/v1/epics/bd-1/log",
       stream: true,
@@ -61,6 +69,11 @@ describe("resolveUpstream", () => {
       [["runs", "nope", "trace"]],
       [["runs", "run-20261219090000-abc123", "trace", "x"]],
       [["capacity", "x"]],
+      [["stats"], "by=week"],
+      [["stats"], "since=../etc"],
+      [["stats"], "since=7 d"],
+      [["stats"], "foo=1"],
+      [["stats", "x"]],
       [["epics", "..", "log"]],
       [["epics", "bd-1", "log", "x"]],
       [["epics", "bd-1", "trace"]],

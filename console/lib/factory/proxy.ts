@@ -22,6 +22,7 @@ const ISSUE_ID = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,100}(?:\.[a-zA-Z0-9_-]+)*$/;
 const RUN_ID = /^run-\d{14}-[0-9a-f]{6}$/;
 const COUNT = /^\d{1,6}$/;
 const TIME = /^[0-9TZ:.+-]{1,40}$/;
+const SINCE = /^(?:\d{1,4}[mhdw]|[0-9TZ:.+-]{1,40})$/;
 
 type Check = (value: string) => boolean;
 
@@ -45,6 +46,13 @@ const ROUTES: Route[] = [
   { parts: ["runs"], params: { issue, limit: (v) => COUNT.test(v) } },
   { parts: ["runs", "active"], params: {} },
   { parts: ["capacity"], params: {} },
+  {
+    parts: ["stats"],
+    params: {
+      since: (v) => SINCE.test(v),
+      by: (v) => v === "phase" || v === "day",
+    },
+  },
   { parts: ["runs", run, "trace"], params: {} },
   { parts: ["runs", run, "log"], params: {}, stream: true },
   {

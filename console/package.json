@@ -21,6 +21,7 @@
   "dependencies": {
     "@ant-design/colors": "^8.0.1",
     "@ant-design/fast-color": "^3.0.1",
+    "@mantine/charts": "^9.9.1",
     "@mantine/core": "^9.8.3",
     "@mantine/form": "^9.8.3",
     "@mantine/hooks": "^9.8.3",
@@ -35,6 +36,7 @@
     "opencode-factory": "file:..",
     "react": "19.3.1",
     "react-dom": "19.3.1",
+    "recharts": "^3.11.3",
     "server-only": "^0.0.1",
     "zod": "^4.6.7"
   },

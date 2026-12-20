@@ -51,7 +51,12 @@ export function planEvent<K extends ApiEventName>(
           ? undefined
           : (data as ApiEventMap["approval.requested"]);
       const target = issue ?? approval?.report?.issue;
-      plan.invalidate.push(keys.board(), keys.issues(target), keys.epics());
+      plan.invalidate.push(
+        keys.board(),
+        keys.issues(target),
+        keys.epics(),
+        keys.stats(),
+      );
       break;
     }
     case "run.started":
@@ -64,6 +69,7 @@ export function planEvent<K extends ApiEventName>(
       );
       // Slots are taken and freed by these two; a stuck run holds its slot.
       if (event !== "run.stuck") plan.invalidate.push(keys.capacity());
+      if (event === "run.ended") plan.invalidate.push(keys.stats());
       break;
     case "run.permission":
     case "run.retry":

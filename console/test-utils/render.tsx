@@ -13,7 +13,12 @@ export function render(
   {
     locale = "en",
     search = "",
-  }: { locale?: "en" | "vi"; search?: string } = {},
+    onUrlUpdate,
+  }: {
+    locale?: "en" | "vi";
+    search?: string;
+    onUrlUpdate?: (event: { queryString: string }) => void;
+  } = {},
 ) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -33,7 +38,10 @@ export function render(
           messages={loadMessages(locale === "vi" ? "vi" : "en")}
         >
           <QueryClientProvider client={queryClient}>
-            <NuqsTestingAdapter searchParams={search}>
+            <NuqsTestingAdapter
+              searchParams={search}
+              {...(onUrlUpdate ? { onUrlUpdate } : {})}
+            >
               {children}
             </NuqsTestingAdapter>
           </QueryClientProvider>

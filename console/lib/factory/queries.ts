@@ -13,6 +13,7 @@ import type {
   IssueResponse,
   RunsResponse,
   RunTraceResponse,
+  StatsResponse,
 } from "opencode-factory/api";
 
 import { apiPath, getJson } from "./client";
@@ -183,4 +184,16 @@ export function useEpicLog(epic: string): {
   return tail.epic === epic
     ? { text: tail.text, state: tail.state }
     : { text: "", state: "connecting" };
+}
+
+/** Run counts, cost, durations, rework, and flow over a range (`24h`, `7d`, `30d`), by phase or by day. */
+export function useStats(since: string, by: "phase" | "day" = "phase") {
+  return useQuery({
+    queryKey: keys.stats(since, by),
+    queryFn: ({ signal }) =>
+      getJson<StatsResponse>(apiPath("stats", { since, by }), signal),
+    ...options,
+    // The numbers move when runs end; the stream refetches on run.ended, and this is the safety net.
+    refetchInterval: 60_000,
+  });
 }
