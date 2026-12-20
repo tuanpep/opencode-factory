@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useEffect, useState } from "react";
 import type {
   ActiveRunsResponse,
   BoardResponse,
@@ -119,4 +120,67 @@ export function useRunTrace(run: string, live = false, pollMs = 5_000) {
     ...options,
     refetchInterval: live ? pollMs : false,
   });
+}
+
+export const LOG_TAIL_CAP = 200_000;
+
+/** Appends a chunk and keeps the newest `cap` characters. */
+export function appendTail(
+  current: string,
+  chunk: string,
+  cap = LOG_TAIL_CAP,
+): string {
+  const next = current + chunk;
+  return next.length > cap ? next.slice(next.length - cap) : next;
+}
+
+export type LogTailState = "connecting" | "streaming" | "ended" | "error";
+
+/** Follows the tail of an epic's `factory auto` log over the proxied event stream, like the run log. The text is untrusted. */
+export function useEpicLog(epic: string): {
+  text: string;
+  state: LogTailState;
+} {
+  const [tail, setTail] = useState<{
+    epic: string;
+    text: string;
+    state: LogTailState;
+  }>({ epic, text: "", state: "connecting" });
+  useEffect(() => {
+    const update = (change: (current: typeof tail) => Partial<typeof tail>) =>
+      setTail((current) => {
+        const base =
+          current.epic === epic
+            ? current
+            : { epic, text: "", state: "connecting" as const };
+        return { ...base, ...change(base) };
+      });
+    const source = new EventSource(
+      apiPath(`epics/${encodeURIComponent(epic)}/log`),
+    );
+    source.onopen = () => update(() => ({ state: "streaming" }));
+    source.onmessage = (message: MessageEvent<string>) => {
+      try {
+        const chunk: unknown = JSON.parse(message.data);
+        if (typeof chunk === "string")
+          update((current) => ({ text: appendTail(current.text, chunk) }));
+      } catch {
+        // Ignore a malformed chunk.
+      }
+    };
+    source.addEventListener("end", () => {
+      update(() => ({ state: "ended" }));
+      source.close();
+    });
+    source.onerror = () => {
+      update((current) => ({
+        state: current.state === "ended" ? current.state : "error",
+      }));
+      source.close();
+    };
+    return () => source.close();
+  }, [epic]);
+  return tail.epic === epic
+    ? { text: tail.text, state: tail.state }
+    : { text: "", state: "connecting" };
 }

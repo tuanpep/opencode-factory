@@ -28,6 +28,10 @@ describe("resolveUpstream", () => {
     ).toBe(true);
     expect(resolveUpstream(["stream"], q())?.stream).toBe(true);
     expect(resolveUpstream(["capacity"], q())?.path).toBe("/api/v1/capacity");
+    expect(resolveUpstream(["epics", "bd-1", "log"], q())).toMatchObject({
+      path: "/api/v1/epics/bd-1/log",
+      stream: true,
+    });
     expect(
       resolveUpstream(["runs", "run-20261219090000-abc123", "trace"], q()),
     ).toMatchObject({
@@ -57,6 +61,9 @@ describe("resolveUpstream", () => {
       [["runs", "nope", "trace"]],
       [["runs", "run-20261219090000-abc123", "trace", "x"]],
       [["capacity", "x"]],
+      [["epics", "..", "log"]],
+      [["epics", "bd-1", "log", "x"]],
+      [["epics", "bd-1", "trace"]],
       [["capacity"], "foo=1"],
       [["issues", "../board"]],
       [["issues", "a/b"]],
