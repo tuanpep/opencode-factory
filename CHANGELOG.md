@@ -9,6 +9,7 @@
 ### Security
 
 - A phase run no longer inherits Factory's credentials. The new `runEnv` setting in `factory.json` is `"scrub"` by default: the run's environment drops `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*`, `SSH_AUTH_SOCK`, `KUBECONFIG`, names ending in `_SECRET`, `_PASSWORD`, or `_PRIVATE_KEY`, and similar credentials, and keeps model provider keys. `"allowlist"` passes only a base set (`PATH`, `HOME`, `LANG`, `FACTORY_*`, and a few more). Names in `runner.env` always pass. The run log names what was left out. Shipping is not affected.
+- A phase run that changes Factory's state by writing it directly is detected and refused. Before each run Factory hashes `approvals.json` and every receipt and records the length and hash of `events.jsonl` and `runs.jsonl`. After it, `approvals.json` and receipts must still match the snapshot or the last hash a Factory writer recorded in the new `.git/factory/writes.jsonl` ledger, and the logs may only grow. On a mismatch the run is recorded as the new result `tampered`, `approvals.json` is restored, a `tampered` event names the files, the run's outcome is ignored, and the issue is held (attempts read as 99) until a person runs it by hand. The ledger is a plain file, so an agent that also forges it is not caught; the sandbox work covers that. The four `factory-run-*` agents now deny edits to `.git/*` and `.factory/*` (planning keeps `.factory/plans/*`).
 
 ### Changed
 

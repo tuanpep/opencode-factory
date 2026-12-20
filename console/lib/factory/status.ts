@@ -12,7 +12,7 @@ export type BadgeVariant =
   "danger" | "warning" | "info" | "brand" | "success" | "neutral";
 
 const VARIANTS: Record<BadgeVariant, string[]> = {
-  danger: ["failed", "no-outcome", "rejected", "error"],
+  danger: ["failed", "no-outcome", "tampered", "rejected", "error"],
   warning: [
     "pending",
     "pending-approval",
@@ -64,7 +64,7 @@ export function attemptsVariant(attempts: number): BadgeVariant {
 
 /** Last-run results worth a badge on a board card. Column and approvals already show the rest. */
 export function notableRunResult(result: string | undefined): boolean {
-  return result === "no-outcome";
+  return result === "no-outcome" || result === "tampered";
 }
 
 export { STATUS_STYLE, VARIANT_COLOR } from "@/theme/status";
@@ -129,7 +129,7 @@ const STATUS_WORDS: Record<FactoryStatus, string[]> = {
   "held-retrying": ["held-retrying"],
   stuck: ["stuck", "stopped"],
   permission: ["permission", "blocked"],
-  failed: ["failed", "no-outcome", "rejected", "error"],
+  failed: ["failed", "no-outcome", "tampered", "rejected", "error"],
   transient: ["transient", "retrying"],
   interrupted: ["interrupted"],
   passed: ["passed", "done", "approved", "moved", "finished", "closed"],
@@ -168,7 +168,7 @@ export function runRecordStatus(
 ): FactoryStatus {
   if (run.interrupted) return "interrupted";
   if (run.transient) return "transient";
-  return run.result === "no-outcome"
+  return run.result === "no-outcome" || run.result === "tampered"
     ? "failed"
     : run.result === "pending-approval"
       ? "awaiting"

@@ -18,6 +18,12 @@ permissions:
   - action: read
     resource: "*.env*"
     effect: deny
+  - action: edit
+    resource: ".git/*"
+    effect: deny
+  - action: edit
+    resource: ".factory/*"
+    effect: deny
   - action: shell
     resource: "git status"
     effect: allow

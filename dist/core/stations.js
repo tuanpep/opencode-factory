@@ -10,7 +10,7 @@ import { git } from './git.js';
 import { writeJson } from './json.js';
 import { isTestFile } from './worktree.js';
 import { spawnGroup } from './process.js';
-import { appendFactoryEvent, factoryStatePath } from './state.js';
+import { appendFactoryEvent, factoryStatePath, recordStateWrite } from './state.js';
 import { isRecord } from './types.js';
 const testPathPattern = /^(?!\.git\/)(?:\.?[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/;
 const BASE_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'];
@@ -138,6 +138,7 @@ export async function runRepro(directory, { session = 'cli', input, signal, over
         exit: run?.exit ?? null, timedOut: run?.timedOut ?? false, output: (run ?? setup)?.output ?? '', verdict,
     };
     writeJson(factoryStatePath(directory, `receipts/${issue}.repro.json`), receipt);
+    recordStateWrite(directory, `receipts/${issue}.repro.json`);
     (overrides.appendEvent ?? appendFactoryEvent)(directory, { ts: new Date().toISOString(), issue, session, station: 'repro', base, test: testFile, verdict });
     const meaning = {
         failing: 'The test fails on the unchanged base, so it can prove a fix. Factory fix will rerun it against the candidate.',
@@ -256,6 +257,7 @@ export async function runFix(directory, { session = 'cli', input, signal, overri
         command, exit: run.exit, timedOut: run.timedOut, output: run.output, verdict, ...(reproof ? { reproof } : {}),
     };
     writeJson(factoryStatePath(directory, `receipts/${issue}.fix.json`), result);
+    recordStateWrite(directory, `receipts/${issue}.fix.json`);
     (overrides.appendEvent ?? appendFactoryEvent)(directory, {
         ts: new Date().toISOString(), issue, session, station: 'fix', base: receipt.base, candidate, diffHash: diff, test: receipt.test, verdict,
     });

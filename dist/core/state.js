@@ -1,4 +1,5 @@
-import { statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { isAbsolute, tryGit } from './git.js';
 import { appendJsonLine, readJsonLines } from './json.js';
@@ -45,6 +46,21 @@ export function appendFactoryEvent(directory, event) {
     const path = factoryStatePath(directory, 'events.jsonl');
     appendJsonLine(path, event);
     eventsCache.delete(path);
+}
+/** Factory's write ledger: one line per state file a Factory writer wrote, with the hash it left. See tamper.ts. */
+export const WRITES_LEDGER = 'writes.jsonl';
+/** SHA-256 of a state file, or `missing` when it does not exist. */
+export function stateFileHash(path) {
+    try {
+        return createHash('sha256').update(readFileSync(path)).digest('hex');
+    }
+    catch {
+        return 'missing';
+    }
+}
+/** Call after Factory writes approvals.json or a receipt: records the file and the hash the write left. */
+export function recordStateWrite(directory, name) {
+    appendJsonLine(factoryStatePath(directory, WRITES_LEDGER), { name, sha: stateFileHash(factoryStatePath(directory, name)), pid: process.pid, ...(process.env.FACTORY_RUN ? { run: process.env.FACTORY_RUN } : {}) });
 }
 export function readFactoryEvents(directory) {
     const path = factoryStatePath(directory, 'events.jsonl');

@@ -41,6 +41,8 @@ function classify(run) {
         return 'interrupted';
     if (run.transient)
         return 'transient';
+    if (run.result === 'tampered')
+        return 'failed';
     if (run.result !== 'no-outcome')
         return 'passed';
     return run.timedOut || (run.exit !== null && run.exit !== 0) ? 'failed' : 'noOutcome';

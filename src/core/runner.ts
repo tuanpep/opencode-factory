@@ -11,6 +11,7 @@ import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, H
 import { createSessionLog } from './session-log.ts'
 import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
 import { phaseEnvironment } from './run-env.ts'
+import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.ts'
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.ts'
 import { errorCode, type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type RunResult, type RunUsage, type WorkingPhase } from './types.ts'
 
@@ -258,9 +259,14 @@ function phaseRuns(issue: string, phase: string, { events, runs }: Required<Hist
   return runs.filter((run) => run.issue === issue && run.phase === phase && run.startedAt >= entered)
 }
 
+/** The attempt count reported for an issue whose last run was tampered; far past any maxAttempts. */
+const TAMPERED_ATTEMPTS = 99
+
 // Runs without an outcome since the issue last entered its current phase. Transient failures count only past the
 // allowance, so a locked database or a provider outage does not use up a child's attempts.
 export function failedAttempts(directory: string, issue: string, phase: string, { events = readFactoryEvents(directory), runs = readRuns(directory) }: History = {}): number {
+  // A tampered run holds the issue for a person: until one runs it by hand, the count stays past any attempt limit.
+  if (runs.filter((run) => run.issue === issue).at(-1)?.result === 'tampered') return TAMPERED_ATTEMPTS
   const failed = phaseRuns(issue, phase, { events, runs }).filter((run) => run.result === 'no-outcome')
   const transient = failed.filter(isTransientRun).length
   return failed.length - transient + Math.max(0, transient - TRANSIENT_ALLOWANCE)
@@ -487,14 +493,28 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     const inherited = phaseEnvironment(env, config.runEnv, runner.env)
     if (inherited.removed.length) appendFileSync(logPath, `factory: runEnv "${config.runEnv}" left out ${inherited.removed.join(', ')}\n`)
     const runEnv = { ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() }
+    const before = snapshotFactoryState(directory)
     const result = await (overrides.spawn ?? spawnRunner)(runner, {
       prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
       eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
     })
+    // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
+    const tampered = await findTampering(directory, before)
     const hostActivity = readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id)))
     const usage = runUsage(result.activity, hostActivity)
     // The session's own error, such as OpenCode failing to write its database, says more than the exit code.
     const sessionError = result.activity?.error ?? hostActivity?.error
+    if (tampered.length > 0) {
+      restoreApprovals(directory, before)
+      const reason = `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored and approvals.json was restored; a person must look at ${issueID}.`
+      const run: RunRecord = {
+        id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(), exit: result.exit, timedOut: result.timedOut,
+        error: reason, result: 'tampered', log: logPath, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
+      }
+      recordRun(directory, run)
+      appendFactoryEvent(directory, { at: run.endedAt, issue: issueID, session: id, agent: 'runner', source: 'runner', phase, outcome: 'tampered', reason, files: tampered })
+      return run
+    }
     const reported = readFactoryEvents(directory).filter((event) => event.session === id && event.issue === issueID && event.phase === phase)
     const last = reported.at(-1)
     const outcome: RunResult = last ? (last.status === 'pending' ? 'pending-approval' : 'moved') : 'no-outcome'

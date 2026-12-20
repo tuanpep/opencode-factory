@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { writeJsonAtomic } from './json.js';
-import { factoryStatePath } from './state.js';
+import { factoryStatePath, recordStateWrite } from './state.js';
 // Approvals a person still has to decide. Each holds the checked report, so approving applies exactly that move.
 function approvalsPath(directory) {
     return factoryStatePath(directory, 'approvals.json');
@@ -21,6 +21,7 @@ export function readApprovals(directory) {
 }
 function writeApprovals(directory, list) {
     writeJsonAtomic(approvalsPath(directory), list);
+    recordStateWrite(directory, 'approvals.json');
 }
 export function pendingApprovals(directory) {
     return readApprovals(directory).filter((approval) => approval.status === 'pending');

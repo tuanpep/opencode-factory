@@ -115,6 +115,7 @@ export function parseSince(value: string | undefined, now: Date = new Date()): D
 function classify(run: RunRecord): keyof Omit<RunCounts, 'total'> {
   if (run.interrupted) return 'interrupted'
   if (run.transient) return 'transient'
+  if (run.result === 'tampered') return 'failed'
   if (run.result !== 'no-outcome') return 'passed'
   return run.timedOut || (run.exit !== null && run.exit !== 0) ? 'failed' : 'noOutcome'
 }

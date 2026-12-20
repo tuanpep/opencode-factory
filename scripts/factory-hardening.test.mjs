@@ -130,3 +130,87 @@ test('the API sends nosniff, refuses a malformed path and method, and has no old
     cleanup()
   }
 })
+
+// A run of app-1 in building with a fake runner. Factory state lives in <repo>/.git/factory.
+async function tamperRun(agent) {
+  const { runPhase } = await import('../dist/core/runner.js')
+  const { parseFactoryConfig } = await import('../dist/core/config.js')
+  const r = repo()
+  const state = join(r.dir, '.git', 'factory')
+  mkdirSync(state, { recursive: true })
+  const config = parseFactoryConfig('{"runner": {"command": ["x", "{prompt}"]}}', { requireTest: false })
+  const show = async () => ({ id: 'app-1', title: 'T', status: 'open', labels: ['factory:building'], description: 'd' })
+  const spawn = async (_runner, invocation) => {
+    await agent({ dir: r.dir, state, env: invocation.env })
+    return { exit: 0, timedOut: false }
+  }
+  const run = await runPhase(r.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn } })
+  return { run, r, state }
+}
+
+test('a run that rewrites approvals.json is recorded as tampered and the file is restored', async () => {
+  const pending = [{ id: 'app-1.advance.aaa', status: 'pending', requestedAt: 'x', actor: {}, extra: {}, report: { issue: 'app-1', phase: 'planning', outcome: 'advance' } }]
+  const { run, r, state } = await tamperRun(({ state }) => {
+    // Written before the run by a person, then forged by the agent.
+    writeFileSync(join(state, 'approvals.json'), JSON.stringify(pending.map((item) => ({ ...item, status: 'approved' }))))
+  })
+  try {
+    assert.equal(run.result, 'tampered')
+    assert.match(run.error, /approvals\.json/)
+    assert.equal(existsSync(join(state, 'approvals.json')), true)
+    assert.doesNotMatch(readFileSync(join(state, 'approvals.json'), 'utf8'), /approved/)
+    const events = readFileSync(join(state, 'events.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    assert.equal(events.at(-1).outcome, 'tampered')
+    assert.deepEqual(events.at(-1).files, ['approvals.json'])
+    const { failedAttempts } = await import('../dist/core/runner.js')
+    assert.ok(failedAttempts(r.dir, 'app-1', 'building') >= 99, 'the issue is held for a person')
+  } finally {
+    r.cleanup()
+  }
+})
+
+test('a run that truncates events.jsonl or forges a receipt is caught', async () => {
+  const seeded = repo()
+  try {
+    const { runPhase } = await import('../dist/core/runner.js')
+    const { parseFactoryConfig } = await import('../dist/core/config.js')
+    const dir = join(seeded.dir, '.git', 'factory')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'events.jsonl'), `${JSON.stringify({ issue: 'app-0', outcome: 'advance' })}\n${JSON.stringify({ issue: 'app-0', outcome: 'rest' })}\n`)
+    const config = parseFactoryConfig('{"runner": {"command": ["x", "{prompt}"]}}', { requireTest: false })
+    const show = async () => ({ id: 'app-1', title: 'T', status: 'open', labels: ['factory:building'], description: 'd' })
+    const truncate = await runPhase(seeded.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn: async () => { writeFileSync(join(dir, 'events.jsonl'), ''); return { exit: 0, timedOut: false } } } })
+    assert.equal(truncate.result, 'tampered')
+    assert.match(truncate.error, /events\.jsonl/)
+    const forge = await runPhase(seeded.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn: async () => { mkdirSync(join(dir, 'receipts'), { recursive: true }); writeFileSync(join(dir, 'receipts', 'app-1.fix.json'), '{"verdict":"fixed"}'); return { exit: 0, timedOut: false } } } })
+    assert.equal(forge.result, 'tampered')
+    assert.match(forge.error, /receipts\/app-1\.fix\.json/)
+  } finally {
+    seeded.cleanup()
+  }
+})
+
+test('an honest run that writes through Factory writers and reports is not tampering', async () => {
+  const { requestApproval, readApprovals } = await import('../dist/core/approvals.js')
+  const { appendFactoryEvent } = await import('../dist/core/state.js')
+  const { recordStateWrite } = await import('../dist/core/state.js')
+  const { run, r, state } = await tamperRun(({ dir, env, state }) => {
+    process.env.FACTORY_RUN = env.FACTORY_RUN
+    try {
+      requestApproval(dir, { report: { issue: 'app-1', phase: 'building', outcome: 'review' } })
+      mkdirSync(join(state, 'receipts'), { recursive: true })
+      writeFileSync(join(state, 'receipts', 'app-1.repro.json'), '{"verdict":"failing"}')
+      recordStateWrite(dir, 'receipts/app-1.repro.json')
+      appendFactoryEvent(dir, { at: new Date().toISOString(), issue: 'app-1', session: env.FACTORY_RUN, phase: 'building', outcome: 'review', to: 'review', status: 'applied' })
+    } finally {
+      delete process.env.FACTORY_RUN
+    }
+  })
+  try {
+    assert.equal(run.result, 'moved')
+    assert.equal(existsSync(join(state, 'writes.jsonl')), true)
+    assert.equal(readApprovals(r.dir).length, 1)
+  } finally {
+    r.cleanup()
+  }
+})

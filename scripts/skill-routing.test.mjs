@@ -170,21 +170,21 @@ test('each factory-run phase agent allows only what its phase needs', () => {
   ]
   for (const agent of ['factory-run-triage', 'factory-run-planning', 'factory-run-building', 'factory-run-review']) expect(agent, common)
   expect('factory-run-triage', [
-    ['edit', 'src/cart.ts', 'deny'], ['shell', 'git status', 'allow'], ['shell', 'git log --oneline', 'allow'], ['shell', 'rm -rf src', 'deny'],
+    ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['shell', 'git status', 'allow'], ['shell', 'git log --oneline', 'allow'], ['shell', 'rm -rf src', 'deny'],
     ['shell', 'git status && touch x', 'deny'], ['factory_report_outcome', 'triage:advance', 'allow'],
     ['shell', 'git --no-optional-locks -c core.fsmonitor=false status --porcelain=v1 --untracked-files=all', 'allow'], ['factory_report_outcome', 'building:review', 'deny'],
   ])
   expect('factory-run-planning', [
-    ['edit', '.factory/plans/app-a1.md', 'allow'], ['edit', 'src/cart.ts', 'deny'], ['submit_plan', 'planning:advance', 'allow'],
+    ['edit', '.factory/plans/app-a1.md', 'allow'], ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['edit', '.factory/other.md', 'deny'], ['submit_plan', 'planning:advance', 'allow'],
     ['factory_report_outcome', 'planning:rest', 'allow'], ['shell', 'npm test', 'deny'],
   ])
   expect('factory-run-building', [
     ['edit', 'src/cart.ts', 'allow'], ['edit', 'factory.json', 'deny'], ['edit', '.env', 'deny'], ['edit', '.opencode/agents/x.md', 'deny'],
-    ['shell', 'npm test', 'allow'], ['factory-repro', 'start', 'allow'], ['factory-fix', 'start', 'allow'],
+    ['edit', '.git/factory/approvals.json', 'deny'], ['edit', '.factory/plans/app-a1.md', 'deny'], ['shell', 'npm test', 'allow'], ['factory-repro', 'start', 'allow'], ['factory-fix', 'start', 'allow'],
     ['factory_report_outcome', 'building:review', 'allow'], ['factory_record_review_verdict', 'review:approve', 'deny'],
   ])
   expect('factory-run-review', [
-    ['edit', 'src/cart.ts', 'deny'], ['shell', 'npm test', 'deny'], ['shell', 'git diff --stat', 'allow'], ['shell', 'git diff --output=x', 'deny'],
+    ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['shell', 'npm test', 'deny'], ['shell', 'git diff --stat', 'allow'], ['shell', 'git diff --output=x', 'deny'],
     ['factory_record_review_verdict', 'review:approve', 'allow'], ['factory_report_outcome', 'review:replan', 'allow'], ['factory_report_outcome', 'building:review', 'deny'],
   ])
 })

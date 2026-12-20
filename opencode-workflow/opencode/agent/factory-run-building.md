@@ -33,6 +33,12 @@ permissions:
   - action: edit
     resource: ".opencode/*"
     effect: deny
+  - action: edit
+    resource: ".git/*"
+    effect: deny
+  - action: edit
+    resource: ".factory/*"
+    effect: deny
   - action: skill
     resource: "factory-build"
     effect: allow

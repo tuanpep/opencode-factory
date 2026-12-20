@@ -77,7 +77,8 @@ export interface FactoryEvent {
   [key: string]: unknown
 }
 
-export type RunResult = 'moved' | 'pending-approval' | 'no-outcome'
+/** `tampered`: Factory's own state changed during the run by something other than Factory's writers; the outcome is ignored. */
+export type RunResult = 'moved' | 'pending-approval' | 'no-outcome' | 'tampered'
 
 export interface RunRecord {
   id: string

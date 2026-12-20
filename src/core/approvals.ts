@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { writeJsonAtomic } from './json.ts'
-import { factoryStatePath } from './state.ts'
+import { factoryStatePath, recordStateWrite } from './state.ts'
 import type { Actor, Approval, ApprovalStatus, Clock, Report } from './types.ts'
 
 // Approvals a person still has to decide. Each holds the checked report, so approving applies exactly that move.
@@ -23,6 +23,7 @@ export function readApprovals(directory: string): Approval[] {
 
 function writeApprovals(directory: string, list: Approval[]): void {
   writeJsonAtomic(approvalsPath(directory), list)
+  recordStateWrite(directory, 'approvals.json')
 }
 
 export function pendingApprovals(directory: string): Approval[] {
