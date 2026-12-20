@@ -1,0 +1,11 @@
+{
+  "count": "{count} mục cần bạn",
+  "turnOn": "Bật thông báo trình duyệt",
+  "turnOff": "Tắt thông báo trình duyệt",
+  "approvalRequestedTitle": "Cần duyệt",
+  "approvalRequestedBody": "{issue}: {phase} sang {to}",
+  "runStuckTitle": "Lượt chạy bị kẹt",
+  "runStuckBody": "Lượt chạy của {issue} bị kẹt.",
+  "runPermissionTitle": "Lượt chạy chờ quyền",
+  "runPermissionBody": "{issue} chờ quyền {action}."
+}

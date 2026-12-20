@@ -18,6 +18,7 @@ import { useState, useTransition } from "react";
 
 import { setLocale } from "@/lib/i18n/actions";
 
+import { AttentionBadge } from "./attention-badge";
 import { ConnectionIndicator } from "./connection-indicator";
 
 export function BrandLink() {
@@ -82,6 +83,7 @@ export function HeaderToolbar() {
         >
           {dark ? <IconSun size={16} /> : <IconMoon size={16} />}
         </ActionIcon>
+        <AttentionBadge />
         <ConnectionIndicator />
       </Group>
       {languageError && (

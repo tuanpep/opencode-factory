@@ -1,0 +1,11 @@
+{
+  "count": "{count, plural, =0 {Nothing needs you} one {# item needs you} other {# items need you}}",
+  "turnOn": "Turn on browser notifications",
+  "turnOff": "Turn off browser notifications",
+  "approvalRequestedTitle": "Approval needed",
+  "approvalRequestedBody": "{issue}: {phase} to {to}",
+  "runStuckTitle": "Run stuck",
+  "runStuckBody": "The run for {issue} is stuck.",
+  "runPermissionTitle": "Run waiting on permission",
+  "runPermissionBody": "{issue} waits on permission {action}."
+}
