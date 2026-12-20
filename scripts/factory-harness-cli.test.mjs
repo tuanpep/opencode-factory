@@ -197,3 +197,33 @@ test('library and library-reuse read the index and record reuse, with and withou
   assert.match(missingArg.err, /Usage: factory library-reuse/)
   rmSync(directory, { recursive: true, force: true })
 })
+
+test('library lists suspended entries and library-forget retires one, refusing without a reason or inside a run', () => {
+  const directory = repo()
+  factory(directory, 'lesson', 'skip-verify', 'workflow', ...experience, '--expect', 'verify skipped', '--observed', 'verify ran')
+  applyStaged(directory, 'skip-verify')
+  for (const [task, outcome] of [['t1', 'hurt'], ['t2', 'hurt'], ['t3', 'no-effect']]) {
+    assert.equal(factory(directory, 'library-reuse', 'workflow', task, 'skip-verify', '--note', 'n', '--outcome', outcome).code, 0)
+  }
+  const listed = factory(directory, 'library', 'workflow')
+  assert.match(listed.out, /## Suspended/)
+  assert.match(listed.out, /helped 0, hurt 2, no-effect 1/)
+  assert.match(listed.out, /factory library-forget workflow skip-verify --reason/)
+
+  const noReason = factory(directory, 'library-forget', 'workflow', 'skip-verify')
+  assert.equal(noReason.code, 1)
+  assert.match(noReason.err, /reason must be non-empty/)
+  const env = { ...process.env, FACTORY_RUN: 'run-1', FACTORY_ISSUE: 'of-1' }
+  const inRun = spawnSync(process.execPath, [CLI, '--dir', directory, 'library-forget', 'workflow', 'skip-verify', '--reason', 'x'], { cwd: directory, encoding: 'utf8', env, input: '' })
+  assert.equal(inRun.status, 1)
+  assert.match(inRun.stderr, /phase run cannot retire/)
+  assert.ok(existsSync(libraryFile(directory, 'workflow', 'harnesses', 'skip-verify', 'EXPERIENCE.md')))
+
+  const done = factory(directory, 'library-forget', 'workflow', 'skip-verify', '--reason', 'hurt twice')
+  assert.equal(done.code, 0, done.err)
+  assert.ok(existsSync(libraryFile(directory, 'workflow', '.retired', 'skip-verify', 'EXPERIENCE.md')))
+  assert.ok(!existsSync(libraryFile(directory, 'workflow', 'harnesses', 'skip-verify')))
+  assert.match(readFileSync(libraryFile(directory, 'workflow', '.retired', 'RETIRED.md'), 'utf8'), /skip-verify` retired by person: hurt twice/)
+  assert.doesNotMatch(factory(directory, 'library', 'workflow').out, /skip-verify/)
+  rmSync(directory, { recursive: true, force: true })
+})

@@ -4,6 +4,8 @@ export declare const SCOPES: readonly ['invariant', 'domain'];
 export type Scope = (typeof SCOPES)[number];
 /** Parallel width: two invariant proposals and two domain proposals, then a selective compose. */
 export declare const MAX_K = 2;
+/** Recorded reuse outcomes an entry needs before the hurt-at-least-as-often rule suspends it. */
+export declare const SUSPEND_MIN_OUTCOMES = 3;
 export declare const VERDICTS: readonly ['helped', 'hurt', 'no observed effect', 'confounded'];
 export type Verdict = (typeof VERDICTS)[number];
 export declare const CONFIDENCES: readonly ['high', 'medium', 'low'];
@@ -48,7 +50,12 @@ export declare function parseExperience(value: unknown): Experience;
 /** Edit rows: one per component, each naming what changed, what the probe showed, and a verdict. */
 export declare function parseEdits(value: unknown): EditRow[];
 export declare function libraryEntries(directory: string, domain: Domain): string[];
-export declare function readLibraryIndex(directory: string, domainInput: unknown): string;
+/** The index agents load omits suspended entries. A person listing the library asks for them too. */
+export declare function readLibraryIndex(directory: string, domainInput: unknown, options?: {
+    includeSuspended?: boolean;
+}): string;
+/** Retire an entry: keep its files under .retired, log why, and drop it from the index. */
+export declare function forgetEntry(directory: string, input: unknown, by: string): string;
 export declare function proposeHarness(directory: string, input: unknown): string;
 export declare function recordProbe(directory: string, input: unknown): string;
 /** Check probes and write a pending compose. Nothing is adopted until `applyStaged`. */

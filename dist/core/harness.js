@@ -5,7 +5,7 @@
 // Following Harness² (google-research/harness2), an adoption also records what each edit did
 // with a verdict, refuses edits whose probe delivered nothing or that hurt, and later reuse
 // reports whether an entry helped, so the index can flag entries that do not transfer.
-import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { tryGit } from './git.js';
 import { appendJsonLine, readJsonLines, writeJsonAtomic } from './json.js';
@@ -18,6 +18,9 @@ const TEXT_MAX = 4_000;
 const BODY_MAX = 80_000;
 const INDEX_MAX = 8_000;
 const EDITS_MAX = 16;
+/** Recorded reuse outcomes an entry needs before the hurt-at-least-as-often rule suspends it. */
+export const SUSPEND_MIN_OUTCOMES = 3;
+const SUSPENDED_HEADING = '## Suspended';
 export const VERDICTS = ['helped', 'hurt', 'no observed effect', 'confounded'];
 export const CONFIDENCES = ['high', 'medium', 'low'];
 export const OUTCOMES = ['helped', 'hurt', 'no-effect'];
@@ -320,6 +323,7 @@ function rebuildIndex(directory, domain) {
     const names = libraryEntries(directory, domain);
     const reuse = readJsonLines(join(dir, 'reuse.jsonl'));
     const lines = [`# ${domain}`, ''];
+    const suspended = [];
     for (const id of names) {
         const experience = readJson(join(entryDir(directory, domain, id), 'experience.json'));
         if (!experience)
@@ -328,6 +332,22 @@ function rebuildIndex(directory, domain) {
         const components = existsSync(harness)
             ? namesIn(harness)
             : [];
+        // One use per task; a later record for the same task (adding its outcome) replaces the earlier one.
+        const byTask = new Map();
+        for (const record of reuse)
+            if (record.entry === id)
+                byTask.set(record.task, { ...byTask.get(record.task), ...record });
+        const uses = [...byTask.values()];
+        const count = (outcome) => uses.filter((record) => record.outcome === outcome).length;
+        const helped = count('helped');
+        const hurt = count('hurt');
+        const noEffect = count('no-effect');
+        const recorded = helped + hurt + noEffect;
+        const isSuspended = recorded >= SUSPEND_MIN_OUTCOMES && hurt > 0 && hurt >= helped;
+        if (isSuspended) {
+            suspended.push(`- \`${id}\` (suspended): ${oneLine(experience.cue)}`, `  Reuse: ${uses.length} (helped ${helped}, hurt ${hurt}, no-effect ${noEffect}). It hurt at least as often as it helped, so it no longer loads.`, `  A later helped outcome resumes it. To retire it: factory library-forget ${domain} ${id} --reason "<why>"`);
+            continue;
+        }
         lines.push(`- \`${id}\`: ${oneLine(experience.cue)}`);
         lines.push(`  Lesson: ${oneLine(experience.lesson)}`);
         lines.push(`  Evidence: ${oneLine(experience.evidence)}`);
@@ -335,23 +355,16 @@ function rebuildIndex(directory, domain) {
             lines.push(`  Confidence: ${experience.confidence}`);
         if (components.length)
             lines.push(`  Components: ${components.join(', ')}`);
-        // One use per task; a later record for the same task (adding its outcome) replaces the earlier one.
-        const byTask = new Map();
-        for (const record of reuse)
-            if (record.entry === id)
-                byTask.set(record.task, { ...byTask.get(record.task), ...record });
-        const uses = [...byTask.values()];
         if (uses.length) {
-            const count = (outcome) => uses.filter((record) => record.outcome === outcome).length;
-            const helped = count('helped');
-            const hurt = count('hurt');
-            lines.push(`  Reuse: ${uses.length} (helped ${helped}, hurt ${hurt}, no-effect ${count('no-effect')})`);
+            lines.push(`  Reuse: ${uses.length} (helped ${helped}, hurt ${hurt}, no-effect ${noEffect})`);
             if (hurt > 0 && hurt >= helped)
                 lines.push('  Caution: this entry hurt at least as often as it helped. Re-verify it before applying it.');
         }
     }
-    if (names.length === 0)
-        lines.push('No entries.');
+    if (lines.length === 2)
+        lines.push(suspended.length ? 'No active entries.' : 'No entries.');
+    if (suspended.length)
+        lines.push('', SUSPENDED_HEADING, '', ...suspended);
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'INDEX.md'), `${lines.join('\n')}\n`);
     return names;
@@ -379,12 +392,37 @@ export function libraryEntries(directory, domain) {
         .filter((name) => statSync(join(root, name)).isDirectory() && existsSync(join(root, name, 'EXPERIENCE.md')))
         .sort();
 }
-export function readLibraryIndex(directory, domainInput) {
+/** The index agents load omits suspended entries. A person listing the library asks for them too. */
+export function readLibraryIndex(directory, domainInput, options = {}) {
     const domain = parseDomain(domainInput);
     const index = join(libraryDir(directory, domain), 'INDEX.md');
     if (!existsSync(index))
         return `No harness library entries for ${domain}.`;
-    return readFileSync(index, 'utf8').slice(0, INDEX_MAX);
+    const full = readFileSync(index, 'utf8');
+    if (options.includeSuspended)
+        return full.slice(0, INDEX_MAX);
+    const at = full.indexOf(`\n${SUSPENDED_HEADING}\n`);
+    return (at < 0 ? full : `${full.slice(0, at)}\n`).slice(0, INDEX_MAX);
+}
+/** Retire an entry: keep its files under .retired, log why, and drop it from the index. */
+export function forgetEntry(directory, input, by) {
+    if (!isRecord(input))
+        throw new Error('forget input must be an object.');
+    const domain = parseDomain(input.domain);
+    const entry = parseId(input.entry);
+    const reason = text(input.reason, 'reason');
+    if (!libraryEntries(directory, domain).includes(entry))
+        throw new Error(`no library entry ${entry} in ${domain}.`);
+    const retired = inside(libraryDir(directory, domain), join(libraryDir(directory, domain), '.retired'));
+    const target = join(retired, entry);
+    if (existsSync(target))
+        throw new Error(`${entry} was already retired in ${domain}.`);
+    mkdirSync(retired, { recursive: true });
+    renameSync(entryDir(directory, domain, entry), target);
+    const flat = reason.replace(/\s+/g, ' ');
+    appendFileSync(join(retired, 'RETIRED.md'), `- ${new Date().toISOString().slice(0, 10)} \`${entry}\` retired by ${by}: ${flat}\n`);
+    rebuildIndex(directory, domain);
+    return `Retired ${entry} from the ${domain} library. Its files are in .factory/library/${domain}/.retired/${entry}.`;
 }
 function loadProposal(directory, id) {
     const proposal = readJson(join(candidateDir(directory, id), 'proposal.json'));

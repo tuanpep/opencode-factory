@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../dist/core/harness.js'
+import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../dist/core/harness.js'
 import { registerFactoryHarness } from '../dist/opencode/harness.js'
 
 function checkout() {
@@ -153,5 +153,51 @@ test('reuse outcomes are tallied per task, and an entry that hurt as often as it
   assert.match(readLibraryIndex(directory, 'known-home'), /Reuse: 2 \(helped 1, hurt 1, no-effect 0\)/)
   assert.match(readLibraryIndex(directory, 'known-home'), /Caution: this entry hurt at least as often as it helped/)
   assert.throws(() => recordReuse(directory, { domain: 'known-home', task: 'task-c', entry: 'cue', note: 'matched', outcome: 'maybe' }), /outcome must be one of/)
+  rmSync(directory, { recursive: true, force: true })
+})
+
+function reuse(directory, task, outcome) {
+  recordReuse(directory, { domain: 'known-home', task, entry: 'cue', note: 'matched', outcome })
+}
+
+test('an entry that hurt as often as it helped stops loading after 3 outcomes and resumes when helped tips it', () => {
+  const directory = checkout()
+  stageLesson(directory, { id: 'cue', domain: 'known-home', ...experience, expected: 'fail', observed: 'pass' })
+  applyStaged(directory, 'cue')
+  reuse(directory, 'a', 'hurt')
+  reuse(directory, 'b', 'no-effect')
+  assert.match(readLibraryIndex(directory, 'known-home'), /when verify is skipped/)
+  assert.doesNotMatch(readLibraryIndex(directory, 'known-home', { includeSuspended: true }), /suspended/)
+  reuse(directory, 'c', 'hurt')
+  const loaded = readLibraryIndex(directory, 'known-home')
+  assert.doesNotMatch(loaded, /when verify is skipped/)
+  assert.doesNotMatch(loaded, /suspended/i)
+  const listed = readLibraryIndex(directory, 'known-home', { includeSuspended: true })
+  assert.match(listed, /## Suspended/)
+  assert.match(listed, /`cue` \(suspended\)/)
+  assert.match(listed, /helped 0, hurt 2, no-effect 1/)
+  assert.match(listed, /factory library-forget known-home cue --reason/)
+  reuse(directory, 'd', 'helped')
+  reuse(directory, 'e', 'helped')
+  assert.doesNotMatch(readLibraryIndex(directory, 'known-home'), /when verify is skipped/)
+  reuse(directory, 'f', 'helped')
+  const resumed = readLibraryIndex(directory, 'known-home')
+  assert.match(resumed, /when verify is skipped/)
+  assert.doesNotMatch(readLibraryIndex(directory, 'known-home', { includeSuspended: true }), /Suspended/)
+  rmSync(directory, { recursive: true, force: true })
+})
+
+test('forgetEntry moves the entry to .retired, logs the reason, and drops it from the index', () => {
+  const directory = checkout()
+  stageLesson(directory, { id: 'cue', domain: 'known-home', ...experience, expected: 'fail', observed: 'pass' })
+  applyStaged(directory, 'cue')
+  assert.throws(() => forgetEntry(directory, { domain: 'known-home', entry: 'cue' }, 'person'), /reason must be non-empty/)
+  assert.throws(() => forgetEntry(directory, { domain: 'known-home', entry: 'nope', reason: 'x' }, 'person'), /no library entry nope/)
+  assert.match(forgetEntry(directory, { domain: 'known-home', entry: 'cue', reason: 'it misled two tasks' }, 'person'), /Retired cue/)
+  const root = join(directory, '.factory', 'library', 'known-home')
+  assert.ok(existsSync(join(root, '.retired', 'cue', 'EXPERIENCE.md')))
+  assert.ok(!existsSync(join(root, 'harnesses', 'cue')))
+  assert.match(readFileSync(join(root, '.retired', 'RETIRED.md'), 'utf8'), /`cue` retired by person: it misled two tasks/)
+  assert.doesNotMatch(readLibraryIndex(directory, 'known-home'), /when verify is skipped/)
   rmSync(directory, { recursive: true, force: true })
 })

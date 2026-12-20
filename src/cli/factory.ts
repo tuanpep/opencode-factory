@@ -14,7 +14,7 @@ import { describeRunSlots, machineRunSlots } from '../core/slots.ts'
 import { describeActivity, formatCost } from '../core/activity.ts'
 import { collectBoard, runDaemon, type Board } from '../core/daemon.ts'
 import { tryGit } from '../core/git.ts'
-import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.ts'
+import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.ts'
 import { intakeIssue, parseFactoryIntake } from '../core/intake.ts'
 import { runHealth, type RunHealth } from '../core/monitor.ts'
 import { runPhase } from '../core/runner.ts'
@@ -70,6 +70,7 @@ Commands agents run to end a phase:
 
 Harness library and contrastive edits (a person approves compose and retain):
   factory library <domain>
+  factory library-forget <domain> <entry> --reason <text>   (a person only)
   factory library-reuse <domain> <task> <entry> --note <text> [--outcome helped|hurt|no-effect]
   factory harness-propose <id> <domain> <invariant|domain> <1|2> --diagnosis <text> --file <component> --body-file <path>
   factory harness-probe <id> <invariant|domain> <1|2> --ran <command> --expect <text> --observed <text> [--no-outcome]
@@ -327,7 +328,12 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
     }
     case 'library': {
       const [domain] = need(args, 1, 'factory library <domain>')
-      return readLibraryIndex(directory, domain)
+      return readLibraryIndex(directory, domain, { includeSuspended: true })
+    }
+    case 'library-forget': {
+      const [domain, entry] = need(args, 2, 'factory library-forget <domain> <entry> --reason <text>')
+      if (env.FACTORY_RUN) throw new Error('A phase run cannot retire library entries.')
+      return forgetEntry(directory, { domain, entry, reason: values.reason }, who.agent)
     }
     case 'library-reuse': {
       const [domain, task, entry] = need(args, 3, 'factory library-reuse <domain> <task> <entry> --note <text>')

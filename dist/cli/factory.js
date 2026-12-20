@@ -14,7 +14,7 @@ import { describeRunSlots, machineRunSlots } from '../core/slots.js';
 import { describeActivity, formatCost } from '../core/activity.js';
 import { collectBoard, runDaemon } from '../core/daemon.js';
 import { tryGit } from '../core/git.js';
-import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.js';
+import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.js';
 import { intakeIssue, parseFactoryIntake } from '../core/intake.js';
 import { runHealth } from '../core/monitor.js';
 import { runPhase } from '../core/runner.js';
@@ -69,6 +69,7 @@ Commands agents run to end a phase:
 
 Harness library and contrastive edits (a person approves compose and retain):
   factory library <domain>
+  factory library-forget <domain> <entry> --reason <text>   (a person only)
   factory library-reuse <domain> <task> <entry> --note <text> [--outcome helped|hurt|no-effect]
   factory harness-propose <id> <domain> <invariant|domain> <1|2> --diagnosis <text> --file <component> --body-file <path>
   factory harness-probe <id> <invariant|domain> <1|2> --ran <command> --expect <text> --observed <text> [--no-outcome]
@@ -323,7 +324,13 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         }
         case 'library': {
             const [domain] = need(args, 1, 'factory library <domain>');
-            return readLibraryIndex(directory, domain);
+            return readLibraryIndex(directory, domain, { includeSuspended: true });
+        }
+        case 'library-forget': {
+            const [domain, entry] = need(args, 2, 'factory library-forget <domain> <entry> --reason <text>');
+            if (env.FACTORY_RUN)
+                throw new Error('A phase run cannot retire library entries.');
+            return forgetEntry(directory, { domain, entry, reason: values.reason }, who.agent);
         }
         case 'library-reuse': {
             const [domain, task, entry] = need(args, 3, 'factory library-reuse <domain> <task> <entry> --note <text>');
