@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A merged epic child whose review approval failed to apply (for example a busy Beads store timed out during the decision) now gets `factory:done` and loses its earlier `factory:` phase label before it is closed on the next pass. Before, the fallback close left `factory:review`, so the board and Console showed the closed issue in the Review lane.
+
 ## 0.16.0
 
 ### Added

@@ -222,6 +222,28 @@ test('a guarded change waits for a person, and a release lets it merge', async (
   }
 })
 
+test('a merged child whose review approval failed to apply closes with the done label, not review', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+    const config = configFor()
+    const state = await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    const child = { issue: 'ep.1', title: 'A', worktree: join(directory, '..', 'ep.1'), branch: 'factory-work/ep.1', base: state.base, slot: 1, claims: ['a.txt'], exclusive: false, mergeAttempts: 0, startedAt: new Date().toISOString(), merged: state.base }
+    // The branch landed, but the pending review approval decision failed before it could move the issue to done.
+    beads.db.get('ep.1').labels = ['factory:review']
+    beads.db.get('ep.1').status = 'open'
+    writeFileSync(join(directory, '.git', 'factory', 'auto', 'ep.json'), JSON.stringify({ ...state, children: { 'ep.1': child } }))
+    await runAuto(directory, 'ep', { beads, config, intervalSeconds: 0.05, log: () => {} })
+    assert.equal(beads.db.get('ep.1').status, 'closed')
+    assert.ok(beads.db.get('ep.1').labels.includes('factory:done'))
+    assert.equal(beads.db.get('ep.1').labels.includes('factory:review'), false)
+    const summary = await runAuto(directory, 'ep', { beads, config, intervalSeconds: 0.05, log: () => {} })
+    assert.equal(summary.finished, true)
+  } finally {
+    cleanup()
+  }
+})
+
 test('a held child a person approves (closed, not merged) still resumes and lands', async () => {
   const { directory, git, cleanup } = project()
   try {

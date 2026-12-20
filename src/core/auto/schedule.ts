@@ -232,6 +232,11 @@ export async function autoTick(rt: Runtime): Promise<TickResult> {
       const issue = byID.get(child.issue)
       if (issue && issue.status !== 'closed' && !rt.queue.includes(child.issue)) {
         try {
+          // The review approval did not apply, so no move put the done label on it yet.
+          if (!(issue.labels ?? []).includes('factory:done')) {
+            await rt.beads.addLabel(rt.directory, child.issue, 'factory:done')
+            for (const label of (issue.labels ?? []).filter((item) => item.startsWith('factory:') && item !== 'factory:done')) await rt.beads.removeLabel(rt.directory, child.issue, label)
+          }
           await rt.beads.close(rt.directory, child.issue, `Merged into ${state.branch} at ${child.merged.slice(0, 12)}.`)
           rt.log(`${child.issue} closed after its merge.`)
         } catch (error) {

@@ -121,7 +121,7 @@ Recheck these at each release. A sudden change is a reason to look closer.
 
 | Signal | At 2026-12-20 | How to measure |
 |---|---|---|
-| Tests | 327 (321 pass, 6 opt-in skipped); console 274 in 45 files | `npm run check`, `npm run console:check` |
+| Tests | 328 (322 pass, 6 opt-in skipped); console 274 in 45 files | `npm run check`, `npm run console:check` |
 | Source lines | 12,855 (core 10,656, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
 | Largest module | `web.ts`, 697 lines (`auto.ts` split into `auto/*`, 178 to 488 lines each) | same |
 | Runtime dependencies | 2 | `package.json` |
