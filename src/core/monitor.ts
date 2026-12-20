@@ -433,6 +433,8 @@ export interface Capacity {
     /** Lock files of processes that have gone; the next run takes them over. */
     stale: SlotHolder[]
   }
+  /** Limits from factory.json the console shows next to counts. */
+  limits: { maxAttempts: number; maxMergeAttempts: number; fixAttempts: number }
   epics: { running: number; stopped: number; total: number }
   daemon: { alive: boolean; pid: number | undefined }
 }
@@ -469,6 +471,7 @@ export function collectCapacity(directory: string, deps: MonitorDeps & { env?: N
   const alive = pid !== undefined && pidAlive(pid)
   return {
     slots: { limit: usage.limit, used: usage.used, holders, stale: usage.stale },
+    limits: { maxAttempts: config.maxAttempts, maxMergeAttempts: config.maxMergeAttempts, fixAttempts: config.ship?.fixAttempts ?? 0 },
     epics: { running: summaries.filter((item) => item.running).length, stopped: summaries.filter((item) => item.stopped).length, total: summaries.length },
     daemon: { alive, pid: alive ? pid : undefined },
   }

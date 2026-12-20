@@ -19,5 +19,6 @@
   "cfd": {
     "title": "Cumulative flow",
     "empty": "No flow recorded in this range."
-  }
+  },
+  "attemptsOf": "{count} / {max} attempts"
 }

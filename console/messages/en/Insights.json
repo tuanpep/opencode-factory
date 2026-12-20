@@ -11,7 +11,8 @@
     "title": "Cost and tokens",
     "total": "Cost",
     "tokens": "Tokens",
-    "series": "Cost"
+    "series": "Cost",
+    "byPhase": "Cost by day and phase"
   },
   "outcomes": {
     "title": "Run outcomes by phase",
@@ -48,5 +49,17 @@
     "title": "Tool errors",
     "rate": "Error rate",
     "line": "{phase}: {errors} errors in {calls} calls"
+  },
+  "gates": {
+    "title": "Waiting for a person by gate",
+    "empty": "No approval was decided in this range.",
+    "names": {
+      "intake": "Intake to planning",
+      "plan": "Plan approval",
+      "review": "Review approval",
+      "done": "Done",
+      "cancel": "Cancel"
+    },
+    "line": "{gate}: median {p50}, p90 {p90} over {count, plural, one {# approval} other {# approvals}}"
   }
 }

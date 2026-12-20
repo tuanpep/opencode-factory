@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { activeRuns, board, epics } from "@/test-utils/fixtures";
+import { activeRuns, board, capacity, epics } from "@/test-utils/fixtures";
 import { mockFactory } from "@/test-utils/mock-factory";
 import { render } from "@/test-utils/render";
 
@@ -24,7 +24,7 @@ const aged = {
     ),
   },
 };
-const routes = { board: aged, epics, "runs/active": activeRuns };
+const routes = { board: aged, epics, "runs/active": activeRuns, capacity };
 
 test("shows a lane per phase with counts, the oldest card's age, and card ages", async () => {
   mockFactory(routes);
@@ -40,7 +40,7 @@ test("shows a lane per phase with counts, the oldest card's age, and card ages",
   expect(within(card).getByTestId("phase-age")).toHaveTextContent(/3h/);
   expect(within(card).getByTitle(/In phase 3h/)).toBeInTheDocument();
   // bd-1 has failed attempts; bd-3 has an agent running.
-  expect(screen.getByText("2 attempts")).toBeInTheDocument();
+  expect(await screen.findByText("2 / 3 attempts")).toBeInTheDocument();
   expect(within(card).getByTestId("running-pulse")).toBeInTheDocument();
   expect(screen.queryByRole("group", { name: "Canceled" })).toBeNull();
   expect(

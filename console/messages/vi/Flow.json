@@ -19,5 +19,6 @@
   "cfd": {
     "title": "Luồng tích lũy",
     "empty": "Không có dữ liệu luồng trong khoảng này."
-  }
+  },
+  "attemptsOf": "{count} / {max} lần thử"
 }

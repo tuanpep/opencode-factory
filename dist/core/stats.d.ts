@@ -33,6 +33,18 @@ export interface Percentiles {
     p50: number | null;
     p90: number | null;
 }
+/** The approval gates a person decides at. */
+export declare const GATES: readonly ['intake', 'plan', 'review', 'done', 'cancel'];
+export type Gate = (typeof GATES)[number];
+export interface GateWait extends Percentiles {
+    gate: Gate;
+    /** Seconds, summed over the approvals counted. */
+    totalSeconds: number;
+    /** Only days with a decided approval, oldest first. */
+    byDay: ({
+        day: string;
+    } & Percentiles)[];
+}
 export interface StatsGroup {
     /** The phase name, a UTC day (`2026-12-19`), or `all`. */
     key: string;
@@ -84,6 +96,13 @@ export interface Stats {
         totalSeconds: number;
         pending: number;
     };
+    /** Wait per approval gate, for approvals decided in the range. Every gate is listed, with count 0 when none was decided. */
+    gateWait: GateWait[];
+    /** Cost (USD) per day, per phase with a run in the range. Every day of the range is listed. */
+    costByDayPhase: {
+        day: string;
+        cost: Record<string, number>;
+    }[];
     /** Per day, how many issues were in each phase at the end of the day, by their latest recorded move. */
     flow: {
         day: string;
@@ -96,6 +115,8 @@ export declare const MAX_RANGE_DAYS = 366;
 export declare function percentile(sorted: readonly number[], p: number): number | null;
 /** `7d`, `24h`, `90m`, `2w`, or an ISO date or time. Throws a readable error for anything else. */
 export declare function parseSince(value: string | undefined, now?: Date): Date;
+/** The gate an approval waited at, from the report it asked about. Null when the report names none. */
+export declare function gateOf(approval: Approval): Gate | null;
 export declare function computeStats(input: StatsInput, options: StatsOptions): Stats;
 /** Reads the state files and computes the stats. Missing files read as empty. */
 export declare function readStats(directory: string, options: StatsOptions): Stats;

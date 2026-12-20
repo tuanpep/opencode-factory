@@ -23,5 +23,6 @@
   "baseCheckTail": "Đầu ra",
   "fixRound": "Vòng sửa {round}",
   "failing": "Kiểm tra thất bại",
-  "openEpic": "Mở epic"
+  "openEpic": "Mở epic",
+  "fixRoundOf": "Vòng sửa {round} / {max}"
 }

@@ -23,5 +23,6 @@
   "baseCheckTail": "Output",
   "fixRound": "Fix round {round}",
   "failing": "Failing checks",
-  "openEpic": "Open epic"
+  "openEpic": "Open epic",
+  "fixRoundOf": "Fix round {round} / {max}"
 }

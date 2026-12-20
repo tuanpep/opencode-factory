@@ -111,6 +111,12 @@ export interface Capacity {
         /** Lock files of processes that have gone; the next run takes them over. */
         stale: SlotHolder[];
     };
+    /** Limits from factory.json the console shows next to counts. */
+    limits: {
+        maxAttempts: number;
+        maxMergeAttempts: number;
+        fixAttempts: number;
+    };
     epics: {
         running: number;
         stopped: number;

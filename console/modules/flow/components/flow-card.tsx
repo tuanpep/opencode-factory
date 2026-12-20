@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { Card } from "opencode-factory/api";
 
+import { useLimits } from "@/lib/factory/queries";
 import { formatDuration } from "@/lib/factory/format";
 import { attemptsVariant, notableRunResult } from "@/lib/factory/status";
 import {
@@ -26,6 +27,7 @@ export function FlowCard({
   running: boolean;
 }) {
   const t = useTranslations("Flow");
+  const limits = useLimits();
   const pending = card.approvals.some(
     (approval) => approval.status === "pending",
   );
@@ -61,7 +63,12 @@ export function FlowCard({
           {showResult && <StatusBadge status={lastResult} />}
           {card.attempts > 0 && (
             <VariantBadge variant={attemptsVariant(card.attempts)}>
-              {t("attempts", { count: card.attempts })}
+              {limits
+                ? t("attemptsOf", {
+                    count: card.attempts,
+                    max: limits.maxAttempts,
+                  })
+                : t("attempts", { count: card.attempts })}
             </VariantBadge>
           )}
           {age !== undefined && (

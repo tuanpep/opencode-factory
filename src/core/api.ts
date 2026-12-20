@@ -4,7 +4,7 @@ import type { Board, Card } from './daemon.ts'
 import type { Capacity, CapacityHolder, EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts'
 import type { ActiveRun } from './runner.ts'
 import type { ShipState } from './ship.ts'
-import type { RunCounts, Stats, StatsBy, StatsGroup } from './stats.ts'
+import type { Gate, GateWait, RunCounts, Stats, StatsBy, StatsGroup } from './stats.ts'
 import type { RunTrace, SpanKind, SpanStatus, TraceSpan } from './trace.ts'
 import type { Approval, FactoryEvent, RunRecord } from './types.ts'
 
@@ -13,7 +13,7 @@ import type { Approval, FactoryEvent, RunRecord } from './types.ts'
 
 export const API_VERSION = 1
 
-export type { RunCounts, StatsBy, StatsGroup, CapacityHolder, ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord, ShipState, SpanKind, SpanStatus, TraceSpan }
+export type { Gate, GateWait, RunCounts, StatsBy, StatsGroup, CapacityHolder, ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord, ShipState, SpanKind, SpanStatus, TraceSpan }
 
 /** GET /api/v1/health */
 export interface HealthResponse {

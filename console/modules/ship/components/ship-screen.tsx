@@ -14,7 +14,7 @@ import { useTranslations } from "next-intl";
 import Link from "next/link";
 
 import { shipStatus } from "@/lib/factory/status";
-import { useEpics } from "@/lib/factory/queries";
+import { useEpics, useLimits } from "@/lib/factory/queries";
 import { IdLink } from "@/modules/ui/components/id-link";
 import { PageLayout } from "@/modules/ui/components/page-layout";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
@@ -37,6 +37,7 @@ function External({ href, children }: { href: string; children: string }) {
 export function ShipCard({ row }: { row: ShipRow }) {
   const t = useTranslations("Ship");
   const { ship } = row;
+  const limits = useLimits();
   const pr = safeHttpUrl(ship.pr?.url);
   const failing = ship.failing ?? [];
   return (
@@ -112,7 +113,12 @@ export function ShipCard({ row }: { row: ShipRow }) {
           )}
           {(ship.fixRounds ?? 0) > 0 && (
             <VariantBadge variant="info" dataStatus="fix-round">
-              {t("fixRound", { round: ship.fixRounds ?? 0 })}
+              {limits
+                ? t("fixRoundOf", {
+                    round: ship.fixRounds ?? 0,
+                    max: limits.fixAttempts,
+                  })
+                : t("fixRound", { round: ship.fixRounds ?? 0 })}
             </VariantBadge>
           )}
           {ship.status === "fixing" && ship.fixIssue && (

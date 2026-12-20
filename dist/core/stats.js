@@ -3,6 +3,8 @@ import { PHASES } from './board.js';
 import { formatCost } from './activity.js';
 import { readRuns } from './runner.js';
 import { readFactoryEvents } from './state.js';
+/** The approval gates a person decides at. */
+export const GATES = ['intake', 'plan', 'review', 'done', 'cancel'];
 const DAY_MS = 86_400_000;
 /** The longest range `computeStats` reads; an older `since` is clamped to it. */
 export const MAX_RANGE_DAYS = 366;
@@ -108,6 +110,30 @@ function flowDays(events, from, to) {
     }
     return flow;
 }
+/** The gate an approval waited at, from the report it asked about. Null when the report names none. */
+export function gateOf(approval) {
+    const report = approval.report;
+    if (!report)
+        return null;
+    const outcome = report.outcome;
+    const to = report.to;
+    if (outcome === 'done')
+        return 'done';
+    if (outcome === 'cancel')
+        return 'cancel';
+    if (report.phase === 'intake' && (outcome === 'advance' || to === 'planning'))
+        return 'intake';
+    if (report.phase === 'planning' && (outcome === 'advance' || to === 'building'))
+        return 'plan';
+    if (report.phase === 'review' && (outcome === 'approve' || to === 'done'))
+        return 'review';
+    if (to === 'done')
+        return 'done';
+    if (to === 'canceled')
+        return 'cancel';
+    return null;
+}
+const round6 = (value) => Math.round(value * 1e6) / 1e6;
 export function computeStats(input, options) {
     const now = options.now ?? new Date();
     const until = options.until ?? now;
@@ -172,6 +198,40 @@ export function computeStats(input, options) {
         const requested = ms(approval.requestedAt);
         return inRange(decided) && Number.isFinite(requested) && decided >= requested ? [Math.round((decided - requested) / 1000)] : [];
     });
+    const waitByGate = new Map(GATES.map((gate) => [gate, { all: [], days: new Map() }]));
+    for (const approval of input.approvals) {
+        const gate = gateOf(approval);
+        const decided = ms(approval.decidedAt);
+        const requested = ms(approval.requestedAt);
+        if (!gate || !inRange(decided) || !Number.isFinite(requested) || decided < requested)
+            continue;
+        const entry = waitByGate.get(gate);
+        const seconds = Math.round((decided - requested) / 1000);
+        entry.all.push(seconds);
+        const key = dayOf(decided);
+        entry.days.set(key, [...(entry.days.get(key) ?? []), seconds]);
+    }
+    const gateWait = GATES.map((gate) => {
+        const entry = waitByGate.get(gate);
+        return {
+            gate,
+            ...percentiles(entry.all),
+            totalSeconds: entry.all.reduce((sum, n) => sum + n, 0),
+            byDay: [...entry.days].sort((a, b) => a[0].localeCompare(b[0])).map(([day, values]) => ({ day, ...percentiles(values) })),
+        };
+    });
+    const costPhases = [...new Set(runs.map((run) => run.phase))];
+    const costByDayPhase = [];
+    for (let day = Date.parse(dayOf(from)); day <= to; day += DAY_MS) {
+        const key = dayOf(day);
+        const cost = Object.fromEntries(costPhases.map((phase) => [phase, 0]));
+        for (const run of runs)
+            if (dayOf(ms(run.startedAt)) === key)
+                cost[run.phase] = (cost[run.phase] ?? 0) + (run.usage?.cost ?? 0);
+        for (const phase of Object.keys(cost))
+            cost[phase] = round6(cost[phase]);
+        costByDayPhase.push({ day: key, cost });
+    }
     return {
         since: new Date(from).toISOString(),
         until: until.toISOString(),
@@ -182,6 +242,8 @@ export function computeStats(input, options) {
         rework,
         leadTime: percentiles(leads),
         humanWait: { ...percentiles(waits), totalSeconds: waits.reduce((sum, n) => sum + n, 0), pending: input.approvals.filter((approval) => approval.status === 'pending').length },
+        gateWait,
+        costByDayPhase,
         flow: flowDays(input.events, from, to),
     };
 }
@@ -223,5 +285,15 @@ export function formatStats(stats) {
         `Rework: ${stats.rework.count} of ${stats.rework.reviews} reviews sent back to building (${percent(stats.rework.rate)})`,
         `Lead time to done: p50 ${duration(stats.leadTime.p50)}, p90 ${duration(stats.leadTime.p90)} over ${stats.leadTime.count} issues`,
         `Waiting for a person: p50 ${duration(stats.humanWait.p50)}, p90 ${duration(stats.humanWait.p90)} over ${stats.humanWait.count} approvals (${stats.humanWait.pending} still pending)`,
+        '',
+        ...gateLines(stats.gateWait),
     ].join('\n');
+}
+const GATE_NAME = { intake: 'intake to planning', plan: 'plan approval', review: 'review approval', done: 'done', cancel: 'cancel' };
+function gateLines(gates) {
+    const rows = gates.map((item) => [GATE_NAME[item.gate], String(item.count), duration(item.p50), duration(item.p90)]);
+    const head = ['Waiting by gate', 'approvals', 'p50', 'p90'];
+    const table = [head, ...rows];
+    const widths = head.map((_, column) => Math.max(...table.map((line) => line[column].length)));
+    return table.map((line) => line.map((cell, column) => (column === 0 ? cell.padEnd(widths[column]) : cell.padStart(widths[column]))).join('  ').trimEnd());
 }

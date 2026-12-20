@@ -251,6 +251,7 @@ export const capacity: CapacityResponse = {
     ],
     stale: [],
   },
+  limits: { maxAttempts: 3, maxMergeAttempts: 2, fixAttempts: 2 },
   epics: { running: 1, stopped: 0, total: 2 },
   daemon: { alive: true, pid: 99 },
 };
@@ -330,7 +331,7 @@ const statsGroup = (
   ...extra,
 });
 
-const statsRest = {
+const statsRest: Omit<StatsResponse, "by" | "groups"> = {
   since: "2026-12-12T00:00:00.000Z",
   until: "2026-12-19T00:00:00.000Z",
   total: statsGroup("all", { cost: 3 }),
@@ -347,6 +348,53 @@ const statsRest = {
   rework: { count: 1, reviews: 4, rate: 0.25, issues: ["bd-1"] },
   leadTime: { count: 3, p50: 7200, p90: 28_800 },
   humanWait: { count: 2, p50: 600, p90: 1800, totalSeconds: 2400, pending: 1 },
+  gateWait: [
+    {
+      gate: "intake",
+      count: 2,
+      p50: 600,
+      p90: 1800,
+      totalSeconds: 2400,
+      byDay: [],
+    },
+    {
+      gate: "plan",
+      count: 1,
+      p50: 3600,
+      p90: 3600,
+      totalSeconds: 3600,
+      byDay: [],
+    },
+    {
+      gate: "review",
+      count: 0,
+      p50: null,
+      p90: null,
+      totalSeconds: 0,
+      byDay: [],
+    },
+    {
+      gate: "done",
+      count: 0,
+      p50: null,
+      p90: null,
+      totalSeconds: 0,
+      byDay: [],
+    },
+    {
+      gate: "cancel",
+      count: 0,
+      p50: null,
+      p90: null,
+      totalSeconds: 0,
+      byDay: [],
+    },
+  ],
+  costByDayPhase: [
+    { day: "2026-12-17", cost: { planning: 0.5, building: 0.5 } },
+    { day: "2026-12-18", cost: { planning: 0, building: 0.5 } },
+    { day: "2026-12-19", cost: { planning: 0, building: 1, review: 0.5 } },
+  ],
   flow: [
     { day: "2026-12-17", counts: { intake: 3, building: 2, done: 1 } },
     { day: "2026-12-18", counts: { intake: 2, building: 3, done: 2 } },

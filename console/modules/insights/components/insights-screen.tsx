@@ -28,8 +28,10 @@ import {
 } from "@/modules/ui/components/time-range";
 
 import {
+  costMatrix,
   dayRows,
   durationRows,
+  gateRows,
   isEmptyRange,
   outcomeRows,
   percent,
@@ -148,6 +150,7 @@ function CostPanel({
         curveType="monotone"
         withDots={false}
       />
+      <CostMatrix stats={byDay} />
       <List size="sm" spacing={2} data-testid="cost-by-phase">
         {phaseGroups(byPhase).map((group) => (
           <List.Item key={group.key}>
@@ -164,6 +167,37 @@ function CostPanel({
         ))}
       </List>
     </Panel>
+  );
+}
+
+const PHASE_SHADE = ["gray", "cyan", "blue", "violet", "teal", "green"];
+
+/** Cost per day, stacked by phase. */
+function CostMatrix({ stats }: { stats: StatsResponse }) {
+  const t = useTranslations("Insights");
+  const label = useStatusLabel();
+  const { phases, rows } = costMatrix(stats);
+  if (phases.length === 0) return null;
+  return (
+    <Stack gap={4} data-testid="cost-matrix">
+      <Text size="xs" c="dimmed" fw={600}>
+        {t("cost.byPhase")}
+      </Text>
+      <BarChart
+        h={200}
+        data={rows}
+        dataKey="day"
+        type="stacked"
+        withLegend
+        series={phases.map((phase, index) => ({
+          name: phase,
+          label: label(phase),
+          color: `${PHASE_SHADE[index % PHASE_SHADE.length]}.6`,
+        }))}
+        valueFormatter={(value) => formatCost(value)}
+        tickLine="y"
+      />
+    </Stack>
   );
 }
 
@@ -366,6 +400,55 @@ function LeadPanel({ stats }: { stats: StatsResponse }) {
   );
 }
 
+function GatesPanel({ stats }: { stats: StatsResponse }) {
+  const t = useTranslations("Insights");
+  const rows = gateRows(stats).map((row) => ({
+    ...row,
+    name: t(`gates.names.${row.gate}`),
+  }));
+  return (
+    <Panel
+      id="gates"
+      title={t("gates.title")}
+      link={{ href: "/activity?kind=approval", label: t("link.approvals") }}
+    >
+      {rows.length === 0 ? (
+        <Text size="sm" c="dimmed" data-testid="gates-empty">
+          {t("gates.empty")}
+        </Text>
+      ) : (
+        <>
+          <BarChart
+            h={180}
+            data={rows}
+            dataKey="name"
+            withLegend
+            series={[
+              { name: "p50", label: "p50", color: "blue.3" },
+              { name: "p90", label: "p90", color: "blue.6" },
+            ]}
+            valueFormatter={(value) => t("durations.minutes", { value })}
+          />
+          <List size="sm" spacing={2} data-testid="gate-waits">
+            {stats.gateWait
+              .filter((item) => item.count > 0)
+              .map((item) => (
+                <List.Item key={item.gate} data-gate={item.gate}>
+                  {t("gates.line", {
+                    gate: t(`gates.names.${item.gate}`),
+                    count: item.count,
+                    p50: seconds(item.p50),
+                    p90: seconds(item.p90),
+                  })}
+                </List.Item>
+              ))}
+          </List>
+        </>
+      )}
+    </Panel>
+  );
+}
+
 function ToolsPanel({ stats }: { stats: StatsResponse }) {
   const t = useTranslations("Insights");
   const label = useStatusLabel();
@@ -428,6 +511,7 @@ export function InsightsPanels({
       <DurationPanel stats={byPhase} />
       <AttemptsPanel stats={byPhase} />
       <LeadPanel stats={byPhase} />
+      <GatesPanel stats={byPhase} />
       <ToolsPanel stats={byPhase} />
     </SimpleGrid>
   );

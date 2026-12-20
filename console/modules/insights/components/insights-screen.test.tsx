@@ -30,6 +30,7 @@ test("renders every panel from the stats fixture", async () => {
     "Duration by phase",
     "Attempts and rework",
     "Lead time and waiting for a person",
+    "Waiting for a person by gate",
     "Tool errors",
   ])
     expect(screen.getByRole("region", { name })).toBeInTheDocument();
@@ -69,6 +70,17 @@ test("renders every panel from the stats fixture", async () => {
     "1 approval is waiting now",
   );
   expect(lead.getByText("40m 0s")).toBeInTheDocument();
+
+  const gates = panel("gates");
+  expect(gates.getByTestId("gate-waits")).toHaveTextContent(
+    "Intake to planning: median 10m 0s, p90 30m 0s over 2 approvals",
+  );
+  expect(gates.getByTestId("gate-waits")).toHaveTextContent(
+    "Plan approval: median 1h 0m, p90 1h 0m over 1 approval",
+  );
+  expect(cost.getByTestId("cost-matrix")).toHaveTextContent(
+    "Cost by day and phase",
+  );
 
   const tools = panel("tools");
   expect(tools.getByText("5%")).toBeInTheDocument();

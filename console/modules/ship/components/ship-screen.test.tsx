@@ -2,7 +2,7 @@ import { cleanup, screen, within } from "@testing-library/react";
 import type { EpicSummary, ShipState } from "opencode-factory/api";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { epics } from "@/test-utils/fixtures";
+import { capacity, epics } from "@/test-utils/fixtures";
 import { mockFactory } from "@/test-utils/mock-factory";
 import { render } from "@/test-utils/render";
 
@@ -101,13 +101,14 @@ test("flags a conflict, behind, a base check, and a fix round", async () => {
         }),
       ),
     ],
+    capacity,
   });
   render(<ShipScreen />);
   const r = await row("e3");
   expect(r.getByText("Conflict")).toBeInTheDocument();
   expect(r.getByText("Behind its base")).toBeInTheDocument();
   expect(r.getByText("Fails after merging its base")).toBeInTheDocument();
-  expect(r.getByText("Fix round 2")).toBeInTheDocument();
+  expect(await r.findByText("Fix round 2 / 2")).toBeInTheDocument();
   expect(r.getByRole("link", { name: "bd-200" })).toHaveAttribute(
     "href",
     "/issues/bd-200",

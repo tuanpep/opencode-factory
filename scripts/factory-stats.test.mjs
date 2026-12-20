@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { main } from '../dist/cli/factory.js'
-import { MAX_RANGE_DAYS, computeStats, formatStats, parseSince, percentile, readStats } from '../dist/core/stats.js'
+import { GATES, MAX_RANGE_DAYS, computeStats, gateOf, formatStats, parseSince, percentile, readStats } from '../dist/core/stats.js'
 
 const NOW = new Date('2026-12-19T12:00:00.000Z')
 const at = (day, time = '10:00:00') => `2026-12-${day}T${time}.000Z`
@@ -123,6 +123,59 @@ test('lead time runs from the first event to done, and human wait from request t
   assert.deepEqual(stats.leadTime, { count: 2, p50: 48 * 3600, p90: 54 * 3600 })
   // 10, 60, and 30 minutes decided in range; a5 is before the range; a4 is pending.
   assert.deepEqual(stats.humanWait, { count: 3, p50: 1800, p90: 3600, totalSeconds: 6000, pending: 1 })
+})
+
+const gated = (id, report, day, minutes, status = 'approved') => ({
+  id,
+  status,
+  requestedAt: at(day, '10:00:00'),
+  decidedAt: new Date(Date.parse(at(day, '10:00:00')) + minutes * 60_000).toISOString(),
+  actor: {},
+  extra: {},
+  report,
+})
+
+test('waiting for a person is split by approval gate, with median, p90, and a per-day view', () => {
+  const gateApprovals = [
+    gated('g1', { phase: 'intake', outcome: 'advance', to: 'planning' }, '17', 10),
+    gated('g2', { phase: 'intake', outcome: 'advance', to: 'planning' }, '18', 30),
+    gated('g3', { phase: 'intake', outcome: 'advance', to: 'planning' }, '18', 50),
+    gated('g4', { phase: 'planning', outcome: 'advance', to: 'building' }, '17', 60),
+    gated('g5', { phase: 'review', outcome: 'approve', to: 'done' }, '19', 120),
+    gated('g6', { phase: 'building', outcome: 'done', to: 'done' }, '18', 5),
+    gated('g7', { phase: 'intake', outcome: 'cancel', to: 'canceled' }, '18', 15, 'rejected'),
+    gated('g8', {}, '18', 99),
+    gated('g9', { phase: 'intake', outcome: 'advance', to: 'planning' }, '01', 500),
+    { id: 'g10', status: 'pending', requestedAt: at('19', '09:00:00'), actor: {}, extra: {}, report: { phase: 'review', outcome: 'approve', to: 'done' } },
+  ]
+  const stats = computeStats({ runs, events, approvals: gateApprovals }, { since, now: NOW })
+  assert.deepEqual(stats.gateWait.map((item) => item.gate), [...GATES])
+  const gate = (name) => stats.gateWait.find((item) => item.gate === name)
+  // Intake waited 10, 30 and 50 minutes; the one before the range is left out.
+  assert.deepEqual({ count: gate('intake').count, p50: gate('intake').p50, p90: gate('intake').p90, total: gate('intake').totalSeconds }, { count: 3, p50: 1800, p90: 3000, total: 5400 })
+  assert.deepEqual(gate('intake').byDay, [{ day: '2026-12-17', count: 1, p50: 600, p90: 600 }, { day: '2026-12-18', count: 2, p50: 1800, p90: 3000 }])
+  assert.deepEqual([gate('plan').count, gate('plan').p50], [1, 3600])
+  assert.deepEqual([gate('review').count, gate('review').p90], [1, 7200], 'a pending approval has no wait yet')
+  assert.deepEqual([gate('done').count, gate('done').p50], [1, 300])
+  assert.deepEqual([gate('cancel').count, gate('cancel').p50], [1, 900])
+  const none = computeStats({ runs, events, approvals }, { since, now: NOW })
+  assert.ok(none.gateWait.every((item) => item.count === 0 && item.p50 === null && item.byDay.length === 0), 'approvals with no report fall in no gate')
+  assert.equal(none.humanWait.count, 3, 'the overall wait is unchanged')
+  assert.equal(gateOf({ report: { phase: 'building', outcome: 'review' } }), null)
+  const text = formatStats(stats)
+  assert.match(text, /Waiting by gate\s+approvals\s+p50\s+p90/)
+  assert.match(text, /intake to planning\s+3\s+30m\s+50m/)
+  assert.match(text, /review approval\s+1\s+2\.0h\s+2\.0h/)
+})
+
+test('cost per day and phase fills every day of the range', () => {
+  const stats = computeStats({ runs, events, approvals }, { since, now: NOW })
+  assert.deepEqual(stats.costByDayPhase, [
+    { day: '2026-12-16', cost: { triage: 0, planning: 0, building: 0, review: 0 } },
+    { day: '2026-12-17', cost: { triage: 0.01, planning: 0.02, building: 0, review: 0 } },
+    { day: '2026-12-18', cost: { triage: 0, planning: 0, building: 0.3, review: 0.03 } },
+    { day: '2026-12-19', cost: { triage: 0, planning: 0, building: 0, review: 0 } },
+  ])
 })
 
 test('flow counts issues per phase at the end of each day', () => {

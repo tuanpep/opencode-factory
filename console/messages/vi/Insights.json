@@ -11,7 +11,8 @@
     "title": "Chi phí và token",
     "total": "Chi phí",
     "tokens": "Token",
-    "series": "Chi phí"
+    "series": "Chi phí",
+    "byPhase": "Chi phí theo ngày và giai đoạn"
   },
   "outcomes": {
     "title": "Kết quả lượt chạy theo giai đoạn",
@@ -48,5 +49,17 @@
     "title": "Lỗi công cụ",
     "rate": "Tỉ lệ lỗi",
     "line": "{phase}: {errors} lỗi trong {calls} lần gọi"
+  },
+  "gates": {
+    "title": "Chờ người theo cổng duyệt",
+    "empty": "Không có phê duyệt nào được quyết định trong khoảng này.",
+    "names": {
+      "intake": "Intake sang planning",
+      "plan": "Duyệt kế hoạch",
+      "review": "Duyệt review",
+      "done": "Hoàn thành",
+      "cancel": "Hủy"
+    },
+    "line": "{gate}: trung vị {p50}, p90 {p90} trên {count} phê duyệt"
   }
 }

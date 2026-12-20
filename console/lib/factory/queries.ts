@@ -109,6 +109,11 @@ export function useCapacity() {
   });
 }
 
+/** The limits from factory.json (`maxAttempts`, `ship.fixAttempts`), or undefined until the capacity read answers. */
+export function useLimits(): CapacityResponse["limits"] | undefined {
+  return useCapacity().data?.limits;
+}
+
 /** The run's spans. Pass `live` for an active run so the trace keeps refetching while it grows. */
 export function useRunTrace(run: string, live = false, pollMs = 5_000) {
   return useQuery({

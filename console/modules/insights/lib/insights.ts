@@ -79,3 +79,41 @@ export function isEmptyRange(stats: StatsResponse): boolean {
     stats.humanWait.pending === 0
   );
 }
+
+const GATE_ORDER = ["intake", "plan", "review", "done", "cancel"] as const;
+
+/** Wait per approval gate in minutes, for gates that had a decided approval. */
+export function gateRows(stats: StatsResponse) {
+  return [...stats.gateWait]
+    .filter((item) => item.count > 0)
+    .sort((a, b) => GATE_ORDER.indexOf(a.gate) - GATE_ORDER.indexOf(b.gate))
+    .map((item) => ({
+      gate: item.gate,
+      count: item.count,
+      p50: Number(((item.p50 ?? 0) / 60).toFixed(1)),
+      p90: Number(((item.p90 ?? 0) / 60).toFixed(1)),
+    }));
+}
+
+/** Cost per day with one column per phase, phases in pipeline order and only those that cost something. */
+export function costMatrix(stats: StatsResponse) {
+  const phases = [
+    ...new Set(stats.costByDayPhase.flatMap((row) => Object.keys(row.cost))),
+  ]
+    .filter((phase) =>
+      stats.costByDayPhase.some((row) => (row.cost[phase] ?? 0) > 0),
+    )
+    .sort((a, b) => phaseOrder(a) - phaseOrder(b) || a.localeCompare(b));
+  const rows = [...stats.costByDayPhase]
+    .sort((a, b) => a.day.localeCompare(b.day))
+    .map((row) => ({
+      day: row.day,
+      ...Object.fromEntries(
+        phases.map((phase) => [
+          phase,
+          Number((row.cost[phase] ?? 0).toFixed(4)),
+        ]),
+      ),
+    }));
+  return { phases, rows };
+}
