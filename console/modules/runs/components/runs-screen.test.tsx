@@ -1,7 +1,13 @@
 import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { activeRuns, runRecord, runs, trace } from "@/test-utils/fixtures";
+import {
+  activeRuns,
+  epics,
+  runRecord,
+  runs,
+  trace,
+} from "@/test-utils/fixtures";
 import { mockFactory } from "@/test-utils/mock-factory";
 import { render } from "@/test-utils/render";
 
@@ -15,8 +21,8 @@ afterEach(() => {
 });
 
 test("lists active and recent runs", async () => {
-  mockFactory({ "runs/active": activeRuns, "runs?limit=100": runs });
-  render(<RunsScreen />);
+  mockFactory({ "runs/active": activeRuns, "runs?limit=500": runs, epics });
+  render(<RunsScreen />, { search: "view=table" });
   expect(await screen.findByText("bd-3")).toBeInTheDocument();
   expect(await screen.findByText(runRecord.id)).toBeInTheDocument();
   expect(screen.getByText("$0.42")).toBeInTheDocument();

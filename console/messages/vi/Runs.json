@@ -60,5 +60,22 @@
   "tokenOutput": "Token đầu ra",
   "tokenReasoning": "Token suy luận",
   "tokenCacheRead": "Token đọc cache",
-  "tokenCacheWrite": "Token ghi cache"
+  "tokenCacheWrite": "Token ghi cache",
+  "view": "Kiểu xem",
+  "view_timeline": "Dòng thời gian",
+  "view_table": "Bảng",
+  "range": "Khoảng thời gian",
+  "range_1h": "1 giờ",
+  "range_24h": "24 giờ",
+  "range_7d": "7 ngày",
+  "group": "Nhóm hàng theo",
+  "group_slot": "Slot",
+  "group_epic": "Epic",
+  "filterPhase": "Giai đoạn",
+  "filterResult": "Kết quả",
+  "filterEpic": "Epic",
+  "timelineEmpty": "Không có lượt chạy trong khoảng này.",
+  "slot": "Slot {slot}",
+  "noEpic": "Không có epic",
+  "barLabel": "{issue}, {phase}, {status}, {duration}"
 }

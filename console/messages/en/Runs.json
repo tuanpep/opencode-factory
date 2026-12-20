@@ -60,5 +60,22 @@
   "tokenOutput": "Output tokens",
   "tokenReasoning": "Reasoning tokens",
   "tokenCacheRead": "Cache read tokens",
-  "tokenCacheWrite": "Cache write tokens"
+  "tokenCacheWrite": "Cache write tokens",
+  "view": "View",
+  "view_timeline": "Timeline",
+  "view_table": "Table",
+  "range": "Time range",
+  "range_1h": "1 hour",
+  "range_24h": "24 hours",
+  "range_7d": "7 days",
+  "group": "Group rows by",
+  "group_slot": "Slot",
+  "group_epic": "Epic",
+  "filterPhase": "Phase",
+  "filterResult": "Result",
+  "filterEpic": "Epic",
+  "timelineEmpty": "No runs in this range.",
+  "slot": "Slot {slot}",
+  "noEpic": "No epic",
+  "barLabel": "{issue}, {phase}, {status}, {duration}"
 }
