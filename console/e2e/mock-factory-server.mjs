@@ -30,6 +30,12 @@ const approval = {
     source: "factory_report",
   },
 };
+// A second approval the approver e2e test decides, so the other tests keep the first one pending.
+const approvalTwo = {
+  ...approval,
+  id: "ap-2",
+  report: { ...approval.report, issue: "bd-5", summary: "Plan for bd-5" },
+};
 const record = {
   id: DONE_RUN,
   issue: "bd-1",
@@ -99,7 +105,10 @@ const board = {
   columns: {
     intake: [card("bd-9", "intake")],
     triage: [],
-    planning: [card("bd-2", "planning", { approvals: [approval] })],
+    planning: [
+      card("bd-2", "planning", { approvals: [approval] }),
+      card("bd-5", "planning", { approvals: [approvalTwo] }),
+    ],
     building: [
       card("bd-1", "building", { attempts: 1, lastRun: record }),
       card("bd-3", "building"),
@@ -108,7 +117,9 @@ const board = {
     done: [card("bd-0", "done")],
     canceled: [],
   },
-  approvals: [approval],
+  get approvals() {
+    return [approval, approvalTwo].filter((a) => a.status === "pending");
+  },
   problems: [],
   runs: [record],
 };
@@ -347,6 +358,109 @@ const sse = (response, chunks) => {
   response.end();
 };
 
+// The approver routes: the code ABCD2345 opens one session; the cookie is HttpOnly and the CSRF token comes in the body.
+const CODE = "ABCD2345";
+const COOKIE = "factory_approver";
+const approver = { secret: undefined, csrf: undefined, attempts: 5 };
+const cookieOf = (request) =>
+  String(request.headers.cookie ?? "")
+    .split(";")
+    .map((part) => part.trim().split("="))
+    .find(([name]) => name === COOKIE)?.[1];
+const readBody = (request) =>
+  new Promise((resolve) => {
+    let text = "";
+    request.on("data", (chunk) => (text += chunk));
+    request.on("end", () => {
+      try {
+        resolve(JSON.parse(text || "{}"));
+      } catch {
+        resolve({});
+      }
+    });
+  });
+const refuse = (response, status, error, extra = {}) =>
+  json(response, { error, message: error, ...extra }, status);
+const decisions = new Map();
+
+async function approverRoute(request, response, path) {
+  const [a, b, c] = path;
+  if (a === "approver" && !b)
+    return json(response, {
+      enabled: true,
+      locked: approver.secret === undefined,
+      ...(approver.secret
+        ? {
+            session: {
+              expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+            },
+          }
+        : {}),
+      channels: ["code"],
+    });
+  if (a === "approver" && b === "session" && request.method === "DELETE") {
+    if (cookieOf(request) === approver.secret) approver.secret = undefined;
+    response.writeHead(204, {
+      "set-cookie": `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/api/v1; Max-Age=0`,
+    });
+    return response.end();
+  }
+  if (a === "approver" && b === "session" && request.method === "POST") {
+    const body = await readBody(request);
+    if (body.code !== CODE) {
+      approver.attempts -= 1;
+      return refuse(response, 401, "bad_code", {
+        remaining: approver.attempts,
+      });
+    }
+    approver.secret = "e2e-session-secret";
+    approver.csrf = "e2e-csrf";
+    response.writeHead(200, {
+      "content-type": "application/json",
+      "set-cookie": `${COOKIE}=${approver.secret}; HttpOnly; SameSite=Strict; Path=/api/v1; Max-Age=28800`,
+    });
+    return response.end(
+      JSON.stringify({
+        csrf: approver.csrf,
+        expiresAt: new Date(Date.now() + 15 * 60_000).toISOString(),
+        credential: "session:e2e00001",
+      }),
+    );
+  }
+  if (a === "approvals" && c === "decide" && request.method === "POST") {
+    const body = await readBody(request);
+    const key = String(request.headers["idempotency-key"] ?? "");
+    if (!approver.secret || cookieOf(request) !== approver.secret)
+      return refuse(response, 401, "no_session");
+    if (request.headers["x-csrf-token"] !== approver.csrf)
+      return refuse(response, 403, "bad_csrf");
+    const item = [approval, approvalTwo].find((x) => x.id === b);
+    if (!item) return refuse(response, 404, "no_approval");
+    if (body.issue !== item.report.issue)
+      return refuse(response, 400, "issue_mismatch");
+    if (decisions.has(key)) return json(response, decisions.get(key));
+    if (item.status !== "pending")
+      return refuse(response, 409, "already_decided");
+    item.status = body.decision === "approve" ? "approved" : "rejected";
+    item.decidedAt = new Date().toISOString();
+    item.decidedBy = "person (console)";
+    item.channel = "console";
+    const answer = {
+      approval: {
+        id: item.id,
+        status: item.status,
+        decidedAt: item.decidedAt,
+        decidedBy: item.decidedBy,
+        channel: "console",
+      },
+      message: "Decided.",
+    };
+    decisions.set(key, answer);
+    return json(response, answer);
+  }
+  return json(response, { error: "Not found." }, 404);
+}
+
 const server = createServer((request, response) => {
   if (request.headers.authorization !== `Bearer ${TOKEN}`)
     return json(response, { error: "Unauthorized." }, 401);
@@ -356,6 +470,8 @@ const server = createServer((request, response) => {
     .split("/")
     .filter(Boolean);
   const [a, b, c] = path;
+  if (a === "approver" || a === "approvals")
+    return void approverRoute(request, response, path);
   if (a === "health")
     return json(response, {
       version: "v1",

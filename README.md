@@ -147,7 +147,7 @@ Limits: the runner runs with your user permissions. The OpenCode phase agents' p
 
 ## Factory Console (the board)
 
-`console/` is the Factory Console, the default board: a read-only view of the API with Now, Flow, Runs with a live log tail and trace, Ship, Insights, Activity, and epic and issue pages. It is a Next.js app in an npm workspace, and it is not part of the installed plugin. `factory serve` serves only the API, so run the Console beside it.
+`console/` is the Factory Console, the default board: a view of the API (and, after an unlock, an approvals UI) with Now, Flow, Runs with a live log tail and trace, Ship, Insights, Activity, and epic and issue pages. It is a Next.js app in an npm workspace, and it is not part of the installed plugin. `factory serve` serves only the API, so run the Console beside it.
 
 ```bash
 node dist/cli/factory.js serve --token-file .git/factory/serve.token   # or: factory serve ...
@@ -156,7 +156,7 @@ npm run opencode:sync   # compile, refresh OpenCode assets, build console (local
 npm run console         # production next start, http://localhost:4202
 ```
 
-The console proxies the API on the server, so the token never reaches the browser. Its UI cannot approve or reject yet; use `factory approve` or `factory reject` at a terminal.
+The console proxies the API on the server, so the token never reaches the browser. To decide approvals from the console, start `factory serve --approvals` at an interactive terminal, click the lock chip in the console header, and type the 8-character code that `serve` printed. The chip then shows how long the session lasts, and Approve and Reject appear on Now and on Flow cards waiting for approval; each decision asks you to type the issue ID. A reload of the page drops the page's session key, so lock and unlock again with a fresh code. Without `--approvals` the chip reads `Approvals off` and shows the command to run.
 
 The API can already decide approvals for a person, and only a person. Start it at an interactive terminal with `factory serve --approvals` (under a service manager, a pipe, or a phase run it stays read-only). It prints an 8-character unlock code on that terminal only. The code works once, for 5 minutes. Send it to `POST /api/v1/approver/session` to open the one approval session (15 minutes idle, 8 hours at most), then decide with `POST /api/v1/approvals/{id}/decide` (session cookie, `X-CSRF-Token`, `Idempotency-Key`, and the typed issue ID). A decision is refused while a run for that issue is active, and from any machine but this one unless you name its address with `--approve-from <address>`. The approver directory must be outside every checkout and unchanged while serving. See [docs/CONSOLE-APPROVALS.md](docs/CONSOLE-APPROVALS.md). See [console/README.md](console/README.md).
 
@@ -182,7 +182,7 @@ The unit tests mock the V2 host. To load `dist/` in a real OpenCode 2.4.4 or lat
 - `src/cli/factory.ts`: the `factory` command.
 - `src/install.ts` and `src/index.ts`: the asset installer and the plugin entry.
 - `pstack/`, `thermos/`, `opencode-workflow/`: skills, agents, and commands the plugin copies into the OpenCode config directory.
-- `console/`: the read-only Factory Console (the default board), a separate workspace. Check it with `npm run console:check` and `npm run console:build`.
+- `console/`: the Factory Console (the default board), a separate workspace. Check it with `npm run console:check` and `npm run console:build`.
 
 Runtime dependencies are `zod`, which checks `factory.json` and repro receipts, and `jsonc-parser`, which reads `opencode.jsonc`.
 

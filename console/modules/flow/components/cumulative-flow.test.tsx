@@ -36,7 +36,10 @@ test("is collapsed until opened, then loads the stats and shows the latest count
   render(<CumulativeFlow />);
   const toggle = screen.getByRole("button", { name: "Cumulative flow" });
   expect(toggle).toHaveAttribute("aria-expanded", "false");
-  expect(fetcher).not.toHaveBeenCalled();
+  // Only the approver lock state loads, not the stats.
+  expect(
+    fetcher.mock.calls.filter(([url]) => String(url).includes("stats")),
+  ).toHaveLength(0);
   fireEvent.click(toggle);
   expect(toggle).toHaveAttribute("aria-expanded", "true");
   const latest = await screen.findByTestId("cfd-latest");

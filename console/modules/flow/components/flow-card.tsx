@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useTranslations } from "next-intl";
 import type { Card } from "opencode-factory/api";
 
+import { DecideButtons } from "@/modules/approvals/components/decide-buttons";
 import { useLimits } from "@/lib/factory/queries";
 import { formatDuration } from "@/lib/factory/format";
 import { attemptsVariant, notableRunResult } from "@/lib/factory/status";
@@ -28,9 +29,10 @@ export function FlowCard({
 }) {
   const t = useTranslations("Flow");
   const limits = useLimits();
-  const pending = card.approvals.some(
+  const pendingApproval = card.approvals.find(
     (approval) => approval.status === "pending",
   );
+  const pending = pendingApproval !== undefined;
   const age = cardAgeSeconds(card, now);
   const lastResult = card.lastRun?.result;
   const showResult = notableRunResult(lastResult);
@@ -88,6 +90,11 @@ export function FlowCard({
           {card.title}
         </Text>
       </Box>
+      {pendingApproval && (
+        <Box px="sm" py={4}>
+          <DecideButtons approval={pendingApproval} runActive={running} />
+        </Box>
+      )}
     </Box>
   );
 }

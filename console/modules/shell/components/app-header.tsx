@@ -24,6 +24,7 @@ import Link from "next/link";
 import { useState, useTransition } from "react";
 
 import { setLocale } from "@/lib/i18n/actions";
+import { LockChip } from "@/modules/approvals/components/lock-chip";
 import { openCommandPalette } from "@/modules/command/components/command-palette";
 
 import { NotificationMenuItem } from "./attention-badge";
@@ -156,6 +157,7 @@ export function HeaderToolbar() {
   return (
     <Group gap="xs" wrap="nowrap" style={{ flexShrink: 0 }}>
       <PaletteTrigger />
+      <LockChip />
       <ConnectionIndicator />
       <OverflowMenu />
     </Group>

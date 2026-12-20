@@ -7,6 +7,7 @@ import { useState, type ReactNode } from "react";
 
 import { NuqsAdapter } from "nuqs/adapters/next/app";
 
+import { ApproverProvider } from "@/lib/factory/approver-context";
 import { LiveProvider } from "@/lib/factory/live";
 import { getQueryClient } from "@/lib/query/get-query-client";
 import { ANTD_COLOR_PRIMARY, cssVariablesResolver, theme } from "@/theme";
@@ -38,7 +39,9 @@ export function AppProviders({
       />
       <QueryClientProvider client={queryClient}>
         <NuqsAdapter>
-          <LiveProvider>{children}</LiveProvider>
+          <LiveProvider>
+            <ApproverProvider>{children}</ApproverProvider>
+          </LiveProvider>
         </NuqsAdapter>
       </QueryClientProvider>
     </MantineProvider>

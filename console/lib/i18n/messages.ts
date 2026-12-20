@@ -2,6 +2,7 @@ import type { AbstractIntlMessages } from "next-intl";
 
 import enActivity from "@/messages/en/Activity.json";
 import enApp from "@/messages/en/App.json";
+import enApprover from "@/messages/en/Approver.json";
 import enBreadcrumbs from "@/messages/en/Breadcrumbs.json";
 import enCommand from "@/messages/en/Command.json";
 import enCommon from "@/messages/en/Common.json";
@@ -20,6 +21,7 @@ import enShell from "@/messages/en/Shell.json";
 import enStatus from "@/messages/en/Status.json";
 import viActivity from "@/messages/vi/Activity.json";
 import viApp from "@/messages/vi/App.json";
+import viApprover from "@/messages/vi/Approver.json";
 import viBreadcrumbs from "@/messages/vi/Breadcrumbs.json";
 import viCommand from "@/messages/vi/Command.json";
 import viCommon from "@/messages/vi/Common.json";
@@ -42,6 +44,7 @@ export type Messages = AbstractIntlMessages;
 const en: Messages = {
   Activity: enActivity,
   App: enApp,
+  Approver: enApprover,
   Breadcrumbs: enBreadcrumbs,
   Command: enCommand,
   Common: enCommon,
@@ -63,6 +66,7 @@ const en: Messages = {
 const vi: Messages = {
   Activity: viActivity,
   App: viApp,
+  Approver: viApprover,
   Breadcrumbs: viBreadcrumbs,
   Command: viCommand,
   Common: viCommon,

@@ -57,13 +57,17 @@ A live indicator in the header shows the state of the event stream: live, reconn
 
 The count on the Now tab counts what needs a person, and the same count shows in the tab title and the favicon. Browser notifications are off until you turn them on from the header menu (the three-dot button). After you opt in and the browser grants permission, the console notifies on `approval.requested`, `run.stuck`, and `run.permission`. The choice is stored in the browser only.
 
-## Read-only
+## Approvals
 
-Phase 1 only reads. Approvals show up, but there are no approve or reject buttons. Decide with `factory approve` or `factory reject` at a terminal. Actions come in phase 2.
+The console reads by default. To decide approvals, start `factory serve --approvals` at an interactive terminal and click the lock chip in the header. Type the 8-character code `serve` printed there; it works once and expires in 5 minutes. After the unlock, Approve and Reject show on Now and on Flow cards waiting for approval. Each one asks you to type the issue ID and takes an optional note. Without `--approvals` the chip reads `Approvals off` and shows the command and the reason.
+
+- The session secret is an HttpOnly, SameSite=Strict cookie on `/api/factory`. The CSRF token stays in page memory, so a reload locks this tab; use "End session" and unlock with the new code.
+- If the console is not on `http://localhost:4202` or `http://127.0.0.1:4202`, `factory serve` refuses the unlock with `bad_origin` until it accepts that origin. The console sends the browser's own origin.
+- A decision is refused while a run for the issue is active, and `factory serve` accepts approvals from this machine only (unless started with `--approve-from`).
 
 ## How it works
 
-- `app/api/factory/[...path]/route.ts` forwards GET requests to an allowlist of `/api/v1` paths and adds the Bearer token. Anything else answers 404. See `lib/factory/proxy.ts`.
+- `app/api/factory/[...path]/route.ts` forwards GET requests to an allowlist of `/api/v1` paths and adds the Bearer token. Anything else answers 404. See `lib/factory/proxy.ts`. POST and DELETE go through `lib/factory/approver-proxy.ts`: only `approver/session` and `approvals/{id}/decide`, same-origin browser requests only, with the session cookie, `X-CSRF-Token`, and `Idempotency-Key` forwarded.
 - `lib/factory/live.tsx` opens one `EventSource` to the proxied stream. Each event patches or invalidates the matching TanStack Query queries (`lib/factory/events.ts`). A `resync` or a reconnect refetches everything.
 - Charts use `@mantine/charts`. API types come from `opencode-factory/api` and are imported as types only.
 - Issue text, logs, and plans are untrusted. They render as text, never as HTML.

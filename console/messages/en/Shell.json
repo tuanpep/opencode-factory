@@ -2,6 +2,6 @@
   "soon": "Not built yet.",
   "lastEvent": "Last event",
   "noEvents": "No events yet",
-  "readOnly": "Read-only. Decide with factory approve at a terminal.",
+  "readOnly": "Decide here after unlocking approvals, or with factory approve at a terminal.",
   "chords": "Go to: g then"
 }

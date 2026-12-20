@@ -75,3 +75,54 @@ test("an epic shows its waves and Ship shows its pull request", async ({
   await page.goto("/ship");
   await expect(page.getByTestId("ship-row")).toBeVisible();
 });
+
+test("unlock with the terminal code, then approve from Now", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const chip = page.getByTestId("lock-chip");
+  await expect(chip).toHaveAttribute("data-state", "locked");
+  const group = page.getByRole("group", { name: "Quyết định bd-5" });
+  await expect(group.getByRole("button", { name: "Duyệt" })).toBeDisabled();
+
+  // A wrong code shows the attempts left.
+  await chip.click();
+  const code = page.getByLabel(/Mã từ terminal/);
+  await code.fill("WRONG123");
+  await page.getByRole("button", { name: "Mở khóa", exact: true }).click();
+  await expect(page.getByTestId("unlock-error")).toContainText("Sai mã");
+
+  // The right code opens the session; the secret is an HttpOnly cookie, the CSRF token stays in memory.
+  await code.fill("ABCD2345");
+  await page.getByRole("button", { name: "Mở khóa", exact: true }).click();
+  await expect(chip).toHaveAttribute("data-state", "unlocked");
+  const cookies = await page.context().cookies();
+  const session = cookies.find((c) => c.name === "factory_approver");
+  expect(session?.httpOnly).toBe(true);
+  expect(session?.sameSite).toBe("Strict");
+  expect(session?.path).toBe("/api/factory");
+  expect(await page.evaluate(() => document.cookie)).not.toContain(
+    "factory_approver",
+  );
+  expect(
+    await page.evaluate(() =>
+      JSON.stringify([
+        Object.entries(localStorage),
+        Object.entries(sessionStorage),
+      ]),
+    ),
+  ).not.toContain("e2e-csrf");
+
+  // Typing the issue ID is required before the decision goes out.
+  await group.getByRole("button", { name: "Duyệt", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Duyệt bd-5" });
+  const confirm = dialog.getByRole("button", { name: "Duyệt", exact: true });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByLabel(/Gõ bd-5/).fill("bd-5");
+  await confirm.click();
+  await expect(dialog.getByText("Đã duyệt từ console.")).toBeVisible();
+  await dialog.getByRole("button", { name: "Đóng" }).click();
+  await expect(
+    page.getByRole("group", { name: "Quyết định bd-5" }),
+  ).toHaveCount(0);
+});
