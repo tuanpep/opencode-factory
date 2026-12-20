@@ -13,6 +13,7 @@ import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, H
 import { createSessionLog } from './session-log.ts'
 import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
 import { phaseEnvironment } from './run-env.ts'
+import { holdoutReach } from './holdout.ts'
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.ts'
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.ts'
 import { sanitizeIssueText } from './untrusted.ts'
@@ -483,6 +484,11 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       appendFactoryEvent(directory, { at: now().toISOString(), issue: issueID, session: 'runner', agent: 'runner', source: 'runner', phase, outcome: 'not-ready', reason })
       throw new Error(`${issueID} is not ready to build: ${reason} Nothing started.`)
     }
+  }
+  if (config.holdout) {
+    const toplevel = runGit(directory, ['rev-parse', '--show-toplevel'], { timeout: 10000 }).trim() || directory
+    const reach = holdoutReach(config.holdout, toplevel, workdir)
+    if (reach) throw new Error(`${issueID} cannot run: ${reach} The building agent could read the holdout tests. Nothing started.`)
   }
   // A run of this issue whose Factory process died is recorded (and its runner stopped) before a new one starts.
   recoverOrphanRuns(directory, { now })

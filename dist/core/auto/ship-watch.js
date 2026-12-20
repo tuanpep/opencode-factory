@@ -3,6 +3,7 @@ import { describeShip, failedCheckLogs, realGh, realGitNet, refreshShip, shipDon
 import { commandEnv, runCommand } from '../stations.js';
 import { appendFactoryEvent } from '../state.js';
 import { errorMessage } from '../types.js';
+import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.js';
 import { checkedOutBranches, mergeInto, moveBranch, mustGit, resetIntegration, revParse, runGit } from '../worktree.js';
 import { realAutoBeads, autoActor, readAutoState, saveAutoState, commandNotFound, describeAuto } from './epic-state.js';
 /** The pull request body: the epic, each child and the commit it landed as, and the check that gated every merge. */
@@ -163,6 +164,24 @@ export async function syncWithBase({ directory, toplevel, state, config, git, ru
             return skip(`\`${integrate.join(' ')}\` could not find a program in ${state.integration}.`);
         if (check.exit !== 0) {
             const output = `\`${integrate.join(' ')}\`${check.timedOut ? ' timed out' : ` exited ${check.exit ?? 'none'}`}:\n${check.output.slice(-1500)}`;
+            shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit });
+            return { kind: 'check-failed', base: baseCommit, output };
+        }
+    }
+    if (config.holdout) {
+        let holdout;
+        try {
+            holdout = resolveHoldout(config.holdout, toplevel);
+        }
+        catch (error) {
+            return skip(errorMessage(error));
+        }
+        const result = await run(holdout.command, { ...options, env: { ...options.env, ...holdout.env } });
+        if (!result.timedOut && commandNotFound(result))
+            return skip(`the holdout command could not find a program in ${state.integration}.`);
+        if (result.exit !== 0) {
+            log(`${state.epic}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`);
+            const output = holdoutFinding(holdoutFailureCount(result.output));
             shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit });
             return { kind: 'check-failed', base: baseCommit, output };
         }

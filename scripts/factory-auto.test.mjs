@@ -521,6 +521,54 @@ test('a merged result that fails the integrate check goes back, then waits after
   }
 })
 
+// A holdout directory beside the repository: it fails when the merged result has bad.txt, and prints a secret marker.
+function holdoutProject(directory) {
+  const holdout = join(dirname(directory), 'repo-holdout')
+  mkdirSync(holdout)
+  writeFileSync(join(holdout, 'hold.js'), "if (require('fs').existsSync('bad.txt')) { console.log('not ok - HOLDOUT-SECRET-MARKER checks the cart'); console.log('not ok - second'); process.exit(1) }\n")
+  return holdout
+}
+
+test('a failing holdout holds the merge and leaks nothing from the holdout, a passing one merges', async () => {
+  const { directory, git, cleanup } = project()
+  try {
+    holdoutProject(directory)
+    const beads = memoryBeads(epicIssues([
+      { id: 'ep.1', title: 'Bad', description: 'Files: bad.txt' },
+      { id: 'ep.2', title: 'Good', description: 'Files: good.txt' },
+    ]))
+    const config = configFor({ maxMergeAttempts: 1, holdout: { command: ['node', '{holdout}/hold.js'], path: '../repo-holdout' } })
+    const runPhase = fakeAgent(beads, (workdir, issue) => writeFileSync(join(workdir, issue === 'ep.1' ? 'bad.txt' : 'good.txt'), 'x\n'))
+    const lines = []
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    const state = readAutoState(directory, 'ep')
+    assert.match(state.children['ep.1'].hold, /failed to merge 1 time/)
+    assert.ok(state.children['ep.2'].merged, 'the passing child merges')
+    assert.equal(git('ls-tree', '--name-only', 'factory/ep').includes('bad.txt'), false)
+    assert.ok(beads.db.get('ep.1').labels.includes('factory:building'))
+    assert.match(JSON.stringify(readFactoryEvents(directory)), /holdout checks failed \(2\)/)
+    for (const [name, text] of [['events', JSON.stringify(readFactoryEvents(directory))], ['beads', JSON.stringify([...beads.db.values()])], ['state', JSON.stringify(state)]]) {
+      assert.equal(text.includes('HOLDOUT-SECRET-MARKER'), false, `${name} carries no holdout text`)
+    }
+    assert.ok(lines.some((line) => line.includes('HOLDOUT-SECRET-MARKER')), 'the output tail reaches the auto log only')
+  } finally {
+    cleanup()
+  }
+})
+
+test('a holdout inside the repository stops the plan', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+    const config = configFor({ holdout: { command: ['node', '{holdout}/hold.js'], path: 'holdout' } })
+    const preview = await previewEpic(directory, 'ep', { beads, config })
+    assert.match(preview.text, /holdout\.path \(holdout\) is inside the repository/)
+  } finally {
+    cleanup()
+  }
+})
+
 test('an epic blocked by another open epic names its blocker in the plan and after a run', async () => {
   const { directory, cleanup } = project()
   try {

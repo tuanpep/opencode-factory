@@ -49,6 +49,8 @@ export interface FactoryConfig {
   runEnv: RunEnvPolicy
   /** The check `factory auto` runs on each merged result before it moves the epic branch. */
   integrate?: string[] | undefined
+  /** Tests outside the repository that the building agent never sees; run after `integrate` on each merged result. */
+  holdout?: { command: string[]; path: string } | undefined
   /** Epic children building at once under `factory auto`, each in its own worktree. */
   autoConcurrency: number
   /**
@@ -202,6 +204,10 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
     runEnv: orDefault(z.enum(['scrub', 'allowlist'], { error: `${path} runEnv must be "scrub" or "allowlist".` }), 'scrub'),
     integrate: argv(path, 'integrate').optional(),
+    holdout: z.object({
+      command: argv(path, 'holdout.command'),
+      path: z.string({ error: `${path} holdout.path must be a directory outside the repository.` }).min(1, { error: `${path} holdout.path must be a directory outside the repository.` }),
+    }, { error: `${path} holdout must be { "command": [...], "path": "../repo-holdout" }.` }).optional(),
     autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
     maxRuns: integer(path, 'maxRuns', 1, 64, 2),
     maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),

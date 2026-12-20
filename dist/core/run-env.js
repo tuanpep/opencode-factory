@@ -16,6 +16,11 @@ export function phaseEnvironment(env, policy, passNames = []) {
     for (const [name, value] of Object.entries(env)) {
         if (value === undefined)
             continue;
+        // The holdout path is for the holdout command alone; no phase run ever inherits it.
+        if (name === 'FACTORY_HOLDOUT') {
+            removed.push(name);
+            continue;
+        }
         if (pass.has(name) || (policy === 'allowlist' ? isAllowed(name) : !isDenied(name)))
             kept[name] = value;
         else

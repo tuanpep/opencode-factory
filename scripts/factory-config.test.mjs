@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { holdoutReach, resolveHoldout } from '../dist/core/holdout.js'
+import { phaseEnvironment } from '../dist/core/run-env.js'
 import { DEFAULT_HARD_GUARDED_PATHS, parseFactoryConfig, readFactoryConfig, resolveHardGuardedPaths, uncommittedConfigNote, withConfigNote } from '../dist/core/config.js'
 
 function repo(config) {
@@ -57,4 +59,37 @@ test('hardGuardedPaths defaults, extends the defaults, and drops one only with a
   assert.deepEqual(parse({ hardGuardedPaths: ['!.beads/**', 'deploy/**'] }).hardGuardedPaths, ['.github/workflows/**', '.github/actions/**', 'factory.json', '.opencode/**', 'deploy/**'])
   assert.deepEqual(resolveHardGuardedPaths(['.opencode/**', 'x/**', 'x/**']).filter((entry) => entry === '.opencode/**' || entry === 'x/**'), ['.opencode/**', 'x/**'], 'entries are not repeated')
   assert.throws(() => parse({ hardGuardedPaths: 'deploy/**' }), /hardGuardedPaths must list path globs/)
+})
+
+test('holdout: the path must sit outside the repository and the worktree root, and {holdout} is substituted', () => {
+  const root = mkdtempSync(join(tmpdir(), 'factory-holdout-'))
+  const repo = join(root, 'repo')
+  mkdirSync(repo)
+  try {
+    const parse = (holdout) => parseFactoryConfig(JSON.stringify({ test: ['t', '{test}'], holdout }), {}).holdout
+    const outside = parse({ command: ['npm', 'run', 'holdout', '--', '{holdout}'], path: '../repo-holdout' })
+    const resolved = resolveHoldout(outside, repo)
+    assert.equal(resolved.path, join(root, 'repo-holdout'))
+    assert.deepEqual(resolved.command, ['npm', 'run', 'holdout', '--', join(root, 'repo-holdout')])
+    assert.equal(resolved.env.FACTORY_HOLDOUT, resolved.path)
+    assert.throws(() => resolveHoldout(parse({ command: ['x'], path: 'holdout' }), repo), /inside the repository/)
+    assert.throws(() => resolveHoldout(parse({ command: ['x'], path: '.' }), repo), /inside the repository/)
+    assert.throws(() => resolveHoldout(parse({ command: ['x'], path: '../repo-factory/h' }), repo), /inside the worktree root/)
+    assert.throws(() => resolveHoldout(parse({ command: ['x'], path: '..' }), repo), /contains the repository/)
+    assert.throws(() => parse({ command: [], path: 'x' }), /holdout\.command/)
+    assert.throws(() => parse({ command: ['x'] }), /holdout/)
+    assert.equal(parse(undefined), undefined)
+    // A tracked symlink into the holdout stops a phase from starting; an ordinary tree passes.
+    mkdirSync(join(root, 'repo-holdout'))
+    assert.equal(holdoutReach(outside, repo, repo), undefined)
+    execFileSync('git', ['init', '-q', repo])
+    symlinkSync('../repo-holdout', join(repo, 'peek'))
+    execFileSync('git', ['add', '-A'], { cwd: repo })
+    assert.match(holdoutReach(outside, repo, repo), /peek is a symlink into the holdout path/)
+    assert.equal(holdoutReach(outside, repo, join(root, 'repo-holdout')) !== undefined, true)
+    assert.equal(phaseEnvironment({ FACTORY_HOLDOUT: '/x', PATH: '/bin' }, 'allowlist').env.FACTORY_HOLDOUT, undefined)
+    assert.equal(phaseEnvironment({ FACTORY_HOLDOUT: '/x' }, 'scrub', ['FACTORY_HOLDOUT']).env.FACTORY_HOLDOUT, undefined)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
 })

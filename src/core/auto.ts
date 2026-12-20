@@ -12,6 +12,7 @@ import { shipDone } from './ship.ts'
 import { runCommand } from './stations.ts'
 import { appendFactoryEvent, factoryStatePath } from './state.ts'
 import { errorMessage, type BeadsIssue, type Clock } from './types.ts'
+import { resolveHoldout } from './holdout.ts'
 import { checkRefName, checkedOutBranches, epicBranch, matchesAny, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.ts'
 import { type AutoState, type AutoBeads, realAutoBeads, type AutoDeps, MAX_TICK_FAILURES, tickBackoffSeconds, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, type Blocker, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, type Runtime, save, describeAuto, releasesPath, autoReleaseCommand } from './auto/epic-state.ts'
 import { type TickResult, autoTick } from './auto/schedule.ts'
@@ -99,6 +100,13 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
   if ((!swarm.swarmable || swarm.errors?.length) && !resumeOnly) problems.push(`Beads says the epic cannot run in parallel: ${(swarm.errors ?? ['not swarmable']).join('; ')}`)
   if (!config.runner) problems.push(`${config.path} has no runner. Add "runner": "opencode" (or a command) and commit it.`)
   if (!config.integrate) problems.push(`${config.path} has no integrate command. Add one, for example "integrate": ["npm", "run", "check"], and commit it: the merge queue runs it on every merged result.`)
+  if (config.holdout) {
+    try {
+      resolveHoldout(config.holdout, runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory)
+    } catch (error) {
+      problems.push(errorMessage(error))
+    }
+  }
   if (!open.length && !unlanded) problems.push(`${epic} has no open child issues.`)
   for (const child of open) {
     const phase = phaseOf(child.labels)

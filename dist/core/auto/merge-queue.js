@@ -5,6 +5,7 @@ import { commandEnv } from '../stations.js';
 import { appendFactoryEvent } from '../state.js';
 import { errorMessage } from '../types.js';
 import { addWorktree, changedFiles, checkedOutBranches, commitAll, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit } from '../worktree.js';
+import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.js';
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './guards.js';
 import { AUTO_AGENT, autoActor, commandNotFound, setupWarning, save, hold, autoReleaseCommand } from './epic-state.js';
 // ---- merge queue ------------------------------------------------------------------------------------------------
@@ -86,6 +87,23 @@ export async function mergeChild(rt, id) {
     }
     if (check.exit !== 0) {
         return sendBack(rt, state, child, approval, closed, `The merged result fails \`${integrate.join(' ')}\`${check.timedOut ? ' (timed out)' : ` (exit ${check.exit ?? 'none'})`}. Factory merged ${state.branch} into this worktree; make the combined code pass. Output tail:\n${check.output.slice(-1500)}`, 'merge', tip);
+    }
+    if (rt.config.holdout) {
+        let holdout;
+        try {
+            holdout = resolveHoldout(rt.config.holdout, rt.toplevel);
+        }
+        catch (error) {
+            return hold(rt, child, errorMessage(error));
+        }
+        const result = await rt.runCommand(holdout.command, { ...options, env: { ...options.env, ...holdout.env } });
+        if (!result.timedOut && commandNotFound(result))
+            return hold(rt, child, `the holdout command could not find a program in ${state.integration} (${result.exit === 127 ? 'exit 127' : 'not found'}). Then run ${autoReleaseCommand(state.epic, id)}.`);
+        if (result.exit !== 0) {
+            // The tail goes to the auto log only. Prompts, events, holds, and Beads get the count.
+            rt.log(`${id}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`);
+            return sendBack(rt, state, child, approval, closed, holdoutFinding(holdoutFailureCount(result.output)), 'merge', tip);
+        }
     }
     const merged = mustGit(state.integration, ['rev-parse', 'HEAD']).trim();
     if (!moveBranch(rt.toplevel, state.branch, merged, tip)) {

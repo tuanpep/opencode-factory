@@ -31,6 +31,11 @@ export interface FactoryConfig {
     runEnv: RunEnvPolicy;
     /** The check `factory auto` runs on each merged result before it moves the epic branch. */
     integrate?: string[] | undefined;
+    /** Tests outside the repository that the building agent never sees; run after `integrate` on each merged result. */
+    holdout?: {
+        command: string[];
+        path: string;
+    } | undefined;
     /** Epic children building at once under `factory auto`, each in its own worktree. */
     autoConcurrency: number;
     /**

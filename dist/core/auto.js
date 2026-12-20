@@ -12,6 +12,7 @@ import { shipDone } from './ship.js';
 import { runCommand } from './stations.js';
 import { appendFactoryEvent, factoryStatePath } from './state.js';
 import { errorMessage } from './types.js';
+import { resolveHoldout } from './holdout.js';
 import { checkRefName, checkedOutBranches, epicBranch, matchesAny, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.js';
 import { realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand } from './auto/epic-state.js';
 import { autoTick } from './auto/schedule.js';
@@ -52,6 +53,14 @@ export async function previewEpic(directory, epic, deps = {}) {
         problems.push(`${config.path} has no runner. Add "runner": "opencode" (or a command) and commit it.`);
     if (!config.integrate)
         problems.push(`${config.path} has no integrate command. Add one, for example "integrate": ["npm", "run", "check"], and commit it: the merge queue runs it on every merged result.`);
+    if (config.holdout) {
+        try {
+            resolveHoldout(config.holdout, runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory);
+        }
+        catch (error) {
+            problems.push(errorMessage(error));
+        }
+    }
     if (!open.length && !unlanded)
         problems.push(`${epic} has no open child issues.`);
     for (const child of open) {
