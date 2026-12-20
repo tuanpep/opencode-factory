@@ -1,4 +1,5 @@
 import { type FactoryConfig } from '../config.ts';
+import { type RunSlots } from '../slots.ts';
 import { type GitNet, type ShipState } from '../ship.ts';
 import { runCommand } from '../stations.ts';
 import { type Clock } from '../types.ts';
@@ -46,6 +47,8 @@ export interface SyncDeps {
      * integration worktree and the branch moves with compare-and-swap.
      */
     inPlace?: string;
+    /** The machine's run slots; tests pass their own pool. */
+    slots?: RunSlots;
 }
 /**
  * Brings the epic branch up to date with the pull request's base before a push: fetch the base, and when the epic
@@ -53,7 +56,7 @@ export interface SyncDeps {
  * branch with compare-and-swap. A clean merge that passes ships without an agent; a conflict or a failing check goes
  * to a fix round. Factory never pushes or moves the base itself.
  */
-export declare function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log, inPlace }: SyncDeps): Promise<BaseSync>;
+export declare function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log, inPlace, slots }: SyncDeps): Promise<BaseSync>;
 /** The pull request's state before pushing a new commit: what the last read saw no longer describes it. */
 export declare function reopened(ship: ShipState | undefined): ShipState | undefined;
 /** Records what the base sync found on the pull request: a conflict or a failing base merge makes it wait for a fix. */

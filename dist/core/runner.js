@@ -18,6 +18,7 @@ import { phaseEnvironment } from './run-env.js';
 import { approverDir } from './approver.js';
 import { holdoutReach, resolveHoldoutPath } from './holdout.js';
 import { containerArgs, containerEnvNames, decideContainer, probeContainer, wrapContainer, CONTAINER_CONFIG_HOME } from './container.js';
+import { decideLimits, probeLimiter, wrapLimits } from './limits.js';
 import { bwrapArgs, decideSandbox, prepareRefPaths, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand } from './sandbox.js';
 import { currentBranchRef, describeProblems, findMovedRefs, looseSiblings, ownGitDir, restoreRefs, snapshotRefs } from './refs.js';
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.js';
@@ -337,13 +338,13 @@ export function recoverOrphanRuns(directory, { now = () => new Date(), kill = ki
     return recovered;
 }
 const fill = (command, values) => command.map((part) => part.replace(/\{(prompt|promptFile|issue|phase|directory|agent)\}/g, (_, key) => values[key]));
-export async function spawnRunner(runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, ...slots }) {
+export async function spawnRunner(runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, limitPrefix, ...slots }) {
     const native = runner.host === 'opencode';
     const live = native && activity ? createActivityWriter(activity.path, activity.run) : undefined;
     const onEvent = live ? (event) => live.update((current, now) => applyRunEvent(current, event, now)) : undefined;
     const events = native ? createSessionLog(logPath, eventsPath ?? logPath.replace(/\.log$/, '.events.jsonl'), onSession, onEvent) : undefined;
     const command = fill(runner.command, slots);
-    const { exit, timedOut, error } = await spawnGroup(wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command, {
+    const { exit, timedOut, error } = await spawnGroup(wrapLimits(limitPrefix, wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command), {
         cwd: slots.directory,
         env,
         timeoutSeconds,
@@ -425,7 +426,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     }
     const sandbox = decideSandbox(config.sandbox, overrides.sandboxProbe ?? probeBwrap);
     const container = decideContainer(config.sandbox, overrides.containerProbe ?? ((sandboxConfig) => probeContainer({ engine: sandboxConfig.engine, image: sandboxConfig.image ?? '' })));
-    const refused = sandbox.refuse ?? container.refuse;
+    // The container engine takes the numbers itself; every other run is wrapped by systemd-run or prlimit.
+    const limits = container.mode === 'container' ? { limiter: 'none' } : decideLimits(config.limits, overrides.limiterProbe ?? probeLimiter);
+    const refused = sandbox.refuse ?? container.refuse ?? limits.refuse;
     if (refused)
         throw new Error(`${issueID} cannot run: ${refused} Nothing started.`);
     // A run of this issue whose Factory process died is recorded (and its runner stopped) before a new one starts.
@@ -485,6 +488,8 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand(),
             ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
         };
+        if (limits.warning)
+            appendFileSync(logPath, `factory: ${limits.warning}\n`);
         let sandboxArgs;
         let wrap;
         const ownBranch = currentBranchRef(workdir);
@@ -533,6 +538,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
                     holdout, approverDir: approverDir(env), envNames: names,
                     // The Factory package is read-only inside the image; its Node is the image's.
                     readOnly: [PACKAGE_ROOT, ...config.sandbox.readOnly], readWrite: config.sandbox.readWrite,
+                    ...(config.limits.pids !== undefined ? { pidsLimit: config.limits.pids } : {}),
+                    ...(config.limits.memoryMB !== undefined ? { memoryMB: config.limits.memoryMB } : {}),
+                    ...(config.limits.cpus !== undefined ? { cpus: config.limits.cpus } : {}),
                     fixedEnv: { FACTORY_CLI: `node "${CLI_PATH}"`, ...(runEnv.OPENCODE_CONFIG_DIR ? { OPENCODE_CONFIG_DIR: `${CONTAINER_CONFIG_HOME}/opencode` } : {}) },
                 });
                 const engine = container.engine;
@@ -557,6 +565,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
             ...(sandboxArgs ? { sandboxArgs } : {}),
             ...(wrap ? { wrap } : {}),
+            ...(limits.prefix ? { limitPrefix: limits.prefix } : {}),
         });
         const used = container.mode === 'container' ? 'container' : 'none';
         const why = config.sandbox.mode === 'container' ? container.reason : sandbox.reason;

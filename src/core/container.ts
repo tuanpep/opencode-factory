@@ -38,6 +38,9 @@ export interface ContainerOptions {
   uid?: number
   gid?: number
   pidsLimit?: number
+  /** Memory in MiB (`--memory <n>m`) and CPUs (`--cpus <n>`) from `limits`. */
+  memoryMB?: number
+  cpus?: number
   exists?: (path: string) => boolean
   list?: (path: string) => string[]
 }
@@ -68,11 +71,13 @@ const listOnDisk = (path: string): string[] => {
  * order here is for the reader: read-only mounts of the common Git directory, then the writable parts of it.
  */
 export function containerArgs(options: ContainerOptions): string[] {
-  const { engine, image, network = 'full', worktree, gitCommonDir, branch, channelDir, store, configDir, holdout, approverDir, readOnly = [], readWrite = [], envNames = [], fixedEnv = {}, pidsLimit = 512, exists = existsSync, list = listOnDisk } = options
+  const { engine, image, network = 'full', worktree, gitCommonDir, branch, channelDir, store, configDir, holdout, approverDir, readOnly = [], readWrite = [], envNames = [], fixedEnv = {}, pidsLimit = 512, memoryMB, cpus, exists = existsSync, list = listOnDisk } = options
   const gitDir = options.gitDir ?? gitCommonDir
   const uid = options.uid ?? process.getuid?.() ?? 1000
   const gid = options.gid ?? process.getgid?.() ?? 1000
-  const args = ['run', '--rm', '--init', '-i', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp', '--pids-limit', String(pidsLimit)]
+  const args = ['run', '--rm', '--init', '-i', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--read-only', '--tmpfs', '/tmp', '--pids-limit', String(Math.ceil(pidsLimit))]
+  if (memoryMB !== undefined) args.push('--memory', `${Math.ceil(memoryMB)}m`)
+  if (cpus !== undefined) args.push('--cpus', String(Math.round(cpus * 100) / 100))
   args.push('--network', network === 'none' ? 'none' : 'bridge', '--user', `${uid}:${gid}`)
   // Rootless Podman maps the user's own id to itself, so files the run writes belong to the user on the host.
   if (engine === 'podman') args.push('--userns', 'keep-id')

@@ -1,4 +1,5 @@
 import { readFactoryConfig } from '../config.js';
+import { machineRunSlots } from '../slots.js';
 import { describeShip, failedCheckLogs, readReviewThreads, realGh, realGitNet, refreshShip, shipDone, shipEpic, shipNeedsFix } from '../ship.js';
 import { injectionFlags, sanitizeIssueText } from '../untrusted.js';
 import { commandEnv, runCommand } from '../stations.js';
@@ -72,7 +73,7 @@ export async function shipAuto(directory, epic, { intervalSeconds = 15, signal, 
             resolve();
         }, { once: true });
     });
-    const syncDeps = { directory, toplevel, state, config, git: deps.gitNet ?? realGitNet, runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log }), now, log };
+    const syncDeps = { directory, toplevel, state, config, git: deps.gitNet ?? realGitNet, runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log }), now, log, ...(deps.slots ? { slots: deps.slots } : {}) };
     // Push the epic branch, open the pull request, and turn auto-merge on (again: GitHub may drop it when a fix round or
     // a base merge pushes), pinned to the pushed commit.
     const push = async (previous) => {
@@ -132,7 +133,7 @@ export async function shipAuto(directory, epic, { intervalSeconds = 15, signal, 
  * branch with compare-and-swap. A clean merge that passes ships without an agent; a conflict or a failing check goes
  * to a fix round. Factory never pushes or moves the base itself.
  */
-export async function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log, inPlace }) {
+export async function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log, inPlace, slots }) {
     const ship = config.ship;
     const base = state.baseRef;
     const dir = inPlace ?? state.integration;
@@ -164,62 +165,69 @@ export async function syncWithBase({ directory, toplevel, state, config, git, ru
     const shipEvent = (outcome, reason, extra = {}) => appendFactoryEvent(directory, {
         at: now().toISOString(), issue: state.epic, ...autoActor, source: 'ship', outcome, reason: reason.slice(0, 1000), ...(state.ship?.pr ? { url: state.ship.pr.url, pr: state.ship.pr.number } : {}), ...extra,
     });
-    if (inPlace)
-        startedAt = tip;
-    else
-        resetIntegration(toplevel, state.integration, tip);
-    const merge = mergeInto(dir, baseCommit, `Merge ${base} into ${state.branch}`);
-    if (!merge.ok) {
-        const files = merge.conflicts.length ? merge.conflicts : [merge.output.split('\n')[0] ?? 'unknown'];
-        shipEvent('ship-base-conflict', `Merging ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} conflicts in: ${files.slice(0, 10).join(', ')}.`, { commit: baseCommit });
-        return { kind: 'conflict', base: baseCommit, files };
-    }
-    const options = { cwd: dir, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds };
-    if (config.setup) {
-        const setup = await run(config.setup, options);
-        if (setup.exit !== 0)
-            return skip(`the setup command failed in ${dir}: ${setup.output.slice(-300)}`);
-    }
-    const integrate = config.integrate ?? [];
-    if (integrate.length) {
-        const check = await run(integrate, options);
-        if (!check.timedOut && commandNotFound(check))
-            return skip(`\`${integrate.join(' ')}\` could not find a program in ${dir}.`);
-        if (check.exit !== 0) {
-            undo();
-            const output = `\`${integrate.join(' ')}\`${check.timedOut ? ' timed out' : ` exited ${check.exit ?? 'none'}`}:\n${check.output.slice(-1500)}`;
-            shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit });
-            return { kind: 'check-failed', base: baseCommit, output };
+    // The checks run agent-written code, so the merge takes a run slot like a phase run. With every slot busy it waits for
+    // the next pass: the branch is still behind its base, so the sync is tried again.
+    const release = config.setup || config.integrate?.length || config.holdout ? (slots ?? machineRunSlots(config)).tryAcquire(`${state.epic} integrate`) : () => { };
+    if (!release)
+        return { kind: 'skipped', reason: 'every run slot is busy; it waits for one' };
+    return (async () => {
+        if (inPlace)
+            startedAt = tip;
+        else
+            resetIntegration(toplevel, state.integration, tip);
+        const merge = mergeInto(dir, baseCommit, `Merge ${base} into ${state.branch}`);
+        if (!merge.ok) {
+            const files = merge.conflicts.length ? merge.conflicts : [merge.output.split('\n')[0] ?? 'unknown'];
+            shipEvent('ship-base-conflict', `Merging ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} conflicts in: ${files.slice(0, 10).join(', ')}.`, { commit: baseCommit });
+            return { kind: 'conflict', base: baseCommit, files };
         }
-    }
-    if (config.holdout) {
-        let holdout;
-        try {
-            holdout = resolveHoldout(config.holdout, toplevel);
+        const options = { cwd: dir, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds };
+        if (config.setup) {
+            const setup = await run(config.setup, options);
+            if (setup.exit !== 0)
+                return skip(`the setup command failed in ${dir}: ${setup.output.slice(-300)}`);
         }
-        catch (error) {
-            return skip(errorMessage(error));
+        const integrate = config.integrate ?? [];
+        if (integrate.length) {
+            const check = await run(integrate, options);
+            if (!check.timedOut && commandNotFound(check))
+                return skip(`\`${integrate.join(' ')}\` could not find a program in ${dir}.`);
+            if (check.exit !== 0) {
+                undo();
+                const output = `\`${integrate.join(' ')}\`${check.timedOut ? ' timed out' : ` exited ${check.exit ?? 'none'}`}:\n${check.output.slice(-1500)}`;
+                shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit });
+                return { kind: 'check-failed', base: baseCommit, output };
+            }
         }
-        const result = await run(holdout.command, { ...options, env: { ...options.env, ...holdout.env } });
-        if (!result.timedOut && commandNotFound(result))
-            return skip(`the holdout command could not find a program in ${dir}.`);
-        if (result.exit !== 0) {
-            undo();
-            log(`${state.epic}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`);
-            const output = holdoutFinding(holdoutFailureCount(result.output));
-            shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit });
-            return { kind: 'check-failed', base: baseCommit, output };
+        if (config.holdout) {
+            let holdout;
+            try {
+                holdout = resolveHoldout(config.holdout, toplevel);
+            }
+            catch (error) {
+                return skip(errorMessage(error));
+            }
+            const result = await run(holdout.command, { ...options, env: { ...options.env, ...holdout.env } });
+            if (!result.timedOut && commandNotFound(result))
+                return skip(`the holdout command could not find a program in ${dir}.`);
+            if (result.exit !== 0) {
+                undo();
+                log(`${state.epic}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`);
+                const output = holdoutFinding(holdoutFailureCount(result.output));
+                shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit });
+                return { kind: 'check-failed', base: baseCommit, output };
+            }
         }
-    }
-    const merged = mustGit(dir, ['rev-parse', 'HEAD']).trim();
-    if (!inPlace && !moveBranch(toplevel, state.branch, merged, tip))
-        return skip(`${state.branch} moved during the merge.`);
-    if (inPlace)
-        noteRefMove(inPlace);
-    const reason = `Merged ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} at ${merged.slice(0, 12)}${integrate.length ? `; \`${integrate.join(' ')}\` passed on the result` : ''}.`;
-    shipEvent('ship-base-merged', reason, { commit: merged });
-    log(`${state.epic}: ${reason}`);
-    return { kind: 'merged', base: baseCommit, commit: merged };
+        const merged = mustGit(dir, ['rev-parse', 'HEAD']).trim();
+        if (!inPlace && !moveBranch(toplevel, state.branch, merged, tip))
+            return skip(`${state.branch} moved during the merge.`);
+        if (inPlace)
+            noteRefMove(inPlace);
+        const reason = `Merged ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} at ${merged.slice(0, 12)}${integrate.length ? `; \`${integrate.join(' ')}\` passed on the result` : ''}.`;
+        shipEvent('ship-base-merged', reason, { commit: merged });
+        log(`${state.epic}: ${reason}`);
+        return { kind: 'merged', base: baseCommit, commit: merged };
+    })().finally(release);
 }
 /** The pull request's state before pushing a new commit: what the last read saw no longer describes it. */
 export function reopened(ship) {

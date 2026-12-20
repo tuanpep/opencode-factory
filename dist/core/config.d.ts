@@ -1,4 +1,5 @@
 import type { RunEnvPolicy } from './run-env.ts';
+import { type LimitsConfig } from './limits.ts';
 import { type SandboxConfig } from './sandbox.ts';
 export declare const CONFIG_PATHS: readonly ['factory.json', '.opencode/factory.json'];
 export declare const CONFIG_PATH: "factory.json";
@@ -62,6 +63,8 @@ export interface FactoryConfig {
     autoApprove: boolean;
     /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
     sandbox: SandboxConfig;
+    /** Memory, CPU, and process caps for each run (of-gci.4). Absent entries are not limited. */
+    limits: LimitsConfig;
     /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
     ship?: ShipConfig | undefined;
 }
@@ -90,6 +93,8 @@ export declare function parseRunner(value: unknown, path?: string): Runner | und
 export declare function parseShip(value: unknown, path?: string): ShipConfig | undefined;
 /** `"none"`, `"bwrap"`, `{ "mode": "bwrap", "required": true }`, or `{ "mode": "container", "image": "...", "engine": "podman", "network": "none" }`. Absent means `none`. */
 export declare function parseSandbox(value: unknown, path?: string): SandboxConfig;
+/** `{ "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }`. Every number is positive; absent means no limit. */
+export declare function parseLimits(value: unknown, path?: string): LimitsConfig;
 export interface ParseConfigOptions {
     path?: string;
     requireTest?: boolean;

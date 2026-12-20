@@ -296,7 +296,7 @@ The existing children, in order:
 | 2 | `of-gci.2` | `sandbox: "bwrap"` with `network: "full"`: the argv builder, the bind list, the per-run store, hidden home, the `/mnt` rule, the Windows and macOS fallback, `required`, and the run-record field |
 | 3 | new B | check-host and `factory doctor` sandbox section and probe, and the opt-in real tests with the CI job |
 | 4 | `of-gci.3` | `network: "provider"`: the CONNECT proxy, the in-sandbox forwarder, the host table, `allowHosts`, the denial log, and the `setup` split (already outside) |
-| 5 | `of-gci.4` | Limits: `prlimit` or `systemd-run --user --scope -p MemoryMax=... -p CPUQuota=...` where available, a wall-clock cap that already exists (`phaseTimeoutSeconds`), `--ulimit`-style caps on files, and `integrate` counted in run slots |
+| 5 (built) | `of-gci.4` | Limits: `prlimit` or `systemd-run --user --scope -p MemoryMax=... -p CPUQuota=...` where available, a wall-clock cap that already exists (`phaseTimeoutSeconds`), `--ulimit`-style caps on files, and `integrate` counted in run slots |
 | built | `of-gci.7` (C) | `test`, `integrate`, and `holdout` under bwrap with a read-only checkout and no network; `setup` stays on the host |
 | done | D | `container` mode (of-gci.8) |
 
@@ -408,6 +408,18 @@ Build it, note the digest, and put `repo@sha256:...` in `factory.json`. Load the
 
 Not yet tried here: a real engine run. The test host is WSL2 where `docker` is Docker Desktop's Windows client with no running daemon. On Docker Desktop, a Unix socket in a WSL path may not cross into the VM, so the channel may not reach the container; test with Podman or Docker Engine on Linux.
 
+## Built (of-gci.4)
+
+`limits` in `factory.json` caps one run: `{ "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }`. Every number is positive and a missing key is no limit. The code is `src/core/limits.ts` (probe, decision, argv), `parseLimits` in `src/core/config.ts`, `containerArgs` (`memoryMB`, `cpus`, `pidsLimit`), `runPhase`, and `sandboxedRun`.
+
+- **Container mode.** The engine does the work: `--memory <n>m`, `--cpus <n>`, `--pids-limit <n>`. A `pids` value replaces the fixed 512. The limiter below is not used.
+- **Everything else.** Bare runs (`sandbox: "none"`), runs under `bwrap`, and the sandboxed checks start under `systemd-run --user --scope --quiet -p MemoryMax=<n>M -p MemorySwapMax=0 -p CPUQuota=<cpus*100>% -p TasksMax=<pids> --`. With bwrap the wrapper is outside: `systemd-run ... -- bwrap ... -- <runner>`. `MemorySwapMax=0` makes the cap a kill instead of swapping.
+- **Probe.** Once per process, `systemd-run --user --scope --quiet true`. If it fails, `prlimit --nofile -- true`. `prlimit` can cap memory only, as `--as` (address space, so a Node runner may need a generous number), because `RLIMIT_NPROC` counts all of the user's processes and there is no CPU quota. With `prlimit`, `cpus` and `pids` are not limited and the log says so.
+- **Best effort.** If no limiter works, the run starts unlimited and the run log (and the check warning) says `limits were not applied (...)`. With `limits.required: true`, a run that cannot be fully limited is refused before it locks anything, with `limits are required but ...`.
+- **Checks.** `test`, `integrate`, and `holdout` get the same wrapper through `sandboxedRun`, with or without bwrap. `setup` does not (it needs the network and may be slow). One limit covers one command; a phase run's own `test` calls run inside its agent's scope.
+- **Slots.** `integrate` and `holdout` run agent-written code, so they take a run slot like a phase run (owner `<epic>/<issue> integrate`, `<issue> integrate` for a single issue). The merge queue tries once per pass; with every slot busy the merge waits for the next interval and loses nothing. A single issue's landing throws `RunSlotsBusyError`, as `factory run` does, and the issue stays in review. The base sync is skipped and tried again on the next pass. The repro and fix checks run from inside a phase run's tool call, so they are already under that run's slot.
+- **Real-host result (2026-12-20, WSL2, Linux 6.18).** `systemd-run --user --scope` works here with `cpu memory pids` delegated, and `MemoryMax=256M` killed a Node process that allocated 1.5 GiB (exit 137). `prlimit --as` also stopped it. The opt-in test (`FACTORY_TEST_LIMITS=1 node --test scripts/factory-slots.test.mjs`) runs a runaway runner with and without `memoryMB` and passes under `systemd-run`.
+
 ## Open questions
 
 These need a real run before the matching issue can finish.
@@ -416,7 +428,7 @@ These need a real run before the matching issue can finish.
 2. ~~Where does this machine's OpenCode keep the provider credential?~~ Answered in of-gci.2: in `opencode.db`; a fresh store is seeded through `opencode auth export \| import`.
 3. Does OpenCode fetch anything at start (a catalog, a plugin package) that the sandbox would block? (`of-gci.2`, `of-gci.3`)
 4. Can the per-run session be imported into the user's own store for the console launcher? (backlog 8)
-5. Does `systemd-run --user --scope -p MemoryMax` enforce a limit on WSL2 (cgroup v2 delegation)? (`of-gci.4`)
+5. ~~Does `systemd-run --user --scope -p MemoryMax` enforce a limit on WSL2 (cgroup v2 delegation)?~~ Answered in of-gci.4: yes on this host (see "Built (of-gci.4)").
 6. Do GitHub's `ubuntu-latest` runners allow `bwrap` after the AppArmor sysctl? (new B)
 
 ### Ref backstop (of-gci.9)

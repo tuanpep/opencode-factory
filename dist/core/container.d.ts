@@ -30,6 +30,9 @@ export interface ContainerOptions {
     uid?: number;
     gid?: number;
     pidsLimit?: number;
+    /** Memory in MiB (`--memory <n>m`) and CPUs (`--cpus <n>`) from `limits`. */
+    memoryMB?: number;
+    cpus?: number;
     exists?: (path: string) => boolean;
     list?: (path: string) => string[];
 }

@@ -18,6 +18,7 @@ import { phaseEnvironment } from './run-env.ts'
 import { approverDir } from './approver.ts'
 import { holdoutReach, resolveHoldoutPath } from './holdout.ts'
 import { containerArgs, containerEnvNames, decideContainer, probeContainer, wrapContainer, CONTAINER_CONFIG_HOME, type ContainerProbe } from './container.ts'
+import { decideLimits, probeLimiter, wrapLimits, type LimiterProbe, type LimitsDecision } from './limits.ts'
 import { bwrapArgs, decideSandbox, prepareRefPaths, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand, type BwrapProbe } from './sandbox.ts'
 import { currentBranchRef, describeProblems, findMovedRefs, looseSiblings, ownGitDir, restoreRefs, snapshotRefs } from './refs.ts'
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.ts'
@@ -402,6 +403,8 @@ export interface RunnerInvocation extends Slots {
   sandboxArgs?: string[]
   /** Container mode: turns the runner command into the engine's own argv (`docker run ... image command`). */
   wrap?: (command: string[]) => string[]
+  /** `systemd-run` or `prlimit` arguments for `limits`; they go outside bwrap, or outside the bare command. */
+  limitPrefix?: string[]
 }
 
 export interface RunnerResult {
@@ -414,13 +417,13 @@ export interface RunnerResult {
   activity?: RunActivity
 }
 
-export async function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, ...slots }: RunnerInvocation): Promise<RunnerResult> {
+export async function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, limitPrefix, ...slots }: RunnerInvocation): Promise<RunnerResult> {
   const native = runner.host === 'opencode'
   const live = native && activity ? createActivityWriter(activity.path, activity.run) : undefined
   const onEvent = live ? (event: unknown) => live.update((current, now) => applyRunEvent(current, event, now)) : undefined
   const events = native ? createSessionLog(logPath, eventsPath ?? logPath.replace(/\.log$/, '.events.jsonl'), onSession, onEvent) : undefined
   const command = fill(runner.command, slots)
-  const { exit, timedOut, error } = await spawnGroup(wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command, {
+  const { exit, timedOut, error } = await spawnGroup(wrapLimits(limitPrefix, wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command), {
     cwd: slots.directory,
     env,
     timeoutSeconds,
@@ -451,6 +454,8 @@ export interface RunPhaseOverrides {
   sandboxProbe?: () => BwrapProbe
   /** Tests replace the container engine and image probe. */
   containerProbe?: (config: FactoryConfig['sandbox']) => ContainerProbe
+  /** Tests replace the limiter probe (systemd-run or prlimit). */
+  limiterProbe?: () => LimiterProbe
   /** Tests replace the per-run store seed; it returns a warning, or undefined when the credentials were copied. */
   seedStore?: typeof seedStore
 }
@@ -518,7 +523,9 @@ export async function runPhase(directory: string, issueID: string, { overrides =
   }
   const sandbox = decideSandbox(config.sandbox, overrides.sandboxProbe ?? probeBwrap)
   const container = decideContainer(config.sandbox, overrides.containerProbe ?? ((sandboxConfig) => probeContainer({ engine: sandboxConfig.engine, image: sandboxConfig.image ?? '' })))
-  const refused = sandbox.refuse ?? container.refuse
+  // The container engine takes the numbers itself; every other run is wrapped by systemd-run or prlimit.
+  const limits: LimitsDecision = container.mode === 'container' ? { limiter: 'none' } : decideLimits(config.limits, overrides.limiterProbe ?? probeLimiter)
+  const refused = sandbox.refuse ?? container.refuse ?? limits.refuse
   if (refused) throw new Error(`${issueID} cannot run: ${refused} Nothing started.`)
   // A run of this issue whose Factory process died is recorded (and its runner stopped) before a new one starts.
   recoverOrphanRuns(directory, { now })
@@ -571,6 +578,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand(),
       ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
     }
+    if (limits.warning) appendFileSync(logPath, `factory: ${limits.warning}\n`)
     let sandboxArgs: string[] | undefined
     let wrap: RunnerInvocation['wrap']
     const ownBranch = currentBranchRef(workdir)
@@ -614,6 +622,9 @@ export async function runPhase(directory: string, issueID: string, { overrides =
           holdout, approverDir: approverDir(env), envNames: names,
           // The Factory package is read-only inside the image; its Node is the image's.
           readOnly: [PACKAGE_ROOT, ...config.sandbox.readOnly], readWrite: config.sandbox.readWrite,
+          ...(config.limits.pids !== undefined ? { pidsLimit: config.limits.pids } : {}),
+          ...(config.limits.memoryMB !== undefined ? { memoryMB: config.limits.memoryMB } : {}),
+          ...(config.limits.cpus !== undefined ? { cpus: config.limits.cpus } : {}),
           fixedEnv: { FACTORY_CLI: `node "${CLI_PATH}"`, ...(runEnv.OPENCODE_CONFIG_DIR ? { OPENCODE_CONFIG_DIR: `${CONTAINER_CONFIG_HOME}/opencode` } : {}) },
         })
         const engine = container.engine
@@ -636,6 +647,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
       ...(sandboxArgs ? { sandboxArgs } : {}),
       ...(wrap ? { wrap } : {}),
+      ...(limits.prefix ? { limitPrefix: limits.prefix } : {}),
     })
     const used: RunRecord['sandbox'] = container.mode === 'container' ? 'container' : 'none'
     const why = config.sandbox.mode === 'container' ? container.reason : sandbox.reason

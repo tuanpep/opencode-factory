@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { tryGit } from './git.js';
+import { NO_LIMITS } from './limits.js';
 import { NO_SANDBOX } from './sandbox.js';
 import { isRecord } from './types.js';
 // The project's Factory config. Only the committed copy at HEAD counts: an edit in the working tree, or text in
@@ -119,6 +120,34 @@ export function parseSandbox(value, path = CONFIG_PATH) {
     const parsed = parseWith(schema, spec);
     return parsed;
 }
+/** `{ "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }`. Every number is positive; absent means no limit. */
+export function parseLimits(value, path = CONFIG_PATH) {
+    if (value === undefined || value === null)
+        return NO_LIMITS;
+    const shape = `${path} limits must be { "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }.`;
+    if (!isRecord(value))
+        throw new Error(shape);
+    const positive = (name, whole) => {
+        const error = `${path} limits.${name} must be a positive ${whole ? 'whole ' : ''}number.`;
+        const number = z.number({ error }).positive({ error }).finite({ error });
+        return (whole ? number.int({ error }) : number).optional();
+    };
+    const schema = z.object({
+        memoryMB: positive('memoryMB', false),
+        cpus: positive('cpus', false),
+        pids: positive('pids', true),
+        required: orDefault(z.boolean({ error: `${path} limits.required must be true or false.` }), false),
+    });
+    const parsed = parseWith(schema, value);
+    const out = { required: parsed.required };
+    if (parsed.memoryMB !== undefined)
+        out.memoryMB = parsed.memoryMB;
+    if (parsed.cpus !== undefined)
+        out.cpus = parsed.cpus;
+    if (parsed.pids !== undefined)
+        out.pids = parsed.pids;
+    return out;
+}
 export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = true } = {}) {
     let config;
     try {
@@ -155,7 +184,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         hardGuardedPaths: orDefault(z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }), []).transform((entries) => resolveHardGuardedPaths(entries)),
     });
     const parsed = parseWith(schema, config);
-    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path) };
+    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
 }
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });

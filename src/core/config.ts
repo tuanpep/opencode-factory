@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { tryGit } from './git.ts'
 import type { RunEnvPolicy } from './run-env.ts'
+import { NO_LIMITS, type LimitsConfig } from './limits.ts'
 import { NO_SANDBOX, type SandboxConfig } from './sandbox.ts'
 import { isRecord } from './types.ts'
 
@@ -77,6 +78,8 @@ export interface FactoryConfig {
   autoApprove: boolean
   /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
   sandbox: SandboxConfig
+  /** Memory, CPU, and process caps for each run (of-gci.4). Absent entries are not limited. */
+  limits: LimitsConfig
   /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
   ship?: ShipConfig | undefined
 }
@@ -207,6 +210,30 @@ export function parseSandbox(value: unknown, path: string = CONFIG_PATH): Sandbo
   return parsed as SandboxConfig
 }
 
+/** `{ "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }`. Every number is positive; absent means no limit. */
+export function parseLimits(value: unknown, path: string = CONFIG_PATH): LimitsConfig {
+  if (value === undefined || value === null) return NO_LIMITS
+  const shape = `${path} limits must be { "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }.`
+  if (!isRecord(value)) throw new Error(shape)
+  const positive = (name: string, whole: boolean) => {
+    const error = `${path} limits.${name} must be a positive ${whole ? 'whole ' : ''}number.`
+    const number = z.number({ error }).positive({ error }).finite({ error })
+    return (whole ? number.int({ error }) : number).optional()
+  }
+  const schema = z.object({
+    memoryMB: positive('memoryMB', false),
+    cpus: positive('cpus', false),
+    pids: positive('pids', true),
+    required: orDefault(z.boolean({ error: `${path} limits.required must be true or false.` }), false),
+  })
+  const parsed = parseWith(schema, value)
+  const out: LimitsConfig = { required: parsed.required }
+  if (parsed.memoryMB !== undefined) out.memoryMB = parsed.memoryMB
+  if (parsed.cpus !== undefined) out.cpus = parsed.cpus
+  if (parsed.pids !== undefined) out.pids = parsed.pids
+  return out
+}
+
 export interface ParseConfigOptions {
   path?: string
   requireTest?: boolean
@@ -252,7 +279,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     ).transform((entries) => resolveHardGuardedPaths(entries)),
   })
   const parsed = parseWith(schema, config)
-  return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path) }
+  return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) }
 }
 
 export function readCommittedFile(directory: string, path: string): string | undefined {

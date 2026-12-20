@@ -368,12 +368,15 @@ export async function autoTick(rt: Runtime): Promise<TickResult> {
 
   if (!rt.merging && rt.queue.length) {
     const id = rt.queue[0] as string
+    // A merge that found every run slot busy changed nothing: it is tried again on the next interval, not at once.
+    let waits = false
     rt.merging = mergeChild(rt, id)
+      .then((outcome) => { waits = outcome === 'waits' })
       .catch((error: unknown) => rt.log(`${id} merge: ${errorMessage(error)}`))
       .finally(() => {
         rt.queue = rt.queue.filter((item) => item !== id)
         rt.merging = undefined
-        rt.wake()
+        if (!waits) rt.wake()
       })
   }
 

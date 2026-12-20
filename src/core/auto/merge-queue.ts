@@ -7,13 +7,13 @@ import { errorMessage, type Approval } from '../types.ts'
 import { addWorktree, changedFiles, checkedOutBranches, commitAll, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit } from '../worktree.ts'
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.ts'
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './guards.ts'
-import { type ChildState, type AutoState, AUTO_AGENT, autoActor, commandNotFound, setupWarning, type Runtime, save, hold, autoReleaseCommand } from './epic-state.ts'
+import { type ChildState, type AutoState, AUTO_AGENT, autoActor, commandNotFound, setupWarning, type Runtime, save, hold, autoReleaseCommand, takeSlot } from './epic-state.ts'
 
 // ---- merge queue ------------------------------------------------------------------------------------------------
 
 // Commits the child's work, checks it against the guards, merges it into the epic tip in the integration worktree,
 // runs the integrate check, and moves the epic branch only if nobody else moved it meanwhile.
-export async function mergeChild(rt: Runtime, id: string): Promise<void> {
+export async function mergeChild(rt: Runtime, id: string): Promise<void | 'waits'> {
   const state = rt.state
   const child = state.children[id]
   if (!child || child.merged || child.hold) return
@@ -64,6 +64,30 @@ export async function mergeChild(rt: Runtime, id: string): Promise<void> {
     }
   }
 
+  // The integrate and holdout checks run agent-written code, so they take a run slot like a phase run. When every slot is
+  // busy, the merge waits for the next pass; nothing has changed yet, so nothing is lost.
+  const release = takeSlot(rt, id, 'integrate')
+  if (!release) return 'waits'
+  try {
+    await land(rt, { id, state, child, approval, closed, tip, head, hard })
+  } finally {
+    release()
+  }
+}
+
+interface Landing {
+  id: string
+  state: AutoState
+  child: ChildState
+  approval: Approval | undefined
+  closed: boolean
+  tip: string
+  head: string
+  hard: string[]
+}
+
+// Merges the child into the integration worktree, runs the integrate and holdout checks, and moves the epic branch.
+async function land(rt: Runtime, { id, state, child, approval, closed, tip, head, hard }: Landing): Promise<void> {
   resetIntegration(rt.toplevel, state.integration, tip)
   const merge = mergeInto(state.integration, head, `Merge ${id}: ${child.title}`)
   if (!merge.ok) {

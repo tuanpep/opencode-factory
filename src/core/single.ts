@@ -8,6 +8,7 @@ import { realFiles } from './intake.ts'
 import { describeShip, realGitNet, refreshShip, shipDone, shipEpic, type Gh, type GitNet, type ShipInput, type ShipState } from './ship.ts'
 import { commandEnv, runCommand } from './stations.ts'
 import { sandboxedRun } from './check-sandbox.ts'
+import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
 import { appendFactoryEvent } from './state.ts'
 import { errorMessage, type BeadsClient, type BeadsIssue, type Clock } from './types.ts'
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './auto/guards.ts'
@@ -27,6 +28,8 @@ export interface SingleDeps {
   gh?: Gh
   gitNet?: GitNet
   runCommand?: typeof runCommand
+  /** The machine's run slots; tests pass their own pool. */
+  slots?: RunSlots
   beads?: Pick<BeadsClient, 'show' | 'close'>
   now?: Clock
   log?: (line: string) => void
@@ -213,34 +216,42 @@ export async function landSingle(directory: string, issue: BeadsIssue, approvedB
     } else if (reasons.length) return hold(directory, state, now, `${reasons.join('; ')}. Inspect ${state.worktree}, then run ${releaseHint(state.issue)}.`, head)
   }
 
-  // integrate and holdout on the result, in the issue's worktree.
-  const options = { cwd: state.worktree, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds }
-  if (config.setup) {
-    const setup = await run(config.setup, options)
-    if (setup.exit !== 0) return hold(directory, state, now, `the setup command failed in ${state.worktree}: ${setup.output.slice(-600)}`)
-  }
-  const integrate = config.integrate ?? []
-  const check = integrate.length ? await run(integrate, options) : undefined
-  if (check && !check.timedOut && commandNotFound(check)) {
-    return hold(directory, state, now, `\`${integrate.join(' ')}\` could not find a program in ${state.worktree}: ${(check.error ?? check.output).slice(-600)}${config.setup ? '' : ` ${setupWarning(config, state.worktree)}`}`)
-  }
-  if (check && check.exit !== 0) {
-    return hold(directory, state, now, `the change fails \`${integrate.join(' ')}\`${check.timedOut ? ' (timed out)' : ` (exit ${check.exit ?? 'none'})`}. Fix it in ${state.worktree}, then approve the review again. Output tail:\n${check.output.slice(-1500)}`)
-  }
-  if (config.holdout) {
-    let holdout
-    try {
-      holdout = resolveHoldout(config.holdout, toplevel)
-    } catch (error) {
-      return hold(directory, state, now, errorMessage(error))
+  // integrate and holdout on the result, in the issue's worktree. They run agent-written code, so they take a run slot
+  // like a phase run; with every slot busy this throws, as a phase run does, and the issue stays in review.
+  const slots = deps.slots ?? machineRunSlots(config)
+  const release = config.setup || config.integrate?.length || config.holdout ? slots.tryAcquire(`${issue.id} integrate`) : () => {}
+  if (!release) throw new RunSlotsBusyError(slots)
+  const checked = await (async (): Promise<LandResult | undefined> => {
+    const options = { cwd: state.worktree, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds }
+    if (config.setup) {
+      const setup = await run(config.setup, options)
+      if (setup.exit !== 0) return hold(directory, state, now, `the setup command failed in ${state.worktree}: ${setup.output.slice(-600)}`)
     }
-    const result = await run(holdout.command, { ...options, env: { ...options.env, ...holdout.env } })
-    if (!result.timedOut && commandNotFound(result)) return hold(directory, state, now, `the holdout command could not find a program in ${state.worktree}.`)
-    if (result.exit !== 0) {
-      log(`${issue.id}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`)
-      return hold(directory, state, now, holdoutFinding(holdoutFailureCount(result.output)))
+    const integrate = config.integrate ?? []
+    const check = integrate.length ? await run(integrate, options) : undefined
+    if (check && !check.timedOut && commandNotFound(check)) {
+      return hold(directory, state, now, `\`${integrate.join(' ')}\` could not find a program in ${state.worktree}: ${(check.error ?? check.output).slice(-600)}${config.setup ? '' : ` ${setupWarning(config, state.worktree)}`}`)
     }
-  }
+    if (check && check.exit !== 0) {
+      return hold(directory, state, now, `the change fails \`${integrate.join(' ')}\`${check.timedOut ? ' (timed out)' : ` (exit ${check.exit ?? 'none'})`}. Fix it in ${state.worktree}, then approve the review again. Output tail:\n${check.output.slice(-1500)}`)
+    }
+    if (config.holdout) {
+      let holdout
+      try {
+        holdout = resolveHoldout(config.holdout, toplevel)
+      } catch (error) {
+        return hold(directory, state, now, errorMessage(error))
+      }
+      const result = await run(holdout.command, { ...options, env: { ...options.env, ...holdout.env } })
+      if (!result.timedOut && commandNotFound(result)) return hold(directory, state, now, `the holdout command could not find a program in ${state.worktree}.`)
+      if (result.exit !== 0) {
+        log(`${issue.id}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`)
+        return hold(directory, state, now, holdoutFinding(holdoutFailureCount(result.output)))
+      }
+    }
+    return undefined
+  })().finally(release)
+  if (checked) return checked
 
   // The same base-merge gate as an epic, in the worktree that has the branch checked out.
   const git = deps.gitNet ?? realGitNet

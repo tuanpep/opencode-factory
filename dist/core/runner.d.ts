@@ -2,6 +2,7 @@ import { type FactoryConfig, type Runner } from './config.ts';
 import { type RunActivity } from './activity.ts';
 import { type RunSlots } from './slots.ts';
 import { type ContainerProbe } from './container.ts';
+import { type LimiterProbe } from './limits.ts';
 import { seedStore, type BwrapProbe } from './sandbox.ts';
 import { type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type WorkingPhase } from './types.ts';
 export declare const PACKAGE_ROOT: string;
@@ -101,6 +102,8 @@ export interface RunnerInvocation extends Slots {
     sandboxArgs?: string[];
     /** Container mode: turns the runner command into the engine's own argv (`docker run ... image command`). */
     wrap?: (command: string[]) => string[];
+    /** `systemd-run` or `prlimit` arguments for `limits`; they go outside bwrap, or outside the bare command. */
+    limitPrefix?: string[];
 }
 export interface RunnerResult {
     exit: number | null;
@@ -111,7 +114,7 @@ export interface RunnerResult {
     /** The last activity the session runner saw. */
     activity?: RunActivity;
 }
-export declare function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, ...slots }: RunnerInvocation): Promise<RunnerResult>;
+export declare function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, limitPrefix, ...slots }: RunnerInvocation): Promise<RunnerResult>;
 export interface RunPhaseOverrides {
     config?: FactoryConfig;
     show?: BeadsClient['show'];
@@ -123,6 +126,8 @@ export interface RunPhaseOverrides {
     sandboxProbe?: () => BwrapProbe;
     /** Tests replace the container engine and image probe. */
     containerProbe?: (config: FactoryConfig['sandbox']) => ContainerProbe;
+    /** Tests replace the limiter probe (systemd-run or prlimit). */
+    limiterProbe?: () => LimiterProbe;
     /** Tests replace the per-run store seed; it returns a warning, or undefined when the credentials were copied. */
     seedStore?: typeof seedStore;
 }
