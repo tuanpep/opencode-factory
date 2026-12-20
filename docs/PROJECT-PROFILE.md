@@ -87,7 +87,7 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 | # | Item | Why | Size |
 |---|---|---|---|
 | 2 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
-| 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
+| 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly. Built (`bench.yml`, budget guard, baseline compare); done when one dispatch runs green and `bench/baseline.json` is committed | S |
 | 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only and is now the board. Decisions need `factory approve` at a terminal | L |
 | 8 | Console phase 3: an OpenCode desktop launcher for a run's session | Cost and events now have screens; the session still opens only by copying `opencode --session` | S |
 

@@ -186,6 +186,19 @@ The unit tests mock the V2 host. To load `dist/` in a real OpenCode 2.4.4 or lat
 
 Runtime dependencies are `zod`, which checks `factory.json` and repro receipts, and `jsonc-parser`, which reads `opencode.jsonc`.
 
+## Scheduled benchmark
+
+`.github/workflows/bench.yml` runs the real task benchmark every Monday and on manual dispatch, in `tuanpep/opencode-factory` only. It spends tokens, so it never runs on pull requests or forks. Until you set these, it skips and says so in the run summary.
+
+1. Repository variable `BENCH_MODEL`: the fixed model, as `provider/model`.
+2. Repository secret `BENCH_PROVIDER_API_KEY`: the provider key.
+3. Repository variable `BENCH_PROVIDER_ENV`, only if the provider is not Anthropic: the environment variable name OpenCode reads for it, for example `OPENAI_API_KEY`. The default is `ANTHROPIC_API_KEY`.
+4. Optional variables: `BENCH_BUDGET_USD` (default 2) and `BENCH_BUDGET_TOKENS` (default 2000000).
+5. Dispatch the workflow once (Actions, Bench, Run workflow). With no baseline it passes and uploads `baseline.candidate.json` in the `bench-results` artifact.
+6. Commit that file as `bench/baseline.json`. Later runs fail when the score drops more than 0.1 below it.
+
+The budget is a hard stop: after each run the benchmark adds the reported cost and tokens, stops starting new runs once a limit is reached, and the job fails as over budget. One run can overshoot, bounded by its 10 minute timeout. Change the model and the baseline for it is recorded the same way. A change to the scenarios also resets the baseline.
+
 ## Update
 
 When `github:tuanpep/opencode-factory` is already in `plugins`:

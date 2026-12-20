@@ -7,12 +7,14 @@ import { tmpdir } from 'node:os'
 import { delimiter, dirname, join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { analyzeRun, renderMarkdown } from './analyze.mjs'
+import { createBudget } from './budget.mjs'
+import { caseSetHash, scoreOf } from './compare.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const scenariosDir = join(here, 'scenarios')
 
 function parseArgs(argv) {
-  const options = { scenarios: [], agents: ['factory'], repeat: 1, timeout: 1200, keep: false, out: undefined, model: undefined, configDir: undefined, list: false }
+  const options = { scenarios: [], agents: ['factory'], repeat: 1, timeout: 1200, keep: false, out: undefined, model: undefined, configDir: undefined, budgetUsd: undefined, budgetTokens: undefined, list: false }
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i]
     const next = () => argv[++i] ?? ''
@@ -23,6 +25,8 @@ function parseArgs(argv) {
     else if (arg === '--model' || arg === '-m') options.model = next()
     else if (arg === '--out') options.out = next()
     else if (arg === '--config-dir') options.configDir = next()
+    else if (arg === '--budget-usd') options.budgetUsd = Number(next())
+    else if (arg === '--budget-tokens') options.budgetTokens = Number(next())
     else if (arg === '--keep') options.keep = true
     else if (arg === '--list') options.list = true
     else if (arg === '--help' || arg === '-h') options.help = true
@@ -31,7 +35,7 @@ function parseArgs(argv) {
   return options
 }
 
-const usage = `Usage: node bench/run.mjs [--scenario a,b] [--agent factory,code] [--repeat n] [--model provider/model] [--timeout seconds] [--out dir] [--config-dir dir] [--keep] [--list]
+const usage = `Usage: node bench/run.mjs [--scenario a,b] [--agent factory,code] [--repeat n] [--model provider/model] [--timeout seconds] [--out dir] [--config-dir dir] [--budget-usd n] [--budget-tokens n] [--keep] [--list]
 
 Runs each scenario with each agent through \`opencode run --standalone --auto --format json\` in a throwaway git repo,
 exports every session it created, checks the result, and writes report.md under bench/results/<timestamp>/.`
@@ -196,9 +200,11 @@ async function main() {
   mkdirSync(out, { recursive: true })
   console.log(`OpenCode ${version}; results in ${out}`)
   const reports = []
+  const budget = createBudget({ usd: options.budgetUsd, tokens: options.budgetTokens })
+  let overBudget
   for (const scenario of scenarios) {
     for (const agent of options.agents) {
-      for (let round = 1; round <= options.repeat; round++) {
+      for (let round = 1; round <= options.repeat && !overBudget; round++) {
         const label = `${scenario.name}.${agent}.${round}`
         const dir = join(out, label)
         mkdirSync(dir, { recursive: true })
@@ -226,6 +232,9 @@ async function main() {
         writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2))
         reports.push(report)
         console.log(`${report.passed ? 'pass' : 'FAIL'} in ${(report.wallMs / 1000).toFixed(1)}s (${report.totals.modelCalls} model calls, ${report.totals.sessions - 1} subagents)`)
+        budget.add(report.totals)
+        overBudget = budget.exceeded()
+        if (overBudget) console.log(`  stopping: ${overBudget}`)
         if (!options.keep) rmSync(root, { recursive: true, force: true })
         else console.log(`  repo kept at ${repo}`)
       }
@@ -234,6 +243,17 @@ async function main() {
   const markdown = renderMarkdown(reports)
   writeFileSync(join(out, 'report.md'), markdown)
   console.log(`\n${markdown}`)
+  const results = {
+    model: options.model ?? 'default', caseSetHash: caseSetHash(), ...scoreOf(reports),
+    tokens: budget.state.tokens, costUsd: budget.state.usd, budget: { usd: budget.state.limitUsd, tokens: budget.state.limitTokens },
+    overBudget: overBudget ?? null, plannedRuns: scenarios.length * options.agents.length * options.repeat,
+    runs: reports.map((r) => ({ scenario: r.scenario, agent: r.agent, passed: r.passed })),
+  }
+  writeFileSync(join(out, 'results.json'), JSON.stringify(results, null, 2))
+  if (overBudget) {
+    console.error(`over budget: ${overBudget}`)
+    process.exitCode = 3
+  }
 }
 
 main().catch((error) => {

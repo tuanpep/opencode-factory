@@ -40,6 +40,7 @@ export function sessionMetrics(exported) {
       input: (tokens.input ?? 0) + (tokens.cache?.read ?? 0) + (tokens.cache?.write ?? 0),
       output: (tokens.output ?? 0) + (tokens.reasoning ?? 0),
       cacheRead: tokens.cache?.read ?? 0,
+      costUsd: Number(message.cost) || 0,
       finish: message.finish,
       error: message.error?.message,
     })
@@ -73,6 +74,7 @@ export function sessionMetrics(exported) {
     tools,
     answer,
     firstPromptTokens: steps[0]?.input ?? 0,
+    costUsd: sum(steps.map((step) => step.costUsd)),
     tokens: { input: sum(steps.map((step) => step.input)), output: sum(steps.map((step) => step.output)), cacheRead: sum(steps.map((step) => step.cacheRead)) },
     waitMs: sum(steps.map((step) => step.waitMs)),
     generateMs: sum(steps.map((step) => step.generateMs)),
@@ -160,6 +162,7 @@ export function analyzeRun({ scenario, agent, startedAt, endedAt, parentID, sess
       toolMs: sum(all.map((s) => s.toolMs)),
       inputTokens: sum(all.map((s) => s.tokens.input)),
       outputTokens: sum(all.map((s) => s.tokens.output)),
+      costUsd: sum(all.map((s) => s.costUsd)),
     },
     toolCounts,
     tree: tree.map((node) => ({ depth: node.depth, agent: node.agent, id: node.id, missing: node.missing, steps: node.steps?.length, busyMs: node.busyMs, firstPromptTokens: node.firstPromptTokens })),
