@@ -42,7 +42,15 @@ declare const ReproReceipt: z.ZodObject<{
 }, z.core.$strip>;
 export type ReproReceipt = z.infer<typeof ReproReceipt>;
 export type ReproVerdict = ReproReceipt['verdict'];
-export type FixVerdict = 'fixed' | 'still-failing' | 'inconclusive';
+export type FixVerdict = 'fixed' | 'still-failing' | 'inconclusive' | 'unproven';
+export type ReproofOutcome = 'failed' | 'passed' | 'error';
+export type Reproof = {
+    withoutFix: ReproofOutcome;
+    withFix: ReproofOutcome;
+    at: string;
+} | {
+    skipped: string;
+};
 export interface StationOverrides {
     beads?: Partial<Pick<BeadsClient, 'show'>>;
     readConfig?: (directory: string) => FactoryConfig;

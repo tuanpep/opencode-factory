@@ -8,6 +8,7 @@ import { phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { git } from './git.js';
 import { writeJson } from './json.js';
+import { isTestFile } from './worktree.js';
 import { spawnGroup } from './process.js';
 import { appendFactoryEvent, factoryStatePath } from './state.js';
 import { isRecord } from './types.js';
@@ -160,6 +161,65 @@ function readReceipt(path, key) {
         throw new Error('The repro receipt is invalid.');
     return parsed.data;
 }
+const outcomeOf = (run) => !run || run.timedOut || run.error || run.exit === null ? 'error' : run.exit === 0 ? 'passed' : 'failed';
+// Re-proves the final change: on the repro base plus only the test files the test must fail; with every change it must pass.
+async function reproveFix(directory, receipt, config, command, signal) {
+    const listed = git(directory, ['--no-optional-locks', 'diff', '--name-only', '--no-renames', '-z', receipt.base]).split('\0');
+    const untracked = git(directory, ['--no-optional-locks', 'ls-files', '--others', '--exclude-standard', '-z']).split('\0');
+    const changed = [...new Set([...listed, ...untracked].filter(Boolean))].filter((name) => name !== '.opencode/factory.json');
+    if (!changed.some((name) => !isTestFile(name) && name !== receipt.test))
+        return { skipped: 'the change touches only test files' };
+    const isTest = (name) => isTestFile(name) || name === receipt.test;
+    const parent = mkdtempSync(join(tmpdir(), 'factory-reproof-'));
+    const worktree = join(parent, 'worktree');
+    try {
+        git(directory, ['worktree', 'add', '--detach', worktree, receipt.base]);
+    }
+    catch {
+        rmSync(parent, { recursive: true, force: true });
+        return { withoutFix: 'error', withFix: 'error', at: new Date().toISOString() };
+    }
+    const overlay = (names) => {
+        for (const name of names) {
+            const from = join(directory, ...name.split('/'));
+            const to = join(worktree, ...name.split('/'));
+            if (existsSync(from) && lstatSync(from).isFile()) {
+                mkdirSync(dirname(to), { recursive: true });
+                copyFileSync(from, to);
+            }
+            else
+                rmSync(to, { force: true });
+        }
+    };
+    const attempt = async () => {
+        const options = { cwd: worktree, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal };
+        if (config.setup) {
+            const setup = await runCommand(config.setup, options);
+            if (setup.exit !== 0)
+                return undefined;
+        }
+        return runCommand(command, options);
+    };
+    try {
+        overlay(changed.filter(isTest));
+        const withoutFix = outcomeOf(await attempt());
+        overlay(changed.filter((name) => !isTest(name)));
+        const withFix = outcomeOf(await attempt());
+        return { withoutFix, withFix, at: new Date().toISOString() };
+    }
+    catch {
+        return { withoutFix: 'error', withFix: 'error', at: new Date().toISOString() };
+    }
+    finally {
+        try {
+            git(directory, ['worktree', 'remove', '--force', worktree]);
+        }
+        catch {
+            rmSync(worktree, { recursive: true, force: true });
+        }
+        rmSync(parent, { recursive: true, force: true });
+    }
+}
 // Fix: the same test, unchanged since the repro, must now pass in the candidate checkout.
 export async function runFix(directory, { session = 'cli', input, signal, overrides = {} }) {
     const beads = { show: readBeadsIssue, ...overrides.beads };
@@ -184,10 +244,16 @@ export async function runFix(directory, { session = 'cli', input, signal, overri
     const untracked = git(directory, ['--no-optional-locks', 'ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean).sort();
     const diff = hash([git(directory, ['--no-optional-locks', 'diff', 'HEAD', '--binary']), ...untracked.map((name) => `${name}\0${hash(readFileSync(join(directory, name)))}`)].join('\0'));
     const run = await runCommand(command, { cwd: directory, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal });
-    const verdict = run.timedOut || run.error || run.exit === null ? 'inconclusive' : run.exit === 0 ? 'fixed' : 'still-failing';
+    let verdict = run.timedOut || run.error || run.exit === null ? 'inconclusive' : run.exit === 0 ? 'fixed' : 'still-failing';
+    let reproof;
+    if (verdict === 'fixed') {
+        reproof = await reproveFix(directory, receipt, config, command, signal);
+        if ('withoutFix' in reproof && reproof.withoutFix === 'passed')
+            verdict = 'unproven';
+    }
     const result = {
         kind: 'factory-fix-v1', issue, base: receipt.base, candidate, diffHash: diff, test: receipt.test, testHash: receipt.testHash,
-        command, exit: run.exit, timedOut: run.timedOut, output: run.output, verdict,
+        command, exit: run.exit, timedOut: run.timedOut, output: run.output, verdict, ...(reproof ? { reproof } : {}),
     };
     writeJson(factoryStatePath(directory, `receipts/${issue}.fix.json`), result);
     (overrides.appendEvent ?? appendFactoryEvent)(directory, {
@@ -197,6 +263,8 @@ export async function runFix(directory, { session = 'cli', input, signal, overri
         fixed: 'The proving test failed on the base and passes on the candidate. Review the diff next; rerun this check after any further change.',
         'still-failing': 'The proving test still fails on the candidate; the bug is not fixed.',
         inconclusive: 'The run timed out or could not start; it proves nothing either way.',
+        unproven: 'The test still passes with the non-test changes reverted, so it does not cover the fix. Write a test that fails without the source change.',
     };
-    return `Fix check ${verdict} for ${issue}: ${receipt.test} on the working tree over ${candidate.slice(0, 12)}. ${meaning[verdict]}\n\nExit: ${run.exit ?? 'none'}${run.timedOut ? ' (timed out)' : ''}\n${run.output.slice(-1500)}`;
+    const note = reproof ? ('skipped' in reproof ? ` Re-proof skipped: ${reproof.skipped}.` : ` Re-proof: without the fix ${reproof.withoutFix}, with it ${reproof.withFix}.`) : '';
+    return `Fix check ${verdict} for ${issue}: ${receipt.test} on the working tree over ${candidate.slice(0, 12)}. ${meaning[verdict]}${note}\n\nExit: ${run.exit ?? 'none'}${run.timedOut ? ' (timed out)' : ''}\n${run.output.slice(-1500)}`;
 }

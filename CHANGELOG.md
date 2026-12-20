@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- `factory-fix` re-proves the fix on its final change. In a temporary worktree at the repro base it applies only the test files and expects the receipt's test to fail, then applies the whole change and expects it to pass. The fix receipt records `reproof: { withoutFix, withFix, at }`. A test that passes without the source change makes the verdict `unproven`. A change with only test files records `reproof: { skipped }`.
+
 ### Security
 
 - A phase run no longer inherits Factory's credentials. The new `runEnv` setting in `factory.json` is `"scrub"` by default: the run's environment drops `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*`, `SSH_AUTH_SOCK`, `KUBECONFIG`, names ending in `_SECRET`, `_PASSWORD`, or `_PRIVATE_KEY`, and similar credentials, and keeps model provider keys. `"allowlist"` passes only a base set (`PATH`, `HOME`, `LANG`, `FACTORY_*`, and a few more). Names in `runner.env` always pass. The run log names what was left out. Shipping is not affected.

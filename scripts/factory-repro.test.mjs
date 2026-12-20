@@ -153,3 +153,59 @@ test('station permission denial stops before side effects', async () => {
   await assert.rejects(tool.execute({}, { sessionID: 's', agent: 'factory', messageID: 'm', id: 't' }), /station denied/)
   assert.equal(ran, false)
 })
+
+test('a real fix passes the re-proof, and the fix receipt records both runs', async () => {
+  const directory = project()
+  try {
+    const s = await stations(directory)
+    await s.call('factory-repro', { issue: 'app-a1', test: 'test/add.test.mjs' })
+    writeFileSync(join(directory, 'src', 'add.js'), 'export const add = (a, b) => a + b\n')
+    const text = await s.call('factory-fix', { issue: 'app-a1' })
+    assert.match(text, /^Fix check fixed/)
+    assert.match(text, /Re-proof: without the fix failed, with it passed/)
+    const fix = JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.fix.json'), 'utf8'))
+    assert.equal(fix.verdict, 'fixed')
+    assert.equal(fix.reproof.withoutFix, 'failed')
+    assert.equal(fix.reproof.withFix, 'passed')
+    assert.ok(fix.reproof.at)
+    assert.equal(sh(directory, 'worktree', 'list').trim().split('\n').length, 1, 'the re-proof worktree is removed')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a test that passes without the source change is unproven', async () => {
+  const directory = project()
+  try {
+    const s = await stations(directory)
+    writeFileSync(join(directory, 'test', 'needs.test.mjs'), "import { test } from 'node:test'\nimport { ok } from './support.mjs'\ntest('needs support', () => { if (!ok) throw new Error('no') })\n")
+    await s.call('factory-repro', { issue: 'app-a1', test: 'test/needs.test.mjs' })
+    writeFileSync(join(directory, 'test', 'support.mjs'), 'export const ok = true\n')
+    writeFileSync(join(directory, 'src', 'add.js'), 'export const add = (a, b) => a + b\n')
+    const text = await s.call('factory-fix', { issue: 'app-a1' })
+    assert.match(text, /^Fix check unproven/)
+    assert.match(text, /does not cover the fix/)
+    const fix = JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.fix.json'), 'utf8'))
+    assert.equal(fix.verdict, 'unproven')
+    assert.equal(fix.reproof.withoutFix, 'passed')
+    assert.equal(fix.reproof.withFix, 'passed')
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('a change with only test files skips the re-proof', async () => {
+  const directory = project()
+  try {
+    const s = await stations(directory)
+    writeFileSync(join(directory, 'test', 'needs.test.mjs'), "import { test } from 'node:test'\nimport { ok } from './support.mjs'\ntest('needs support', () => { if (!ok) throw new Error('no') })\n")
+    await s.call('factory-repro', { issue: 'app-a1', test: 'test/needs.test.mjs' })
+    writeFileSync(join(directory, 'test', 'support.mjs'), 'export const ok = true\n')
+    assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check fixed.*Re-proof skipped/s)
+    const fix = JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.fix.json'), 'utf8'))
+    assert.equal(fix.verdict, 'fixed')
+    assert.match(fix.reproof.skipped, /only test files/)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

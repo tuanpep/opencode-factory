@@ -91,7 +91,7 @@ Each adapter turns a core function into an OpenCode tool, command, or hook. None
 | `board.ts` | 141 | `factory_report_outcome` and `factory_record_review_verdict`. In a headless run they act only on `FACTORY_ISSUE` and record the OpenCode session as `hostSession` |
 | `limits.ts` | 132 | Child session limits (4 active, 2 researchers, 3 workers) |
 | `triage.ts` | 91 | `/factory-triage` command and the `factory-triage` agent |
-| `stations.ts` | 72 | `/factory-repro` and `/factory-fix` |
+| `stations.ts` | 295 | `/factory-repro` and `/factory-fix`. The fix station re-proves the final change in a temporary worktree and records `reproof` in the fix receipt |
 | `auto.ts` | 66 | `factory_auto` |
 | `tool.ts` | 65 | `addFactoryTool`: registers a tool with its allowed agents and an `authorize` step that runs before the handler |
 | `intake.ts` | 60 | `/factory-intake` |
@@ -160,7 +160,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-slots.test.mjs` | 7 | Run-slot pool: limit, stale holders, `maxRuns` and its environment override, daemon gating, `slotUsage` with a stale holder, `collectCapacity`, the daemon pid file |
 | `factory-harness.test.mjs` | 8 | Harness library core and OpenCode tools |
 | `factory-harness-cli.test.mjs` | 6 | The compiled CLI against a temporary repository: `harness-propose`, `harness-probe` (`--no-outcome`), `harness-compose` (`--edit` parsing and the Harness² rules), `harness-approve` refusal without a terminal, `lesson`, `library`, `library-reuse`, each with an error case |
-| `factory-repro.test.mjs` | 7 | Repro and fix stations, receipts |
+| `factory-repro.test.mjs` | 10 | Repro and fix stations, receipts, the fix re-proof (real fix, a test that passes without the source change is `unproven`, test-only change skipped) |
 | `factory-humanless.test.mjs` | 8 | Full auto without a person: transient attempt counting and retry delay, the passing-failure filter, orphaned run recovery (record once, kill the runner group only when `isRunnerOf` confirms it), transient runs riding past `maxAttempts`, and a self-clearing hold |
 | `factory-hardening.test.mjs` | 7 | Process kill grace, fail-closed headless guards (plugin and CLI), Beads lock takeover and release, `.factory` symlink refusal, atomic JSON cleanup, API headers and malformed paths |
 | `bench-analyze.test.mjs` | 6 | Benchmark report builder |
