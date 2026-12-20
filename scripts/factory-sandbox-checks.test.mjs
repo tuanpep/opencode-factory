@@ -9,10 +9,13 @@ import { parseFactoryConfig } from '../dist/core/config.js'
 import { checkBwrapArgs, probeBwrap } from '../dist/core/sandbox.js'
 import { runCommand } from '../dist/core/stations.js'
 
+// bwrap, the container argv, and the limiter are Linux-only: the argv uses POSIX paths and the runPhase tests seed a Unix Beads stand-in.
+const linuxOnly = process.platform === 'win32' ? 'Linux-only sandbox test' : false
+
 const options = { worktree: '/work/repo-factory/e1.c1', gitCommonDir: '/work/repo/.git', home: '/home/me', holdout: '/srv/holdout/repo', approverDir: '/home/me/.config/opencode-factory/approver', readOnly: ['/home/me/.nvm/bin'], exists: () => true, isDirectory: () => true }
 const tmpfs = (args) => args.flatMap((arg, i) => (arg === '--tmpfs' ? [args[i + 1]] : []))
 
-test('checkBwrapArgs: worktree is a discarded overlay, git dir read-only, network unshared, hidden paths as the phase sandbox', () => {
+test('checkBwrapArgs: worktree is a discarded overlay, git dir read-only, network unshared, hidden paths as the phase sandbox', { skip: linuxOnly }, () => {
   const args = checkBwrapArgs(options)
   assert.ok(args.includes('--unshare-net'))
   assert.ok(args.join(' ').includes(`--overlay-src ${options.worktree} --tmp-overlay ${options.worktree}`))

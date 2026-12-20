@@ -2,13 +2,15 @@ import { expect, test } from "@playwright/test";
 
 test("persists locale in cookie after reload", async ({ page }) => {
   await page.goto("/");
-  await page.getByRole("combobox", { name: "Ngôn ngữ" }).selectOption("en");
+  await expect(page.locator("html")).toHaveAttribute("lang", "vi");
+  // The language picker lives in the header's More menu.
+  await page.getByRole("button", { name: "Thêm" }).click();
+  await page.getByRole("menuitem", { name: "English" }).click();
   // Wait for the server action to set the cookie before reloading.
-  await expect(page.getByRole("combobox", { name: "Language" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
   await page.reload();
-  await expect(page.getByRole("combobox", { name: "Language" })).toHaveValue(
-    "en",
-  );
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByRole("button", { name: "More" })).toBeVisible();
 });
 
 test("unsupported cookie falls back to Vietnamese", async ({

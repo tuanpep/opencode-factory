@@ -19,6 +19,9 @@ import { appendFactoryEvent } from '../dist/core/state.js'
 import { collectCapacity } from '../dist/core/monitor.js'
 import { DEFAULT_MAX_RUNS, describeRunSlots, maxRunsFrom, runSlotsAt, runSlotsDirFrom, slotUsage } from '../dist/core/slots.js'
 
+// bwrap, the container argv, and the limiter are Linux-only: the argv uses POSIX paths and the runPhase tests seed a Unix Beads stand-in.
+const linuxOnly = process.platform === 'win32' ? 'Linux-only sandbox test' : false
+
 const tempDir = () => mkdtempSync(join(tmpdir(), 'factory-slots-test-'))
 
 test('the run-slot pool hands out at most max slots and frees them', () => {
@@ -346,12 +349,12 @@ test('decideLimits: systemd-run first, prlimit for memory only, otherwise a warn
 test('probeLimiter: systemd-run --user when it works, else prlimit, else none', () => {
   const answer = (table) => (command, args) => table[command] ?? { error: new Error('ENOENT'), status: null, stdout: '', stderr: '' }
   const ok = { status: 0, stdout: '', stderr: '' }
-  assert.equal(probeLimiter({ spawn: answer({ 'systemd-run': ok, prlimit: ok }) }).limiter, 'systemd-run')
+  assert.equal(probeLimiter({ platform: 'linux', spawn: answer({ 'systemd-run': ok, prlimit: ok }) }).limiter, 'systemd-run')
   const noUser = { status: 1, stdout: '', stderr: 'Failed to connect to bus' }
-  const second = probeLimiter({ spawn: answer({ 'systemd-run': noUser, prlimit: ok }) })
+  const second = probeLimiter({ platform: 'linux', spawn: answer({ 'systemd-run': noUser, prlimit: ok }) })
   assert.equal(second.limiter, 'prlimit')
   assert.match(second.detail, /Failed to connect to bus/)
-  assert.equal(probeLimiter({ spawn: answer({}) }).limiter, 'none')
+  assert.equal(probeLimiter({ platform: 'linux', spawn: answer({}) }).limiter, 'none')
   assert.equal(probeLimiter({ platform: 'darwin' }).limiter, 'none')
 })
 
@@ -425,7 +428,7 @@ function phaseProject(extra) {
   } }
 }
 
-test('runPhase: limits wrap a bare or bwrap run with the limiter, and a required limit that cannot hold refuses', async () => {
+test('runPhase: limits wrap a bare or bwrap run with the limiter, and a required limit that cannot hold refuses', { skip: linuxOnly }, async () => {
   const p = phaseProject({ limits: { memoryMB: 512, pids: 64 } })
   try {
     let seen
@@ -447,7 +450,7 @@ test('runPhase: limits wrap a bare or bwrap run with the limiter, and a required
   }
 })
 
-test('runPhase: container mode passes the limits to the engine and does not use the limiter', async () => {
+test('runPhase: container mode passes the limits to the engine and does not use the limiter', { skip: linuxOnly }, async () => {
   const image = 'registry.example/factory-run@sha256:0123456789abcdef'
   const p = phaseProject({ sandbox: { mode: 'container', image }, limits: { memoryMB: 2048, cpus: 2, pids: 300 } })
   try {

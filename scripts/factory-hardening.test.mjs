@@ -225,7 +225,7 @@ test('an honest run that writes through Factory writers and reports is not tampe
 test('the approver directory: default location, safety checks, and a file added during a run is tampering', async () => {
   const { approverDir, approverFingerprint, checkApproverDir, ensureApproverDir } = await import('../dist/core/approver.js')
   const { chmodSync, mkdtempSync: tmp, statSync } = await import('node:fs')
-  assert.equal(approverDir({ FACTORY_APPROVER_DIR: '/x/a' }), '/x/a')
+  assert.equal(approverDir({ FACTORY_APPROVER_DIR: '/x/a' }), (await import('node:path')).resolve('/x/a'))
   if (process.platform !== 'win32') {
     assert.equal(approverDir({ XDG_CONFIG_HOME: '/x/cfg' }), '/x/cfg/opencode-factory/approver')
     assert.equal(approverDir({ HOME: '/h' }), '/h/.config/opencode-factory/approver')

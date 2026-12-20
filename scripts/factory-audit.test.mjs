@@ -12,7 +12,7 @@ const CLI = join(import.meta.dirname, '..', 'dist', 'cli', 'factory.js')
 function repo() {
   const dir = mkdtempSync(join(tmpdir(), 'factory-audit-'))
   execFileSync('git', ['init', '-q', dir])
-  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true }) }
+  return { dir, cleanup: () => rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }) }
 }
 
 const event = (n) => ({ at: new Date(1700000000000 + n).toISOString(), type: 'note', issue: `t-${n}` })

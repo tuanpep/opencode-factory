@@ -9,6 +9,9 @@ import { parseFactoryConfig } from '../dist/core/config.js'
 import { readRuns, runPhase } from '../dist/core/runner.js'
 import { appendFactoryEvent } from '../dist/core/state.js'
 
+// bwrap, the container argv, and the limiter are Linux-only: the argv uses POSIX paths and the runPhase tests seed a Unix Beads stand-in.
+const linuxOnly = process.platform === 'win32' ? 'Linux-only sandbox test' : false
+
 const IMAGE = 'registry.example/factory-run@sha256:0123456789abcdef'
 const base = {
   engine: 'docker', image: IMAGE, worktree: '/work/repo-factory/e1.c1', gitCommonDir: '/work/repo/.git', gitDir: '/work/repo/.git/worktrees/e1.c1', branch: 'refs/heads/factory/e1.c1',
@@ -40,7 +43,7 @@ test('containerArgs: network default is bridge, "none" is none, and podman keeps
   assert.equal(flagValue(podman, '--userns'), 'keep-id')
 })
 
-test('containerArgs: the worktree is writable, the common git dir is read-only except objects, its own dir, and its own branch', () => {
+test('containerArgs: the worktree is writable, the common git dir is read-only except objects, its own dir, and its own branch', { skip: linuxOnly }, () => {
   const m = mounts(containerArgs(base))
   assert.ok(m.includes(`${base.worktree}:${base.worktree}`))
   assert.ok(m.includes('/work/repo/.git:/work/repo/.git:ro'))
@@ -55,7 +58,7 @@ test('containerArgs: the worktree is writable, the common git dir is read-only e
   assert.equal(args[args.indexOf('/work/repo/.git/factory') - 1], '--tmpfs', '.git/factory is hidden')
 })
 
-test('containerArgs: the main checkout keeps its git dir writable with refs, logs, packed-refs, and worktrees read-only', () => {
+test('containerArgs: the main checkout keeps its git dir writable with refs, logs, packed-refs, and worktrees read-only', { skip: linuxOnly }, () => {
   const m = mounts(containerArgs({ ...base, worktree: '/work/repo', gitDir: '/work/repo/.git', branch: 'refs/heads/main' }))
   assert.ok(m.includes('/work/repo/.git:/work/repo/.git'))
   for (const name of ['refs', 'logs', 'packed-refs', 'worktrees']) assert.ok(m.includes(`/work/repo/.git/${name}:/work/repo/.git/${name}:ro`), name)
@@ -196,7 +199,7 @@ const down = () => ({ state: 'no-engine', detail: 'No container engine is ready:
 const ready = () => ({ state: 'ready', engine: 'podman', version: '5.0.1' })
 const spec = { mode: 'container', image: IMAGE }
 
-test('runPhase: a ready container wraps the runner in the engine and records "container"', async () => {
+test('runPhase: a ready container wraps the runner in the engine and records "container"', { skip: linuxOnly }, async () => {
   const p = project(spec)
   let seen
   try {
@@ -219,7 +222,7 @@ test('runPhase: a ready container wraps the runner in the engine and records "co
   }
 })
 
-test('runPhase: a container that cannot start falls back to none, says so in the log, and records why', async () => {
+test('runPhase: a container that cannot start falls back to none, says so in the log, and records why', { skip: linuxOnly }, async () => {
   const p = project(spec)
   try {
     const run = await runPhase(p.directory, 'app-1', { overrides: { containerProbe: down, spawn: async (_r, invocation) => { assert.equal(invocation.wrap, undefined); return { exit: 0, timedOut: false } } } })
@@ -231,7 +234,7 @@ test('runPhase: a container that cannot start falls back to none, says so in the
   }
 })
 
-test('runPhase: a required container that cannot start refuses the run before anything starts', async () => {
+test('runPhase: a required container that cannot start refuses the run before anything starts', { skip: linuxOnly }, async () => {
   const p = project({ ...spec, required: true })
   try {
     await assert.rejects(runPhase(p.directory, 'app-1', { overrides: { containerProbe: down, spawn: async () => assert.fail('must not start') } }), /sandbox is required but No container engine.*Nothing started/)

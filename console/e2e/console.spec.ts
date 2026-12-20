@@ -120,9 +120,9 @@ test("unlock with the terminal code, then approve from Now", async ({
   await expect(confirm).toBeDisabled();
   await dialog.getByLabel(/Gõ bd-5/).fill("bd-5");
   await confirm.click();
-  await expect(dialog.getByText("Đã duyệt từ console.")).toBeVisible();
-  await dialog.getByRole("button", { name: "Đóng" }).click();
+  // The decision applies and the live stream drops bd-5 from Now, which also closes its dialog.
   await expect(
     page.getByRole("group", { name: "Quyết định bd-5" }),
   ).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
 });

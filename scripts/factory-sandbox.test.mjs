@@ -11,6 +11,9 @@ import { looseSiblings } from '../dist/core/refs.js'
 import { bwrapArgs, decideSandbox, prepareRefPaths, probeBwrap, sandboxReadOnlyPaths, userNamespaceSettings, wrapCommand } from '../dist/core/sandbox.js'
 import { appendFactoryEvent } from '../dist/core/state.js'
 
+// bwrap, the container argv, and the limiter are Linux-only: the argv uses POSIX paths and the runPhase tests seed a Unix Beads stand-in.
+const linuxOnly = process.platform === 'win32' ? 'Linux-only sandbox test' : false
+
 // Pairs of (flag, source, destination) in a bwrap argv, so a test can ask what is bound and how.
 function binds(args) {
   const out = []
@@ -47,7 +50,7 @@ test('bwrapArgs: read-only root, private tmp, empty home, worktree writable, nam
   assert.deepEqual(args.slice(-2), ['--chdir', base.worktree])
 })
 
-test('bwrapArgs: .git/factory is hidden; hooks, config, and info are read-only again after the git dir', () => {
+test('bwrapArgs: .git/factory is hidden; hooks, config, and info are read-only again after the git dir', { skip: linuxOnly }, () => {
   const args = bwrapArgs(base)
   const b = binds(args)
   const gitBind = args.indexOf(base.gitCommonDir)
@@ -62,7 +65,7 @@ test('bwrapArgs: .git/factory is hidden; hooks, config, and info are read-only a
   assert.ok(!b.some((x) => x.from === '/work/repo/.git/factory' || x.to === '/work/repo/.git/factory'), '.git/factory is never bound')
 })
 
-test('bwrapArgs: a linked worktree gets the common dir read-only, with objects, its own dir, and its own branch writable (of-gci.9)', () => {
+test('bwrapArgs: a linked worktree gets the common dir read-only, with objects, its own dir, and its own branch writable (of-gci.9)', { skip: linuxOnly }, () => {
   const common = base.gitCommonDir
   const own = `${common}/worktrees/e1.c1`
   const list = (path) => ({ [`${common}/refs/heads/factory`]: ['e1', 'e1.c1', 'e1.c2'], [`${common}/logs/refs/heads/factory`]: ['e1.c1', 'e1.c2'] })[path] ?? []
@@ -82,7 +85,7 @@ test('bwrapArgs: a linked worktree gets the common dir read-only, with objects, 
   assert.ok(!binds(detached).some((x) => x.flag === '--bind' && x.from.includes('/refs/')))
 })
 
-test('bwrapArgs: the main checkout keeps its git dir writable but refs, logs, packed-refs, and worktrees read-only except its branch', () => {
+test('bwrapArgs: the main checkout keeps its git dir writable but refs, logs, packed-refs, and worktrees read-only except its branch', { skip: linuxOnly }, () => {
   const common = base.gitCommonDir
   const args = bwrapArgs({ ...base, gitDir: common, branch: 'refs/heads/main', list: (path) => (path === `${common}/refs/heads` ? ['main', 'dev'] : []) })
   const b = binds(args)
@@ -108,7 +111,7 @@ test('bwrapArgs: the holdout and the approver directory are never bound and are 
   assert.ok(!absent.includes(base.holdout), 'a holdout that does not exist is not named')
 })
 
-test('bwrapArgs: an empty config binds nothing it was not given', () => {
+test('bwrapArgs: an empty config binds nothing it was not given', { skip: linuxOnly }, () => {
   const args = bwrapArgs({ worktree: '/w', gitCommonDir: '/w/.git', home: '/h', exists: () => false })
   assert.ok(!args.includes('--overlay-src'))
   assert.ok(!args.includes('/h/.local'))
@@ -223,7 +226,7 @@ function project(sandbox, runner = { command: [process.execPath, '-e', '0', '{pr
 const missing = () => ({ state: 'missing', detail: 'bwrap is not installed; install the bubblewrap package.' })
 const ready = () => ({ state: 'ready', version: '0.11.1' })
 
-test('runPhase: sandbox none records no sandbox field and never probes', async () => {
+test('runPhase: sandbox none records no sandbox field and never probes', { skip: linuxOnly }, async () => {
   const p = project('none')
   try {
     const run = await runPhase(p.directory, 'app-1', { overrides: { sandboxProbe: () => assert.fail('no probe'), spawn: async (_r, invocation) => { assert.equal(invocation.sandboxArgs, undefined); return { exit: 0, timedOut: false } } } })
@@ -233,7 +236,7 @@ test('runPhase: sandbox none records no sandbox field and never probes', async (
   }
 })
 
-test('runPhase: bwrap that is not available falls back to none, says so in the log, and records why', async () => {
+test('runPhase: bwrap that is not available falls back to none, says so in the log, and records why', { skip: linuxOnly }, async () => {
   const p = project('bwrap')
   try {
     const run = await runPhase(p.directory, 'app-1', { overrides: { sandboxProbe: missing, spawn: async (_r, invocation) => { assert.equal(invocation.sandboxArgs, undefined); return { exit: 0, timedOut: false } } } })
@@ -246,7 +249,7 @@ test('runPhase: bwrap that is not available falls back to none, says so in the l
   }
 })
 
-test('runPhase: required refuses a run that cannot be sandboxed, before anything starts', async () => {
+test('runPhase: required refuses a run that cannot be sandboxed, before anything starts', { skip: linuxOnly }, async () => {
   const p = project({ mode: 'bwrap', required: true, network: 'full' })
   try {
     await assert.rejects(runPhase(p.directory, 'app-1', { overrides: { sandboxProbe: missing, spawn: async () => assert.fail('must not start') } }), /sandbox is required but bwrap is not installed.*Nothing started/)
@@ -256,7 +259,7 @@ test('runPhase: required refuses a run that cannot be sandboxed, before anything
   }
 })
 
-test('runPhase: a ready bwrap wraps the runner, seeds a store for opencode, and removes it after a reported outcome', async () => {
+test('runPhase: a ready bwrap wraps the runner, seeds a store for opencode, and removes it after a reported outcome', { skip: linuxOnly }, async () => {
   const p = project('bwrap', { command: [process.execPath, '-e', '0', '{promptFile}'] })
   let seen
   try {
@@ -286,7 +289,7 @@ test('runPhase: a ready bwrap wraps the runner, seeds a store for opencode, and 
   }
 })
 
-test('runPhase: for the opencode runner the store is seeded, bound over the data dir, kept on failure, removed on success', async () => {
+test('runPhase: for the opencode runner the store is seeded, bound over the data dir, kept on failure, removed on success', { skip: linuxOnly }, async () => {
   const p = project('bwrap', 'opencode')
   const seeded = []
   try {
@@ -313,7 +316,7 @@ test('runPhase: for the opencode runner the store is seeded, bound over the data
 
 // --- ref snapshot (of-gci.9) ----------------------------------------------------------------------------------------
 
-test('runPhase: a run that moves another branch is tampered, the ref is restored, and its own branch may move', async () => {
+test('runPhase: a run that moves another branch is tampered, the ref is restored, and its own branch may move', { skip: linuxOnly }, async () => {
   const p = project('none')
   try {
     const git = (...args) => execFileSync('git', args, { cwd: p.directory, encoding: 'utf8' }).trim()
