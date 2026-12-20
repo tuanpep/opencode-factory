@@ -1,5 +1,5 @@
-import { DestinationEmpty } from "@/modules/shell/components/destination-empty";
+import { ActivityScreen } from "@/modules/activity/components/activity-screen";
 
 export default function Page() {
-  return <DestinationEmpty destination="activity" />;
+  return <ActivityScreen />;
 }
