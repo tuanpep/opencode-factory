@@ -230,6 +230,8 @@ A rule in `doctor`: warn when a configured holdout path is inside the worktree o
 
 ## 7. Failure modes and diagnostics
 
+*Built (of-gci.2, of-gci.6): the table below, the `check-host` probe, and the kernel settings report all exist.*
+
 | Condition | What happens |
 |---|---|
 | `bwrap` missing | `sandbox: "bwrap"` with no binary: with `required: true` the run is refused with "bwrap is not installed; install `bubblewrap` or set sandbox to none"; otherwise it warns and falls back to `none`, recorded on the run |
@@ -251,6 +253,8 @@ A rule in `doctor`: warn when a configured holdout path is inside the worktree o
 `factory run` and `factory auto` print the effective mode once at start and put it on each run record (`sandbox: "bwrap" | "none" | "container"`), and the console shows it.
 
 ## 8. Test plan
+
+*Built (of-gci.6): the unit tests, the opt-in real-bwrap tests for the bind list, the state channel (own token works, wrong token and another run's token refused, another run's socket invisible), and the per-run store, the bwrap smoke run, and the `sandbox` CI job. Not built: the `network` rows (of-gci.3), five parallel runs, and `container`.*
 
 Three layers, as the repository already uses.
 
@@ -278,7 +282,9 @@ Three layers, as the repository already uses.
 
 A manual real-model check (one `factory run` on a throwaway issue with the maintainer's real provider) is required before `provider` becomes the default, since the fake model does not exercise the provider SDK's proxy behavior or any start-time fetch.
 
-**CI.** The `opencode-host` job runs on `ubuntu-latest`. GitHub's Ubuntu runner images have `bubblewrap` available in the package archive, but it is **not certain it is installed**, and Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns`). Known workarounds exist (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, or an AppArmor profile that allows `bwrap`), and GitHub's hosted runners give passwordless `sudo`. **To verify:** run the probe in a CI job first, before relying on it. Plan: add a `sandbox` job that runs `sudo apt-get install -y bubblewrap`, applies the sysctl, runs the check-host probe, and runs the opt-in tests with `FACTORY_TEST_SANDBOX=1`. If the probe fails on a runner image, the job reports a skip and not a pass, so a green build never hides a missing sandbox test.
+**CI.** The `sandbox` job in `.github/workflows/check.yml` runs on `ubuntu-latest`: it installs `bubblewrap`, applies the sysctl below, installs OpenCode 2.6.4 and Beads, prints `check-host`, runs `factory-sandbox.test.mjs` with `FACTORY_TEST_SANDBOX=1`, then the smoke test with both opt-in variables. The tests report a skip with the probe's reason when bwrap is missing or blocked, so a green build never hides a missing sandbox test.
+
+*Finding (2026-12-20, from documentation; the job's first run is the proof).* `ubuntu-latest` is Ubuntu 24.04. Ubuntu 23.10 introduced and 24.04 enabled by default `kernel.apparmor_restrict_unprivileged_userns=1`, which denies unprivileged user namespaces to programs without an AppArmor profile; bwrap then fails creating its namespace. Fixes are an AppArmor profile for bwrap (it broke Flatpak for some users) or `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Hosted runners have passwordless `sudo`, so the job sets the sysctl (guarded on the key existing). Sources: Ubuntu Discourse, "Understanding AppArmor User Namespace Restriction" (https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007); Launchpad bug 2046477 (https://bugs.launchpad.net/bugs/2046477); actions/runner-images issue 10443 (https://github.com/actions/runner-images/issues/10443), where unprivileged `unshare` failed on the 24.04 image.
 
 ## 9. Rollout
 

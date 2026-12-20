@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
-import { channelRequest } from '../dist/core/channel.js'
+import { channelRequest, startRunChannel } from '../dist/core/channel.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { readRuns, runPhase } from '../dist/core/runner.js'
 import { looseSiblings } from '../dist/core/refs.js'
@@ -463,6 +463,125 @@ test('real bwrap: the agent cannot read ~/.ssh or write outside the worktree, ca
     assert.ok(existsSync(join(common, 'worktrees', 'repo-other', 'HEAD')), 'another worktree kept its metadata')
     assert.ok(r.pids.value < 20, `a private pid namespace (saw ${r.pids.value} processes)`)
     assert.ok(r.mnt.ok && !r.mnt.value.includes('c'), '/mnt/c (the Windows drive on WSL) is hidden; only the bound resolv.conf path may remain')
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+// --- real bwrap: the state channel and the per-run store (opt-in) ---------------------------------------------------
+
+/** Runs `script` (node source) under a real bwrap with the given bind options; returns the JSON it prints. */
+async function runSandboxed(root, options, script, env = {}) {
+  const home = join(root, 'home')
+  mkdirSync(home, { recursive: true })
+  const args = bwrapArgs({ tmp: '/tmp', home, readOnly: sandboxReadOnlyPaths({ env: process.env, home, packageRoot: undefined }), ...options })
+  // Asynchronous: the channel server lives in this process and must keep answering while the sandboxed client runs.
+  const result = await new Promise((resolve) => {
+    const child = spawn('bwrap', [...args, '--', process.execPath, '-e', script], { env: { ...process.env, HOME: home, ...env } })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => (stdout += chunk))
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60000)
+    child.on('close', (status) => { clearTimeout(timer); resolve({ status, stdout, stderr }) })
+  })
+  assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`)
+  return JSON.parse(result.stdout)
+}
+
+// A POST to the channel socket, written without the factory modules so it runs from inside the sandbox.
+const CLIENT = `
+  const http = require('http')
+  const post = (socketPath, token, endpoint, body) => new Promise((resolve) => {
+    const payload = JSON.stringify(body)
+    const req = http.request({ socketPath, path: '/v1/' + endpoint, method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } }, (res) => {
+      const chunks = []
+      res.on('data', (c) => chunks.push(c))
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }))
+    })
+    req.on('error', (e) => resolve({ error: e.code || String(e.message) }))
+    req.end(payload)
+  })
+`
+
+test('real bwrap: a sandboxed process reaches its own channel with its token, is refused with a wrong one, and cannot see another run\'s socket', { skip: skipReal, timeout: 120000 }, async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-sandbox-chan-')))
+  const repo = join(root, 'repo')
+  mkdirSync(repo, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
+  const mine = await startRunChannel({ directory: repo, run: 'run-20261220000000-aaaaaa', issue: 'app-1', phase: 'building', role: 'factory-build' })
+  const other = await startRunChannel({ directory: repo, run: 'run-20261220000000-bbbbbb', issue: 'app-2', phase: 'building', role: 'factory-build' })
+  try {
+    const dirOf = (channel) => channel.socketPath.slice(0, channel.socketPath.lastIndexOf('/'))
+    assert.notEqual(dirOf(mine), dirOf(other), 'each run has its own channel directory')
+    const event = { event: { type: 'session.execution.started' } }
+    const r = await runSandboxed(root, { worktree: repo, gitCommonDir: join(repo, '.git'), channelDir: dirOf(mine) }, `
+      ${CLIENT}
+      const fs = require('fs')
+      ;(async () => {
+        const r = {}
+        r.own = await post(${JSON.stringify(mine.socketPath)}, ${JSON.stringify(mine.token)}, 'activity', ${JSON.stringify(event)})
+        r.wrong = await post(${JSON.stringify(mine.socketPath)}, 'not-the-token', 'activity', ${JSON.stringify(event)})
+        r.otherToken = await post(${JSON.stringify(mine.socketPath)}, ${JSON.stringify(other.token)}, 'activity', ${JSON.stringify(event)})
+        r.otherSocket = await post(${JSON.stringify(other.socketPath)}, ${JSON.stringify(other.token)}, 'activity', ${JSON.stringify(event)})
+        r.otherExists = fs.existsSync(${JSON.stringify(other.socketPath)})
+        r.otherDir = fs.existsSync(${JSON.stringify(dirOf(other))})
+        r.tmp = fs.readdirSync('/tmp').sort()
+        process.stdout.write(JSON.stringify(r))
+      })()
+    `)
+    assert.equal(r.own.status, 200, JSON.stringify(r.own))
+    assert.equal(JSON.parse(r.own.body).ok, true)
+    assert.equal(r.wrong.status, 401, 'a wrong token is refused')
+    assert.equal(r.otherToken.status, 401, 'another run\'s token does not open this run\'s channel')
+    assert.equal(r.otherSocket.status, undefined)
+    assert.equal(r.otherSocket.error, 'ENOENT', 'the other run\'s socket cannot be reached')
+    assert.equal(r.otherExists, false)
+    assert.equal(r.otherDir, false)
+    assert.ok(r.tmp.includes(dirOf(mine).split('/').pop()) && !r.tmp.includes(dirOf(other).split('/').pop()), 'only this run\'s channel directory is in the private /tmp')
+  } finally {
+    await mine.close()
+    await other.close()
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('real bwrap: the per-run store is the only OpenCode data directory visible; the real one is not readable', { skip: skipReal, timeout: 120000 }, async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-sandbox-store-')))
+  try {
+    const repo = join(root, 'repo')
+    const store = join(root, 'store')
+    mkdirSync(repo, { recursive: true })
+    mkdirSync(store, { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
+    writeFileSync(join(store, 'run-only.txt'), 'STORE')
+    // The data directory a real run would shadow: the user's own, with a marker planted in a fake one beside it.
+    const fakeHome = join(root, 'home')
+    const realData = join(homedir(), '.local', 'share', 'opencode')
+    const fakeData = join(fakeHome, '.local', 'share', 'opencode')
+    mkdirSync(fakeData, { recursive: true })
+    writeFileSync(join(fakeData, 'opencode.db'), 'HOST-CREDENTIALS')
+    const script = (dir) => `
+      const fs = require('fs')
+      const r = {}
+      const attempt = (name, fn) => { try { r[name] = { ok: true, value: fn() } } catch (e) { r[name] = { ok: false, code: e.code } } }
+      attempt('data', () => fs.readdirSync(${JSON.stringify(dir)}).sort())
+      attempt('db', () => fs.readFileSync(${JSON.stringify(join(dir, 'opencode.db'))}, 'utf8'))
+      attempt('store', () => fs.readFileSync(${JSON.stringify(join(dir, 'run-only.txt'))}, 'utf8'))
+      attempt('write', () => fs.writeFileSync(${JSON.stringify(join(dir, 'made.txt'))}, 'from-agent'))
+      process.stdout.write(JSON.stringify(r))
+    `
+    const bound = await runSandboxed(root, { worktree: repo, gitCommonDir: join(repo, '.git'), store, dataDir: fakeData, home: fakeHome }, script(fakeData))
+    assert.deepEqual(bound.data, { ok: true, value: ['run-only.txt'] }, 'only the store is listed at the data directory')
+    assert.equal(bound.store.value, 'STORE', 'the per-run store is what appears at the data directory')
+    assert.equal(bound.db.ok, false, 'the host database is shadowed')
+    assert.equal(readFileSync(join(fakeData, 'opencode.db'), 'utf8'), 'HOST-CREDENTIALS')
+    assert.equal(readFileSync(join(store, 'made.txt'), 'utf8'), 'from-agent', 'writes go to the per-run store')
+    // The user's real data directory is hidden by the empty home (the sandbox is built with the real HOME here).
+    const real = await runSandboxed(root, { worktree: repo, gitCommonDir: join(repo, '.git'), store, dataDir: realData, home: homedir() }, script(realData))
+    assert.equal(real.store.value, 'STORE')
+    assert.equal(real.db.ok, false, 'the real ~/.local/share/opencode database is not readable inside')
+    assert.deepEqual(real.data.value.sort(), ['made.txt', 'run-only.txt'])
   } finally {
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

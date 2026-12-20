@@ -195,7 +195,7 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
 
 // The same session runner under sandbox "bwrap": an empty home, a per-run store, and the report through the channel.
 const sandboxProbe = enabled && process.env.FACTORY_TEST_SANDBOX === '1' ? probeBwrap() : undefined
-const skipSandbox = skipBeads || (process.env.FACTORY_TEST_SANDBOX !== '1' ? 'set FACTORY_TEST_SANDBOX=1 as well to run under bwrap' : sandboxProbe.state === 'ready' ? false : `bwrap is ${sandboxProbe.state}`)
+const skipSandbox = skipBeads || (process.env.FACTORY_TEST_SANDBOX !== '1' ? 'set FACTORY_TEST_SANDBOX=1 as well to run under bwrap' : sandboxProbe.state === 'ready' ? false : `bwrap is ${sandboxProbe.state}: ${sandboxProbe.detail}`)
 
 test('factory run under sandbox bwrap: a real OpenCode session reports through the channel and leaves no store', { skip: skipSandbox, timeout: 300000 }, () => {
   const home = mkdtempSync(join(tmpdir(), 'factory-session-sandbox-'))

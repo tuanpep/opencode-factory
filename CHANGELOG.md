@@ -4,6 +4,8 @@
 
 ### Added
 
+- Opt-in real-bwrap tests for the state channel and the per-run store, and a `sandbox` CI job. With `FACTORY_TEST_SANDBOX=1`, a sandboxed process reaches its own channel with its token, a wrong token and another run's token are refused, another run's socket is not visible, and the per-run store is the only OpenCode data directory it can read (the real `~/.local/share/opencode` is not). The tests skip with the probe's reason when bwrap is missing or blocked. The `sandbox` job installs bubblewrap, lifts the Ubuntu 24.04 AppArmor user-namespace restriction, prints `check-host`, and runs these tests and the bwrap smoke run (of-gci.6).
+
 ### Fixed
 
 ### Security
