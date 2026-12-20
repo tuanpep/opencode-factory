@@ -20,6 +20,15 @@ export const DEFAULT_GUARDED_PATHS = [
     '**/package-lock.json', '**/yarn.lock', '**/pnpm-lock.yaml', '**/bun.lockb', '**/Cargo.lock', '**/go.sum', '**/poetry.lock',
     '.github/**', '.gitlab-ci.yml', '**/migrations/**', '**/auth/**', 'factory.json', '.opencode/**',
 ];
+// CI, Factory's own config, and its state: an agent that changes these changes the rules it runs under. They hold
+// for a person even under autoApprove. A project's `hardGuardedPaths` extends the list; "!<pattern>" removes a default.
+export const DEFAULT_HARD_GUARDED_PATHS = ['.github/workflows/**', '.github/actions/**', 'factory.json', '.opencode/**', '.beads/**'];
+/** The default hard guards plus the project's entries, less every default named as "!<pattern>". */
+export function resolveHardGuardedPaths(entries) {
+    const removed = new Set(entries.filter((entry) => entry.startsWith('!')).map((entry) => entry.slice(1)));
+    const added = entries.filter((entry) => !entry.startsWith('!'));
+    return [...new Set([...DEFAULT_HARD_GUARDED_PATHS.filter((entry) => !removed.has(entry)), ...added])];
+}
 // Schema pieces. Each carries the message a person sees, naming the file it came from.
 const argv = (path, name) => {
     const error = `${path} ${name} must be a non-empty array of strings (a program and its arguments, run without a shell).`;
@@ -111,6 +120,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
         autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
         guardedPaths: orDefault(z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }), DEFAULT_GUARDED_PATHS),
+        hardGuardedPaths: orDefault(z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }), []).transform((entries) => resolveHardGuardedPaths(entries)),
     });
     const parsed = parseWith(schema, config);
     return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path) };

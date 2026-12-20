@@ -72,9 +72,9 @@ export async function shipAuto(directory, epic, { intervalSeconds = 15, signal, 
     // Push the epic branch, open the pull request, and turn auto-merge on (again: GitHub may drop it when a fix round or
     // a base merge pushes), pinned to the pushed commit.
     const push = async (previous) => {
-        let next = await record(await shipEpic({ ...input, previous }));
+        let next = await record(await shipEpic({ ...input, hardGuard: hardGuardInput(state, config, toplevel), previous }));
         if (next.status === 'open' && config.ship?.autoMerge && !next.autoMerge)
-            next = await record(await shipEpic({ ...input, previous: next }));
+            next = await record(await shipEpic({ ...input, hardGuard: hardGuardInput(state, config, toplevel), previous: next }));
         return next;
     };
     // Bring the epic branch up to date with the base before every push, so GitHub sees the merge already made.
@@ -289,4 +289,10 @@ export async function continueEpicAutoAfterBuild(directory, epic, { intervalSeco
     const { text, fixing } = await shipAuto(directory, epic, { intervalSeconds, signal, watch, log, config, ...deps });
     // A fix round put the epic back to running: the caller runs the build loop, which ships again when it lands.
     return fixing ? undefined : text;
+}
+// The diff is read against the fetched base when a sync has fetched it, else the commit the epic started from; an old
+// base can only add files to the diff, so a stale one holds more, never less.
+function hardGuardInput(state, config, toplevel) {
+    const fetched = revParse(toplevel, `refs/factory/ship-base/${state.epic}`);
+    return { paths: config.hardGuardedPaths, released: state.hardReleased ?? {}, against: fetched ?? state.base };
 }

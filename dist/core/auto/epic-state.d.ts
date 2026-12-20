@@ -56,6 +56,8 @@ export interface AutoState {
     children: Record<string, ChildState>;
     /** The pull request Factory opened for the finished epic, when the committed config ships it. */
     ship?: ShipState;
+    /** Hard-guard files a person released into the epic branch: path to the blob ids (or "deleted") that were released. */
+    hardReleased?: Record<string, string[]>;
     /** The fix round in progress: the child that fixes the pull request, and for a conflict the base commit it merges. */
     shipFix?: ShipFix;
 }

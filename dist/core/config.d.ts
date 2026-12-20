@@ -42,6 +42,11 @@ export interface FactoryConfig {
     maxMergeAttempts: number;
     /** Globs a child may change only with a person's approval before it merges. */
     guardedPaths: string[];
+    /**
+     * Globs that always wait for a person, even under autoApprove, and that ship never pushes without a recorded release.
+     * The defaults plus the project's own entries, less any default removed with "!<pattern>".
+     */
+    hardGuardedPaths: string[];
     /** Minutes without new log output before the Console flags a run as stuck. */
     stuckMinutes: number;
     /**
@@ -70,6 +75,9 @@ export interface ShipConfig {
     fixAttempts: number;
 }
 export declare const DEFAULT_GUARDED_PATHS: string[];
+export declare const DEFAULT_HARD_GUARDED_PATHS: string[];
+/** The default hard guards plus the project's entries, less every default named as "!<pattern>". */
+export declare function resolveHardGuardedPaths(entries: readonly string[]): string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;
 export declare function parseShip(value: unknown, path?: string): ShipConfig | undefined;
 export interface ParseConfigOptions {

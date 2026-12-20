@@ -68,7 +68,7 @@ This issue is one child of epic ${state.epic} (${state.title.replace(/\s+/g, ' '
 
 - Worktree: ${child.worktree} (branch ${child.branch}, cut from ${state.branch} at ${child.base.slice(0, 12)}).
 - ${child.claims.length ? `The issue claims these paths: ${child.claims.join(', ')}. ${config.autoApprove ? 'Stay inside them.' : 'A change outside them waits for a person before it merges.'}` : 'The issue claims no paths; keep the change to what it needs.'}
-- ${config.autoApprove ? `No person reviews this run: Factory approves its outcomes itself. Change ${config.guardedPaths.join(', ')}, or delete tests, only when the issue needs it, and say why in the hand-off.` : `Changes to ${config.guardedPaths.join(', ')}, or deleted tests, wait for a person before they merge.`}
+- ${config.autoApprove ? `No person reviews this run: Factory approves its outcomes itself. Change ${config.guardedPaths.join(', ')}, or delete tests, only when the issue needs it, and say why in the hand-off. A change to the hard guards (${config.hardGuardedPaths.join(', ')}) still waits for a person: do not expect it to merge.` : `Changes to ${config.guardedPaths.join(', ')}, or deleted tests, wait for a person before they merge.`}
 - FACTORY_SLOT=${child.slot}: derive ports, database names, and temporary directories from it when you start servers or services.
 - Factory commits and merges this work after an approving review. Do not commit.`
   if (phase === 'review') {

@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { appendFactoryEvent } from './state.js';
 import { errorMessage, isRecord } from './types.js';
-import { checkedOutBranches, revParse, runGit } from './worktree.js';
+import { checkedOutBranches, matchesAny, revParse, runGit } from './worktree.js';
 function run(program, args, cwd, env, timeoutMs) {
     return new Promise((resolve) => {
         let stdout = '';
@@ -51,6 +51,17 @@ const tail = (result) => (result.stderr || result.stdout).trim().slice(-400);
 const NOTHING_TO_WAIT_FOR = /clean status|is in clean|pull request is already mergeable|protected branch rules not configured/i;
 // GitHub works out mergeability after the fact, so a new pull request reads UNKNOWN for a few seconds.
 const SETTLE_READS = 3;
+/** Hard-guard files the epic branch changes against `against` that no person released at their current content. */
+export function unreleasedHardGuards(toplevel, tip, guard) {
+    const diff = runGit(toplevel, ['diff', '--name-only', '--no-renames', '-z', `${guard.against}...${tip}`]);
+    // A diff that cannot be read is not a clean one.
+    if (!diff.ok)
+        return ['(the diff against the base could not be read)'];
+    return diff.stdout.split('\0').filter((path) => path && matchesAny(path, guard.paths)).filter((path) => {
+        const blob = runGit(toplevel, ['rev-parse', '--verify', '-q', `${tip}:${path}`]);
+        return !(guard.released[path] ?? []).includes(blob.ok ? blob.stdout.trim() : 'deleted');
+    });
+}
 export const shipDone = (ship) => ship?.status === 'merged' || ship?.status === 'closed';
 function event(input, outcome, reason, extra = {}) {
     appendFactoryEvent(input.directory, {
@@ -91,6 +102,10 @@ export async function shipEpic(input) {
         return fail(`${branch} is missing, so there is nothing to push.`);
     }
     if (state.pushed !== tip) {
+        const unreleased = input.hardGuard ? unreleasedHardGuards(toplevel, tip, input.hardGuard) : [];
+        if (unreleased.length) {
+            return fail(`hard guard: ${branch} changes ${unreleased.slice(0, 8).join(', ')} without a person's release, so Factory does not push it. Inspect the diff, then run factory auto ${input.epic} --release <issue> for the child that changed it.`, 'ship-waiting');
+        }
         const push = await git(['push', '--porcelain', config.remote, `refs/heads/${branch}:refs/heads/${branch}`], { cwd: toplevel });
         if (push.exit !== 0)
             return fail(`git push ${config.remote} ${branch} failed: ${tail(push)}`);

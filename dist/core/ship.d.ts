@@ -77,9 +77,20 @@ export interface ShipInput {
     gh?: Gh;
     git?: GitNet;
     now?: Clock;
+    /**
+     * Hard guards: a push is refused when the epic branch's diff against `against` touches `paths` at content no person
+     * released (`released` maps a path to the blob ids released into the epic; "deleted" is a released deletion).
+     */
+    hardGuard?: {
+        paths: string[];
+        released: Record<string, string[]>;
+        against: string;
+    };
     /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
     settleMs?: number;
 }
+/** Hard-guard files the epic branch changes against `against` that no person released at their current content. */
+export declare function unreleasedHardGuards(toplevel: string, tip: string, guard: NonNullable<ShipInput['hardGuard']>): string[];
 export declare const shipDone: (ship: ShipState | undefined) => boolean;
 /**
  * Brings the epic's pull request one step forward and returns its new state: push the epic branch if it moved, open

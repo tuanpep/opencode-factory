@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { autoManagedIssues, continueEpicAutoAfterBuild, openBlockers, parseClaims, previewEpic, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
 import { pendingApprovals } from '../dist/core/approvals.js'
@@ -1110,4 +1110,70 @@ test('check states fold the rollup, and the API reports ship changes', () => {
   assert.deepEqual(diffApi(next, { ...base, epics: [epic({ ...ship, updatedAt: '2' })] }).events, [], 'a re-read that changes nothing is quiet')
   const { events } = diffApi(next, { ...base, epics: [epic({ ...ship, status: 'merged' })] })
   assert.deepEqual(events.map((item) => item.event), ['epic.ship'])
+})
+
+// ---- hard guards ------------------------------------------------------------------------------------------------
+
+test('under autoApprove a hard-guard change holds for a person while a src change merges, and a release lets it land', async () => {
+  const { directory, git, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues([
+      { id: 'ep.1', title: 'CI', description: 'Files: .github/workflows/ci.yml' },
+      { id: 'ep.2', title: 'Code', description: 'Files: src/app.js' },
+    ]))
+    const config = configFor({ autoApprove: true })
+    const runPhase = fakeAgent(beads, (workdir, issue) => {
+      const file = issue === 'ep.1' ? '.github/workflows/ci.yml' : 'src/app.js'
+      mkdirSync(dirname(join(workdir, file)), { recursive: true })
+      writeFileSync(join(workdir, file), `${issue}\n`)
+    })
+    await startEpic(directory, 'ep', { approvedBy: 'config', beads, config })
+    const lines = []
+    const first = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.equal(first.finished, false, lines.join('\n'))
+    const state = readAutoState(directory, 'ep')
+    assert.match(state.children['ep.1'].hold, /^hard guard: changes \.github\/workflows\/ci\.yml/)
+    assert.equal(state.children['ep.2'].merged !== undefined, true, 'the src change merged')
+    assert.deepEqual(git('ls-tree', '-r', '--name-only', 'factory/ep').split('\n').sort(), ['check.js', 'src/app.js'])
+    assert.equal(readFactoryEvents(directory).some((event) => event.issue === 'ep.1' && event.outcome === 'auto-approve-merge'), false)
+    await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false })
+    const second = await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: (line) => lines.push(line) })
+    assert.equal(second.finished, true, lines.join('\n'))
+    assert.deepEqual(git('ls-tree', '-r', '--name-only', 'factory/ep').split('\n').sort(), ['.github/workflows/ci.yml', 'check.js', 'src/app.js'])
+    assert.equal(readAutoState(directory, 'ep').hardReleased['.github/workflows/ci.yml'].length, 1, 'the released content is recorded for ship')
+  } finally {
+    cleanup()
+  }
+})
+
+test('ship refuses to push a hard-guard change no person released', async () => {
+  // A workflow change that reached the epic branch without a person's release.
+  const env = project()
+  const remote = withRemote(env.root, env.directory, env.git)
+  try {
+    const issues = memoryBeads(epicIssues([{ id: 'ep.1', title: 'A', description: 'Files: a.txt' }]))
+    const config = configFor()
+    const runPhase = fakeAgent(issues, (workdir) => writeFileSync(join(workdir, 'a.txt'), 'a\n'))
+    await startEpic(env.directory, 'ep', { approvedBy: 'tester', beads: issues, config })
+    await runAuto(env.directory, 'ep', { beads: issues, config, runPhase, intervalSeconds: 0.02, log: () => {} })
+    const tamper = join(env.root, 'tamper')
+    env.git('worktree', 'add', '--detach', tamper, 'factory/ep')
+    mkdirSync(join(tamper, '.github/workflows'), { recursive: true })
+    writeFileSync(join(tamper, '.github/workflows/ci.yml'), 'on: push\n')
+    execFileSync('git', ['add', '-A'], { cwd: tamper })
+    execFileSync('git', ['-c', 'user.email=a@b.invalid', '-c', 'user.name=x', 'commit', '-q', '-m', 'ci'], { cwd: tamper })
+    env.git('branch', '-f', 'factory/ep', execFileSync('git', ['rev-parse', 'HEAD'], { cwd: tamper, encoding: 'utf8' }).trim())
+    env.git('worktree', 'remove', '--force', tamper)
+    const shipConfig = configFor({ ship: { autoMerge: 'squash' } })
+    const gh = fakeGh({ views: [openView] })
+    const text = await continueEpicAutoAfterBuild(env.directory, 'ep', { beads: issues, config: shipConfig, gh: gh.gh, intervalSeconds: 0.02, log: () => {} })
+    const ship = readAutoState(env.directory, 'ep').ship
+    assert.equal(ship.status, 'waiting')
+    assert.match(ship.note, /hard guard: .*\.github\/workflows\/ci\.yml/)
+    assert.match(text, /hard guard/)
+    assert.throws(() => remote('rev-parse', '--verify', 'refs/heads/factory/ep'), 'nothing was pushed')
+    assert.equal(gh.calls.some((args) => args[1] === 'create'), false, 'no pull request opened')
+  } finally {
+    env.cleanup()
+  }
 })

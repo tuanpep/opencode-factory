@@ -5,7 +5,7 @@ import { commandEnv } from '../stations.js';
 import { appendFactoryEvent } from '../state.js';
 import { errorMessage } from '../types.js';
 import { addWorktree, changedFiles, checkedOutBranches, commitAll, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit } from '../worktree.js';
-import { guardReasons } from './guards.js';
+import { guardReasons, hardGuardHits, hardGuardReason } from './guards.js';
 import { AUTO_AGENT, autoActor, commandNotFound, setupWarning, save, hold, autoReleaseCommand } from './epic-state.js';
 // ---- merge queue ------------------------------------------------------------------------------------------------
 // Commits the child's work, checks it against the guards, merges it into the epic tip in the integration worktree,
@@ -41,6 +41,13 @@ export async function mergeChild(rt, id) {
     }
     // A release covers only the commit the person inspected; any later build faces the guards again.
     const waived = child.releasedHead !== undefined ? child.releasedHead === head : child.released === true;
+    const hard = hardGuardHits(changed, rt.config.hardGuardedPaths);
+    if (!waived && hard.length) {
+        // No autoApprove path past a hard guard: only a person's release merges it. The hold is a failure hold so autoApprove
+        // does not clear it.
+        child.guardHead = head;
+        return hold(rt, child, `${hardGuardReason(hard)}. Inspect ${child.worktree}, then run ${autoReleaseCommand(state.epic, id)} to merge it.`, 'failure');
+    }
     if (!waived) {
         const reasons = guardReasons(changed, rt.config.guardedPaths, child.claims);
         if (reasons.length && rt.config.autoApprove) {
@@ -83,6 +90,15 @@ export async function mergeChild(rt, id) {
         return;
     }
     child.merged = merged;
+    // A person released these hard-guard files; ship pushes them only at the content recorded here.
+    if (hard.length) {
+        const released = (state.hardReleased ??= {});
+        for (const path of hard) {
+            const blob = runGit(rt.toplevel, ['rev-parse', '--verify', '-q', `${merged}:${path}`]);
+            const id = blob.ok ? blob.stdout.trim() : 'deleted';
+            released[path] = [...new Set([...(released[path] ?? []), id])];
+        }
+    }
     rt.log(`${id} merged into ${state.branch} at ${merged.slice(0, 12)}.`);
     return finish(rt, state, child, approval, closed, merged);
 }

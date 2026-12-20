@@ -60,6 +60,11 @@ export interface FactoryConfig {
   maxMergeAttempts: number
   /** Globs a child may change only with a person's approval before it merges. */
   guardedPaths: string[]
+  /**
+   * Globs that always wait for a person, even under autoApprove, and that ship never pushes without a recorded release.
+   * The defaults plus the project's own entries, less any default removed with "!<pattern>".
+   */
+  hardGuardedPaths: string[]
   /** Minutes without new log output before the Console flags a run as stuck. */
   stuckMinutes: number
   /**
@@ -96,6 +101,17 @@ export const DEFAULT_GUARDED_PATHS = [
   '**/package-lock.json', '**/yarn.lock', '**/pnpm-lock.yaml', '**/bun.lockb', '**/Cargo.lock', '**/go.sum', '**/poetry.lock',
   '.github/**', '.gitlab-ci.yml', '**/migrations/**', '**/auth/**', 'factory.json', '.opencode/**',
 ]
+
+// CI, Factory's own config, and its state: an agent that changes these changes the rules it runs under. They hold
+// for a person even under autoApprove. A project's `hardGuardedPaths` extends the list; "!<pattern>" removes a default.
+export const DEFAULT_HARD_GUARDED_PATHS = ['.github/workflows/**', '.github/actions/**', 'factory.json', '.opencode/**', '.beads/**']
+
+/** The default hard guards plus the project's entries, less every default named as "!<pattern>". */
+export function resolveHardGuardedPaths(entries: readonly string[]): string[] {
+  const removed = new Set(entries.filter((entry) => entry.startsWith('!')).map((entry) => entry.slice(1)))
+  const added = entries.filter((entry) => !entry.startsWith('!'))
+  return [...new Set([...DEFAULT_HARD_GUARDED_PATHS.filter((entry) => !removed.has(entry)), ...added])]
+}
 
 // Schema pieces. Each carries the message a person sees, naming the file it came from.
 const argv = (path: string, name: string) => {
@@ -195,6 +211,10 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
       z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }),
       DEFAULT_GUARDED_PATHS,
     ),
+    hardGuardedPaths: orDefault(
+      z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }),
+      [],
+    ).transform((entries) => resolveHardGuardedPaths(entries)),
   })
   const parsed = parseWith(schema, config)
   return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path) }

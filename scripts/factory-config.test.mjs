@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { readFactoryConfig, uncommittedConfigNote, withConfigNote } from '../dist/core/config.js'
+import { DEFAULT_HARD_GUARDED_PATHS, parseFactoryConfig, readFactoryConfig, resolveHardGuardedPaths, uncommittedConfigNote, withConfigNote } from '../dist/core/config.js'
 
 function repo(config) {
   const dir = mkdtempSync(join(tmpdir(), 'factory-config-'))
@@ -46,4 +46,15 @@ test('a new, never-committed factory.json is flagged too', () => {
   } finally {
     r.cleanup()
   }
+})
+
+test('hardGuardedPaths defaults, extends the defaults, and drops one only with a "!" entry', () => {
+  const base = { test: ['npm', 'test', '{test}'] }
+  const parse = (extra) => parseFactoryConfig(JSON.stringify({ ...base, ...extra }), { requireTest: false })
+  assert.deepEqual(parse({}).hardGuardedPaths, DEFAULT_HARD_GUARDED_PATHS)
+  assert.deepEqual(DEFAULT_HARD_GUARDED_PATHS, ['.github/workflows/**', '.github/actions/**', 'factory.json', '.opencode/**', '.beads/**'])
+  assert.deepEqual(parse({ hardGuardedPaths: ['deploy/**'] }).hardGuardedPaths, [...DEFAULT_HARD_GUARDED_PATHS, 'deploy/**'])
+  assert.deepEqual(parse({ hardGuardedPaths: ['!.beads/**', 'deploy/**'] }).hardGuardedPaths, ['.github/workflows/**', '.github/actions/**', 'factory.json', '.opencode/**', 'deploy/**'])
+  assert.deepEqual(resolveHardGuardedPaths(['.opencode/**', 'x/**', 'x/**']).filter((entry) => entry === '.opencode/**' || entry === 'x/**'), ['.opencode/**', 'x/**'], 'entries are not repeated')
+  assert.throws(() => parse({ hardGuardedPaths: 'deploy/**' }), /hardGuardedPaths must list path globs/)
 })

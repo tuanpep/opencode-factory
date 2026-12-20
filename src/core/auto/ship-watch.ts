@@ -1,5 +1,5 @@
 import { readFactoryConfig, type FactoryConfig, type ShipConfig } from '../config.ts'
-import { describeShip, failedCheckLogs, realGh, realGitNet, refreshShip, shipDone, shipEpic, shipNeedsFix, type Gh, type GitNet, type ShipState } from '../ship.ts'
+import { describeShip, failedCheckLogs, realGh, realGitNet, refreshShip, shipDone, shipEpic, shipNeedsFix, type Gh, type GitNet, type ShipInput, type ShipState } from '../ship.ts'
 import { commandEnv, runCommand } from '../stations.ts'
 import { appendFactoryEvent } from '../state.ts'
 import { errorMessage, type Clock } from '../types.ts'
@@ -77,8 +77,8 @@ export async function shipAuto(
   // Push the epic branch, open the pull request, and turn auto-merge on (again: GitHub may drop it when a fix round or
   // a base merge pushes), pinned to the pushed commit.
   const push = async (previous: ShipState | undefined): Promise<ShipState> => {
-    let next = await record(await shipEpic({ ...input, previous }))
-    if (next.status === 'open' && config.ship?.autoMerge && !next.autoMerge) next = await record(await shipEpic({ ...input, previous: next }))
+    let next = await record(await shipEpic({ ...input, hardGuard: hardGuardInput(state, config, toplevel), previous }))
+    if (next.status === 'open' && config.ship?.autoMerge && !next.autoMerge) next = await record(await shipEpic({ ...input, hardGuard: hardGuardInput(state, config, toplevel), previous: next }))
     return next
   }
   // Bring the epic branch up to date with the base before every push, so GitHub sees the merge already made.
@@ -317,4 +317,11 @@ export async function continueEpicAutoAfterBuild(
   const { text, fixing } = await shipAuto(directory, epic, { intervalSeconds, signal, watch, log, config, ...deps })
   // A fix round put the epic back to running: the caller runs the build loop, which ships again when it lands.
   return fixing ? undefined : text
+}
+
+// The diff is read against the fetched base when a sync has fetched it, else the commit the epic started from; an old
+// base can only add files to the diff, so a stale one holds more, never less.
+function hardGuardInput(state: AutoState, config: { hardGuardedPaths: string[] }, toplevel: string): NonNullable<ShipInput['hardGuard']> {
+  const fetched = revParse(toplevel, `refs/factory/ship-base/${state.epic}`)
+  return { paths: config.hardGuardedPaths, released: state.hardReleased ?? {}, against: fetched ?? state.base }
 }

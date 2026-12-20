@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process'
 import type { MergeMethod, ShipConfig } from './config.ts'
 import { appendFactoryEvent } from './state.ts'
 import { errorMessage, isRecord, type Clock } from './types.ts'
-import { checkedOutBranches, revParse, runGit } from './worktree.ts'
+import { checkedOutBranches, matchesAny, revParse, runGit } from './worktree.ts'
 
 // The ship step of epic automation: push the finished epic branch, open a pull request into the branch the epic
 // started from, and turn on GitHub auto-merge so GitHub merges it once the base branch's requirements pass.
@@ -125,6 +125,11 @@ export interface ShipInput {
   gh?: Gh
   git?: GitNet
   now?: Clock
+  /**
+   * Hard guards: a push is refused when the epic branch's diff against `against` touches `paths` at content no person
+   * released (`released` maps a path to the blob ids released into the epic; "deleted" is a released deletion).
+   */
+  hardGuard?: { paths: string[]; released: Record<string, string[]>; against: string }
   /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
   settleMs?: number
 }
@@ -136,6 +141,17 @@ const tail = (result: GhResult) => (result.stderr || result.stdout).trim().slice
 const NOTHING_TO_WAIT_FOR = /clean status|is in clean|pull request is already mergeable|protected branch rules not configured/i
 // GitHub works out mergeability after the fact, so a new pull request reads UNKNOWN for a few seconds.
 const SETTLE_READS = 3
+
+/** Hard-guard files the epic branch changes against `against` that no person released at their current content. */
+export function unreleasedHardGuards(toplevel: string, tip: string, guard: NonNullable<ShipInput['hardGuard']>): string[] {
+  const diff = runGit(toplevel, ['diff', '--name-only', '--no-renames', '-z', `${guard.against}...${tip}`])
+  // A diff that cannot be read is not a clean one.
+  if (!diff.ok) return ['(the diff against the base could not be read)']
+  return diff.stdout.split('\0').filter((path) => path && matchesAny(path, guard.paths)).filter((path) => {
+    const blob = runGit(toplevel, ['rev-parse', '--verify', '-q', `${tip}:${path}`])
+    return !(guard.released[path] ?? []).includes(blob.ok ? blob.stdout.trim() : 'deleted')
+  })
+}
 
 export const shipDone = (ship: ShipState | undefined): boolean => ship?.status === 'merged' || ship?.status === 'closed'
 
@@ -177,6 +193,13 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
   }
 
   if (state.pushed !== tip) {
+    const unreleased = input.hardGuard ? unreleasedHardGuards(toplevel, tip, input.hardGuard) : []
+    if (unreleased.length) {
+      return fail(
+        `hard guard: ${branch} changes ${unreleased.slice(0, 8).join(', ')} without a person's release, so Factory does not push it. Inspect the diff, then run factory auto ${input.epic} --release <issue> for the child that changed it.`,
+        'ship-waiting',
+      )
+    }
     const push = await git(['push', '--porcelain', config.remote, `refs/heads/${branch}:refs/heads/${branch}`], { cwd: toplevel })
     if (push.exit !== 0) return fail(`git push ${config.remote} ${branch} failed: ${tail(push)}`)
     state.pushed = tip
