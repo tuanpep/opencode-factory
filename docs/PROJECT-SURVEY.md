@@ -3,7 +3,7 @@
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
 - Surveyed at: v0.15.0 (2026-12-20)
-- Check: `npm run check` passes (248 tests: 244 pass, 4 skipped, the opt-in Beads integration (2) and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (272 tests in 45 files) and `npm run console:build` succeeds
+- Check: `npm run check` passes (268 tests: 264 pass, 4 skipped, the opt-in Beads integration (2) and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (272 tests in 45 files) and `npm run console:build` succeeds
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
