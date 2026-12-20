@@ -68,7 +68,7 @@ Detail pages stay: `/epics/[id]`, `/issues/[id]`, `/runs/[id]`. They are reached
 
 ### Now (home)
 
-- **Attention queue**, ranked: run waiting on a permission that a headless run can never answer; stuck run; stopped epic; pending approval (oldest first, showing how long it has waited); held child by `holdKind` (a `holdRetry` hold shows its retry countdown and sits low, since Factory clears it); failing PR check or conflict without `autoApprove`. Each row names the issue, the reason in one line, the age, and links to where to act. In phase 2 the row gets its Approve and Reject buttons; the layout reserves the slot now.
+- **Attention queue**, ranked: run waiting on a permission that a headless run can never answer; stuck run; stopped epic; pending approval (oldest first, showing how long it has waited); held child by `holdKind` (a `holdRetry` hold shows its retry countdown and sits low, since Factory clears it); failing PR check or conflict without `autoApprove`. Each row names the issue, the reason in one line, the age, and links to where to act. In phase 2 the row gets its Approve and Reject buttons; the layout reserves the slot now. How those buttons are kept out of an agent's reach is designed in [CONSOLE-APPROVALS.md](CONSOLE-APPROVALS.md).
 - **Live agents grid.** One tile per active run: issue, phase, state, elapsed, a 10-minute activity sparkline (steps and tool calls), the last tool call, cost so far, and a red edge when idle passes `stuckMinutes`. Retry shows "waiting for provider, attempt 2, next at 14:02".
 - **Capacity strip.** Run slots used of `maxRuns`, epics running, daemon alive or not.
 - **Today row.** Runs finished, pass rate, cost, and median time waiting for a person, each with a 7-day sparkline.
@@ -144,7 +144,7 @@ Each phase ships on its own and leaves the console working.
 | 2. Runs timeline and Flow | Gantt view; pipeline lanes with ages; epic wave diagram and log | `epics/{id}/log` |
 | 3. Ship and Activity | Ship screen; activity feed | `run.permission`, `run.retry` events |
 | 4. Insights | Charts over a time range | `stats` |
-| Then | Console actions (roadmap phase 5) slot into the attention queue and the run trace | Write endpoints |
+| Then | Console actions (roadmap phase 5) slot into the attention queue and the run trace; approve and reject are designed in [CONSOLE-APPROVALS.md](CONSOLE-APPROVALS.md) | Write endpoints |
 
 ## Beads plan
 
