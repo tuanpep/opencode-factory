@@ -1,5 +1,5 @@
-import { OverviewScreen } from "@/modules/overview/components/overview-screen";
+import { NowScreen } from "@/modules/now/components/now-screen";
 
 export default function Page() {
-  return <OverviewScreen />;
+  return <NowScreen />;
 }

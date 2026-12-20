@@ -1,0 +1,48 @@
+{
+  "title": "Hiện tại",
+  "attention": {
+    "title": "Cần bạn",
+    "empty": "Không có gì cần bạn.",
+    "waiting": "Đã chờ",
+    "open": "Mở",
+    "permission": "Đang chờ quyền {action}. Lượt chạy không có giao diện không thể trả lời.",
+    "stuck": "Lượt chạy bị kẹt: {detail}",
+    "epicStopped": "Epic {epic} đã dừng. Không có tiến trình nào chạy nó.",
+    "approval": "Duyệt chuyển {phase} sang {to}{hasReason, select, yes {: {reason}} other {}}",
+    "holdFailure": "Đang giữ: {detail}",
+    "holdApproval": "Đang giữ chờ duyệt: {detail}",
+    "holdRetry": "Đang giữ, Factory sẽ thử lại: {detail}",
+    "ship": "Pull request của {epic}: {failing, select, yes {kiểm tra thất bại{checks, select, none {} other {: {checks}}}. } other {}}{conflict, select, yes {Xung đột với nhánh gốc. } other {}}{base, select, yes {Lỗi sau khi gộp nhánh gốc.} other {}}"
+  },
+  "agents": {
+    "title": "Agent",
+    "empty": "Không có agent nào đang chạy."
+  },
+  "tile": {
+    "elapsed": "Đã chạy {time}",
+    "idle": "Nhàn rỗi {time}",
+    "spark": "{count} sự kiện trong {minutes} phút qua",
+    "retry": "Đang chờ nhà cung cấp, lần thử {attempt}",
+    "retryNext": "Đang chờ nhà cung cấp, lần thử {attempt}, tiếp theo lúc {time}",
+    "permission": "Đang chờ quyền {action}",
+    "lastTool": "Công cụ gần nhất: {tool}",
+    "noTool": "Chưa gọi công cụ nào"
+  },
+  "capacity": {
+    "slots": "Slot chạy",
+    "usedOf": "{used} trên {limit}",
+    "full": "Đầy",
+    "epics": "Epic",
+    "epicsRunning": "{running} đang chạy trên {total}",
+    "stopped": "{count} đã dừng",
+    "daemon": "Daemon",
+    "alive": "Đang chạy",
+    "down": "Không chạy"
+  },
+  "today": {
+    "title": "Hôm nay",
+    "finished": "Lượt chạy đã xong",
+    "passRate": "Tỉ lệ đạt",
+    "cost": "Chi phí"
+  }
+}

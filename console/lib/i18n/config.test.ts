@@ -53,8 +53,8 @@ describe("locale configuration", () => {
       messages: loadMessages("vi"),
     }) as unknown as (key: string, values?: Record<string, string>) => string;
     expect(t("Nav.overview")).toBe("Tổng quan");
-    expect(t("Overview.stuckRun", { issue: "bd-1" })).toBe(
-      "Lượt chạy của bd-1 bị kẹt",
+    expect(t("Now.attention.stuck", { detail: "x" })).toBe(
+      "Lượt chạy bị kẹt: x",
     );
   });
 });

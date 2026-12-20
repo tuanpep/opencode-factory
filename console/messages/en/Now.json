@@ -1,0 +1,48 @@
+{
+  "title": "Now",
+  "attention": {
+    "title": "Needs you",
+    "empty": "Nothing needs you.",
+    "waiting": "Waiting",
+    "open": "Open",
+    "permission": "Waiting on permission {action}. A headless run cannot answer it.",
+    "stuck": "Run is stuck: {detail}",
+    "epicStopped": "Epic {epic} stopped. No process runs it.",
+    "approval": "Approval to move {phase} to {to}{hasReason, select, yes {: {reason}} other {}}",
+    "holdFailure": "Held: {detail}",
+    "holdApproval": "Held for approval: {detail}",
+    "holdRetry": "Held, Factory will retry: {detail}",
+    "ship": "Pull request for {epic}: {failing, select, yes {checks failing{checks, select, none {} other {: {checks}}}. } other {}}{conflict, select, yes {Conflicts with its base. } other {}}{base, select, yes {Fails after merging its base.} other {}}"
+  },
+  "agents": {
+    "title": "Agents",
+    "empty": "No agents running."
+  },
+  "tile": {
+    "elapsed": "Running {time}",
+    "idle": "Idle {time}",
+    "spark": "{count} events in the last {minutes} minutes",
+    "retry": "Waiting for provider, attempt {attempt}",
+    "retryNext": "Waiting for provider, attempt {attempt}, next at {time}",
+    "permission": "Permission wait: {action}",
+    "lastTool": "Last tool: {tool}",
+    "noTool": "No tool call yet"
+  },
+  "capacity": {
+    "slots": "Run slots",
+    "usedOf": "{used} of {limit}",
+    "full": "Full",
+    "epics": "Epics",
+    "epicsRunning": "{running} running of {total}",
+    "stopped": "{count} stopped",
+    "daemon": "Daemon",
+    "alive": "Alive",
+    "down": "Not running"
+  },
+  "today": {
+    "title": "Today",
+    "finished": "Runs finished",
+    "passRate": "Pass rate",
+    "cost": "Cost"
+  }
+}

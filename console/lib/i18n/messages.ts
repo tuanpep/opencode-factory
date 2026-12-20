@@ -10,7 +10,7 @@ import enError from "@/messages/en/Error.json";
 import enIssue from "@/messages/en/Issue.json";
 import enLive from "@/messages/en/Live.json";
 import enNav from "@/messages/en/Nav.json";
-import enOverview from "@/messages/en/Overview.json";
+import enNow from "@/messages/en/Now.json";
 import enRuns from "@/messages/en/Runs.json";
 import enShell from "@/messages/en/Shell.json";
 import enStatus from "@/messages/en/Status.json";
@@ -24,7 +24,7 @@ import viError from "@/messages/vi/Error.json";
 import viIssue from "@/messages/vi/Issue.json";
 import viLive from "@/messages/vi/Live.json";
 import viNav from "@/messages/vi/Nav.json";
-import viOverview from "@/messages/vi/Overview.json";
+import viNow from "@/messages/vi/Now.json";
 import viRuns from "@/messages/vi/Runs.json";
 import viShell from "@/messages/vi/Shell.json";
 import viStatus from "@/messages/vi/Status.json";
@@ -42,7 +42,7 @@ const en: Messages = {
   Issue: enIssue,
   Live: enLive,
   Nav: enNav,
-  Overview: enOverview,
+  Now: enNow,
   Runs: enRuns,
   Shell: enShell,
   Status: enStatus,
@@ -59,7 +59,7 @@ const vi: Messages = {
   Issue: viIssue,
   Live: viLive,
   Nav: viNav,
-  Overview: viOverview,
+  Now: viNow,
   Runs: viRuns,
   Shell: viShell,
   Status: viStatus,
