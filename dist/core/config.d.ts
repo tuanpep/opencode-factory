@@ -1,3 +1,4 @@
+import type { RunEnvPolicy } from './run-env.ts';
 export declare const CONFIG_PATHS: readonly ['factory.json', '.opencode/factory.json'];
 export declare const CONFIG_PATH: "factory.json";
 export interface RunnerSpec {
@@ -26,6 +27,8 @@ export interface FactoryConfig {
     concurrency: number;
     maxAttempts: number;
     phaseTimeoutSeconds: number;
+    /** What a phase run inherits from Factory's environment: `scrub` drops credentials, `allowlist` keeps only a base set. `runner.env` names always pass. */
+    runEnv: RunEnvPolicy;
     /** The check `factory auto` runs on each merged result before it moves the epic branch. */
     integrate?: string[] | undefined;
     /** Epic children building at once under `factory auto`, each in its own worktree. */

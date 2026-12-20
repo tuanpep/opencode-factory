@@ -1,0 +1,25 @@
+const DENIED_NAMES = new Set(['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITLAB_TOKEN', 'NPM_TOKEN', 'NODE_AUTH_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'HEROKU_API_KEY', 'DOCKER_AUTH_CONFIG', 'KUBECONFIG', 'SSH_AUTH_SOCK', 'VAULT_TOKEN']);
+const DENIED_PATTERNS = [/^AWS_/i, /^AZURE_/i, /^CLOUDSDK_/i, /^DIGITALOCEAN_/i, /_SECRET$/i, /_PASSWORD$/i, /_PRIVATE_KEY$/i];
+// Windows names its variables case-insensitively (`Path`) and needs a few of its own to start any program.
+const ALLOWED_NAMES = new Set(['PATH', 'HOME', 'USER', 'LANG', 'TERM', 'TMPDIR', 'SHELL', 'SYSTEMROOT', 'WINDIR', 'COMSPEC', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'TEMP', 'TMP']);
+const ALLOWED_PATTERNS = [/^LC_/i, /^XDG_/i, /^FACTORY_/];
+const isDenied = (name) => DENIED_NAMES.has(name.toUpperCase()) || DENIED_PATTERNS.some((pattern) => pattern.test(name));
+const isAllowed = (name) => ALLOWED_NAMES.has(name.toUpperCase()) || ALLOWED_PATTERNS.some((pattern) => pattern.test(name));
+/**
+ * The parent environment a phase run gets, and the names left out (never values). A name in `passNames`
+ * (`runner.env`) always passes under both policies.
+ */
+export function phaseEnvironment(env, policy, passNames = []) {
+    const pass = new Set(passNames);
+    const kept = {};
+    const removed = [];
+    for (const [name, value] of Object.entries(env)) {
+        if (value === undefined)
+            continue;
+        if (pass.has(name) || (policy === 'allowlist' ? isAllowed(name) : !isDenied(name)))
+            kept[name] = value;
+        else
+            removed.push(name);
+    }
+    return { env: kept, removed: removed.sort() };
+}

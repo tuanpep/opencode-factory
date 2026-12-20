@@ -103,6 +103,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         concurrency: integer(path, 'concurrency', 1, 8, 1),
         maxAttempts: integer(path, 'maxAttempts', 1, 10, 2),
         phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
+        runEnv: orDefault(z.enum(['scrub', 'allowlist'], { error: `${path} runEnv must be "scrub" or "allowlist".` }), 'scrub'),
         integrate: argv(path, 'integrate').optional(),
         autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
         maxRuns: integer(path, 'maxRuns', 1, 64, 2),

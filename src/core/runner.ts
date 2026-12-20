@@ -10,6 +10,7 @@ import { killProcessGroup, spawnGroup } from './process.ts'
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity, type RunActivity } from './activity.ts'
 import { createSessionLog } from './session-log.ts'
 import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
+import { phaseEnvironment } from './run-env.ts'
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.ts'
 import { errorCode, type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type RunResult, type RunUsage, type WorkingPhase } from './types.ts'
 
@@ -483,8 +484,9 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     }
     const onSession = (session: string) => updateActive({ session })
     const onSpawn = (childPid: number) => updateActive({ childPid })
-    const passed = Object.fromEntries(runner.env.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]))
-    const runEnv = { ...env, ...passed, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() }
+    const inherited = phaseEnvironment(env, config.runEnv, runner.env)
+    if (inherited.removed.length) appendFileSync(logPath, `factory: runEnv "${config.runEnv}" left out ${inherited.removed.join(', ')}\n`)
+    const runEnv = { ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() }
     const result = await (overrides.spawn ?? spawnRunner)(runner, {
       prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
       eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },

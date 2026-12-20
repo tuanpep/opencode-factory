@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Security
+
+- A phase run no longer inherits Factory's credentials. The new `runEnv` setting in `factory.json` is `"scrub"` by default: the run's environment drops `GH_TOKEN`, `GITHUB_TOKEN`, `AWS_*`, `SSH_AUTH_SOCK`, `KUBECONFIG`, names ending in `_SECRET`, `_PASSWORD`, or `_PRIVATE_KEY`, and similar credentials, and keeps model provider keys. `"allowlist"` passes only a base set (`PATH`, `HOME`, `LANG`, `FACTORY_*`, and a few more). Names in `runner.env` always pass. The run log names what was left out. Shipping is not affected.
+
 ### Changed
 
 - The Factory Console is the default board. `factory serve` now serves only the read-only `/api/v1` JSON and SSE API; the built-in server-rendered board pages are removed, along with their form actions (approvals, epic start and stop, child release and send-back, settings), the old `/api/board`, `/api/stream`, and `/api/log` routes, and the settings editor. Approvals stay at an interactive terminal (`factory approve` / `factory reject`) until the Console gains actions. `factory serve` prints the API addresses and the Console URL; `--token-file` keeps the token so the Console can read it. The Console drops its Built-in board link and its navigation label says decisions are made with `factory approve` at a terminal.

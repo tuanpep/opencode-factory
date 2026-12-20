@@ -10,6 +10,7 @@ import { killProcessGroup, spawnGroup } from './process.js';
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity } from './activity.js';
 import { createSessionLog } from './session-log.js';
 import { machineRunSlots, RunSlotsBusyError } from './slots.js';
+import { phaseEnvironment } from './run-env.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.js';
 import { errorCode } from './types.js';
 const here = fileURLToPath(import.meta.url);
@@ -402,8 +403,10 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         };
         const onSession = (session) => updateActive({ session });
         const onSpawn = (childPid) => updateActive({ childPid });
-        const passed = Object.fromEntries(runner.env.filter((name) => env[name] !== undefined).map((name) => [name, env[name]]));
-        const runEnv = { ...env, ...passed, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() };
+        const inherited = phaseEnvironment(env, config.runEnv, runner.env);
+        if (inherited.removed.length)
+            appendFileSync(logPath, `factory: runEnv "${config.runEnv}" left out ${inherited.removed.join(', ')}\n`);
+        const runEnv = { ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() };
         const result = await (overrides.spawn ?? spawnRunner)(runner, {
             prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
             eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },

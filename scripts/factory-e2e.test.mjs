@@ -10,6 +10,7 @@ import { beadsFailureCause, readBeadsIssue, readBeadsIssueAsync } from '../dist/
 import { PLAN_SECTIONS, decideApproval } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { collectBoard, tick } from '../dist/core/daemon.js'
+import { phaseEnvironment } from '../dist/core/run-env.js'
 import { intakeIssue } from '../dist/core/intake.js'
 import { buildPrompt, cliRuntime, runPhase } from '../dist/core/runner.js'
 import { readFactoryEvents } from '../dist/core/state.js'
@@ -293,6 +294,50 @@ test('a failed bd call names its cause, and a session error reaches the run reco
     assert.equal(run.result, 'no-outcome')
     assert.equal(run.error, 'Failed to execute statement')
     assert.match(readFactoryEvents(p.directory).at(-1).reason, /exit 1; session error: Failed to execute statement/)
+  } finally {
+    p.restore()
+  }
+})
+
+const SECRETS = { GH_TOKEN: 'ghp_x', AWS_SECRET_ACCESS_KEY: 'aws_x', FOO_SECRET: 'foo_x', SSH_AUTH_SOCK: '/tmp/agent', ANTHROPIC_API_KEY: 'sk-ant', PATH: '/bin', HOME: '/home/x', LC_ALL: 'C', XDG_DATA_HOME: '/x', MYTOOL: 'keep', FACTORY_RUN: 'r' }
+
+test('runEnv scrub drops credentials and keeps model keys; allowlist keeps the base set; runner.env always passes', () => {
+  const scrub = phaseEnvironment(SECRETS, 'scrub')
+  assert.deepEqual(Object.keys(scrub.env).sort(), ['ANTHROPIC_API_KEY', 'FACTORY_RUN', 'HOME', 'LC_ALL', 'MYTOOL', 'PATH', 'XDG_DATA_HOME'])
+  assert.deepEqual(scrub.removed, ['AWS_SECRET_ACCESS_KEY', 'FOO_SECRET', 'GH_TOKEN', 'SSH_AUTH_SOCK'])
+  assert.equal(phaseEnvironment({ my_password: 'x', Gh_Token: 'x' }, 'scrub').removed.length, 2, 'names match without case')
+  const allow = phaseEnvironment(SECRETS, 'allowlist')
+  assert.deepEqual(Object.keys(allow.env).sort(), ['FACTORY_RUN', 'HOME', 'LC_ALL', 'PATH', 'XDG_DATA_HOME'])
+  assert.deepEqual(Object.keys(phaseEnvironment({ Path: 'C:\\bin', SystemRoot: 'C:\\Windows', ComSpec: 'cmd', GH_TOKEN: 'x' }, 'allowlist').env).sort(), ['ComSpec', 'Path', 'SystemRoot'], 'Windows names pass without case')
+  for (const policy of ['scrub', 'allowlist']) {
+    assert.equal(phaseEnvironment(SECRETS, policy, ['GH_TOKEN', 'MYTOOL']).env.GH_TOKEN, 'ghp_x')
+    assert.equal(phaseEnvironment(SECRETS, policy, ['GH_TOKEN', 'MYTOOL']).env.MYTOOL, 'keep')
+  }
+})
+
+test('a phase run does not inherit credentials, and the log names what was left out', async () => {
+  const p = project()
+  try {
+    await intakeIssue(p.directory, { key: 'app-1', session: 'ses_cli_test' })
+    const seen = []
+    const spawn = async (_runner, { env }) => { seen.push(env); return { exit: 0, timedOut: false } }
+    const configFor = (extra) => parseFactoryConfig(JSON.stringify({ runner: { command: ['agent', '{promptFile}'], ...extra.runner }, ...extra.top }), { requireTest: false })
+    const parent = { PATH: '/bin', HOME: '/h', GH_TOKEN: 'ghp_x', AWS_SECRET_ACCESS_KEY: 'a', FOO_SECRET: 'f', ANTHROPIC_API_KEY: 'k', MYTOOL: 'm' }
+    const run = async (extra) => runPhase(p.directory, 'app-1', { env: parent, runSlot: 'held', overrides: { spawn, config: configFor(extra) } })
+    const first = await run({ runner: {}, top: {} })
+    assert.deepEqual(Object.keys(seen[0]).filter((name) => !name.startsWith('FACTORY_')).sort(), ['ANTHROPIC_API_KEY', 'HOME', 'MYTOOL', 'PATH'])
+    const text = readFileSync(join(p.directory, '.git', 'factory', 'runs', `${first.id}.log`), 'utf8')
+    assert.match(text, /left out AWS_SECRET_ACCESS_KEY, FOO_SECRET, GH_TOKEN/)
+    assert.doesNotMatch(text, /ghp_x/)
+    await run({ runner: {}, top: { runEnv: 'allowlist' } })
+    assert.deepEqual(Object.keys(seen[1]).filter((name) => !name.startsWith('FACTORY_')).sort(), ['HOME', 'PATH'])
+    await run({ runner: { env: ['GH_TOKEN'] }, top: { runEnv: 'allowlist' } })
+    assert.equal(seen[2].GH_TOKEN, 'ghp_x')
+    assert.equal(seen[2].AWS_SECRET_ACCESS_KEY, undefined)
+    await run({ runner: { env: ['GH_TOKEN'] }, top: {} })
+    assert.equal(seen[3].GH_TOKEN, 'ghp_x')
+    assert.equal(parseFactoryConfig('{}', { requireTest: false }).runEnv, 'scrub')
+    assert.throws(() => parseFactoryConfig('{"runEnv":"open"}', { requireTest: false }), /runEnv must be "scrub" or "allowlist"/)
   } finally {
     p.restore()
   }

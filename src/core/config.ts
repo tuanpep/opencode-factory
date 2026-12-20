@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { tryGit } from './git.ts'
+import type { RunEnvPolicy } from './run-env.ts'
 import { isRecord } from './types.ts'
 
 // The project's Factory config. Only the committed copy at HEAD counts: an edit in the working tree, or text in
@@ -44,6 +45,8 @@ export interface FactoryConfig {
   concurrency: number
   maxAttempts: number
   phaseTimeoutSeconds: number
+  /** What a phase run inherits from Factory's environment: `scrub` drops credentials, `allowlist` keeps only a base set. `runner.env` names always pass. */
+  runEnv: RunEnvPolicy
   /** The check `factory auto` runs on each merged result before it moves the epic branch. */
   integrate?: string[] | undefined
   /** Epic children building at once under `factory auto`, each in its own worktree. */
@@ -181,6 +184,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     concurrency: integer(path, 'concurrency', 1, 8, 1),
     maxAttempts: integer(path, 'maxAttempts', 1, 10, 2),
     phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
+    runEnv: orDefault(z.enum(['scrub', 'allowlist'], { error: `${path} runEnv must be "scrub" or "allowlist".` }), 'scrub'),
     integrate: argv(path, 'integrate').optional(),
     autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
     maxRuns: integer(path, 'maxRuns', 1, 64, 2),

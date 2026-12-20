@@ -103,6 +103,8 @@ You need Node.js 20 or later, Git, and [Beads](https://github.com/gastownhall/be
 }
 ```
 
+`runEnv` sets what a phase run inherits from Factory's environment. `"scrub"` (the default) drops credentials: `GH_TOKEN`, `GITHUB_TOKEN`, `GITLAB_TOKEN`, `NPM_TOKEN`, `AWS_*`, `AZURE_*`, `CLOUDSDK_*`, `KUBECONFIG`, `SSH_AUTH_SOCK`, `VAULT_TOKEN`, and any name ending in `_SECRET`, `_PASSWORD`, or `_PRIVATE_KEY`. Model provider keys stay. `"allowlist"` passes only `PATH`, `HOME`, `USER`, `LANG`, `LC_*`, `TERM`, `TMPDIR`, `SHELL`, `XDG_*`, and `FACTORY_*`. Names in `runner.env` pass under both. The run log lists the names left out, never the values. Shipping runs `gh` in Factory's own process and is not scrubbed.
+
 `runner` is the coding agent each phase runs:
 - `"opencode"` (recommended) runs each phase as its own OpenCode session: `opencode run --standalone --format json --agent factory-run-<phase>`. Each phase has a hidden agent whose permissions OpenCode enforces:
 
@@ -114,7 +116,7 @@ You need Node.js 20 or later, Git, and [Beads](https://github.com/gastownhall/be
   | review | `factory-run-review` | nothing | read-only `git` |
 
   No phase agent can start subagents, ask questions, fetch the web, or approve. The session ends the phase with the plugin's tools (`factory_report_outcome`, `submit_plan`, `factory_record_review_verdict`), and only for its own issue and phase. The plugin must be installed in OpenCode (see [Install OpenCode plugins](#install-opencode-plugins)), or the run fails with `Agent not found`. Factory writes a readable transcript to `runs/<run>.log`, keeps the raw events in `runs/<run>.events.jsonl`, and records the OpenCode session ID, so `opencode --session <id>` opens the run. Tested with OpenCode 2.4.6 and 2.6.4.
-- `{ "command": [...] }` runs any CLI agent. Put `{prompt}` (the prompt text) or `{promptFile}` (a file path) in the arguments, or set `"stdin": true` to pipe the prompt in. `{issue}`, `{phase}`, `{directory}`, and `{agent}` (the phase agent name) are filled in too. List extra variables to pass in `env`. Such a run ends the phase with `factory` shell commands, and nothing but the prompt holds it to the phase's limits.
+- `{ "command": [...] }` runs any CLI agent. Put `{prompt}` (the prompt text) or `{promptFile}` (a file path) in the arguments, or set `"stdin": true` to pipe the prompt in. `{issue}`, `{phase}`, `{directory}`, and `{agent}` (the phase agent name) are filled in too. List extra variables to pass in `env`; a name there always reaches the agent. Such a run ends the phase with `factory` shell commands, and nothing but the prompt holds it to the phase's limits.
 
 Factory reads only the committed copy at HEAD, so neither a working-tree edit nor issue text can change what it runs.
 
