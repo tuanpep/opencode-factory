@@ -38,6 +38,10 @@ export interface ShipState {
     fixRounds?: number;
     /** The issue the last fix round created. */
     fixIssue?: string;
+    /** Review thread ids already handled (a fix child took them, or they were flagged); a thread is acted on once. */
+    reviewThreads?: string[];
+    /** Unresolved review threads last reported while waiting for a person (without autoApprove); reported again only when it changes. */
+    reviewWaiting?: number;
     /** Why it waits or failed, in one or two sentences. */
     note?: string;
     updatedAt: string;
@@ -115,6 +119,28 @@ export declare function shipNeedsFix(ship: ShipState | undefined): boolean;
  * `max` characters. Checks from other CI systems have no log here; their names and links still reach the fix.
  */
 export declare function failedCheckLogs(gh: Gh, cwd: string, failing: FailingCheck[], max?: number): Promise<string>;
+export interface ReviewThread {
+    id: string;
+    path?: string;
+    line?: number;
+    url?: string;
+    author: string;
+    association: string;
+    body: string;
+}
+export interface ReviewThreads {
+    /** Unresolved, current threads a person with write access started: the ones full auto acts on. */
+    qualifying: ReviewThread[];
+    /** Unresolved, current threads from bots or people without write access: listed, never acted on. */
+    others: ReviewThread[];
+    error?: string;
+}
+/**
+ * The pull request's unresolved review threads, through `gh api graphql`. A thread counts only when it is unresolved,
+ * not outdated, and its first comment is from a human (not a bot) whose association is OWNER, MEMBER, or COLLABORATOR.
+ * Only that first comment is read, so a later reply from someone else never reaches a prompt.
+ */
+export declare function readReviewThreads(gh: Gh, cwd: string, number: number): Promise<ReviewThreads>;
 /**
  * True when the base branch requires status checks, through a ruleset or classic branch protection. Without one,
  * `gh pr merge --auto` merges a clean pull request at once, so auto-merge would skip CI.

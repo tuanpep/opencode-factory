@@ -44,6 +44,10 @@ export interface ShipState {
   fixRounds?: number
   /** The issue the last fix round created. */
   fixIssue?: string
+  /** Review thread ids already handled (a fix child took them, or they were flagged); a thread is acted on once. */
+  reviewThreads?: string[]
+  /** Unresolved review threads last reported while waiting for a person (without autoApprove); reported again only when it changes. */
+  reviewWaiting?: number
   /** Why it waits or failed, in one or two sentences. */
   note?: string
   updatedAt: string
@@ -396,6 +400,58 @@ export async function failedCheckLogs(gh: Gh, cwd: string, failing: FailingCheck
     if (log.exit === 0 && log.stdout.trim()) parts.push(`run ${id}:\n${log.stdout.trim().slice(-Math.floor(max / runs.length))}`)
   }
   return parts.join('\n\n').slice(-max)
+}
+
+export interface ReviewThread {
+  id: string
+  path?: string
+  line?: number
+  url?: string
+  author: string
+  association: string
+  body: string
+}
+
+export interface ReviewThreads {
+  /** Unresolved, current threads a person with write access started: the ones full auto acts on. */
+  qualifying: ReviewThread[]
+  /** Unresolved, current threads from bots or people without write access: listed, never acted on. */
+  others: ReviewThread[]
+  error?: string
+}
+
+const REVIEW_QUERY = 'query($owner:String!,$repo:String!,$number:Int!){repository(owner:$owner,name:$repo){pullRequest(number:$number){reviewThreads(first:50){nodes{id isResolved isOutdated comments(first:1){nodes{author{login __typename} authorAssociation body path line url databaseId}}}}}}}'
+const WRITE_ACCESS = new Set(['OWNER', 'MEMBER', 'COLLABORATOR'])
+
+/**
+ * The pull request's unresolved review threads, through `gh api graphql`. A thread counts only when it is unresolved,
+ * not outdated, and its first comment is from a human (not a bot) whose association is OWNER, MEMBER, or COLLABORATOR.
+ * Only that first comment is read, so a later reply from someone else never reaches a prompt.
+ */
+export async function readReviewThreads(gh: Gh, cwd: string, number: number): Promise<ReviewThreads> {
+  const result = await gh(['api', 'graphql', '-f', `query=${REVIEW_QUERY}`, '-F', 'owner={owner}', '-F', 'repo={repo}', '-F', `number=${number}`], { cwd })
+  const data = result.exit === 0 ? parseJson(result.stdout) : undefined
+  const request = isRecord(data) && isRecord(data.data) && isRecord(data.data.repository) && isRecord(data.data.repository.pullRequest) ? data.data.repository.pullRequest : undefined
+  const nodes = request && isRecord(request.reviewThreads) && Array.isArray(request.reviewThreads.nodes) ? request.reviewThreads.nodes : undefined
+  if (!nodes) return { qualifying: [], others: [], error: `gh could not read the review threads of #${number}: ${tail(result)}` }
+  const qualifying: ReviewThread[] = []
+  const others: ReviewThread[] = []
+  for (const node of nodes) {
+    if (!isRecord(node) || node.isResolved !== false || node.isOutdated === true || typeof node.id !== 'string') continue
+    const comments = isRecord(node.comments) && Array.isArray(node.comments.nodes) ? node.comments.nodes : []
+    const first = comments[0]
+    if (!isRecord(first)) continue
+    const author = isRecord(first.author) ? first.author : {}
+    const login = typeof author.login === 'string' ? author.login : 'unknown'
+    const association = typeof first.authorAssociation === 'string' ? first.authorAssociation : 'NONE'
+    const thread: ReviewThread = {
+      id: node.id, author: login, association, body: typeof first.body === 'string' ? first.body : '',
+      ...(typeof first.path === 'string' ? { path: first.path } : {}), ...(typeof first.line === 'number' ? { line: first.line } : {}), ...(typeof first.url === 'string' ? { url: first.url } : {}),
+    }
+    const bot = login.endsWith('[bot]') || author.__typename === 'Bot'
+    ;(!bot && WRITE_ACCESS.has(association) ? qualifying : others).push(thread)
+  }
+  return { qualifying, others }
 }
 
 /**

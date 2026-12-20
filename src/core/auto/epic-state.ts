@@ -74,7 +74,7 @@ export interface AutoState {
 
 export interface ShipFix {
   issue: string
-  kind: 'checks' | 'conflict' | 'base-check'
+  kind: 'checks' | 'conflict' | 'base-check' | 'review'
   round: number
   /** The pull request's base branch, fetched; a conflict fix starts with it merged into the child's worktree. */
   baseCommit?: string
