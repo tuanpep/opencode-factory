@@ -76,6 +76,15 @@ export async function tick(directory, { running = new Map(), overrides = {}, log
     const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
     for (const run of recoverOrphanRuns(directory))
         log(`${run.issue} ${run.phase}: recorded run ${run.id}, cut off when its Factory process ended (${run.result}).`);
+    // A single issue that shipped waits on its pull request: read it each pass, close the issue when it merges.
+    if (config.ship) {
+        try {
+            await (await import('./single.js')).watchSingles(directory, { config, log, ...overrides.ship });
+        }
+        catch (error) {
+            log(`watching shipped issues failed: ${errorMessage(error)}`);
+        }
+    }
     const board = await (overrides.collectBoard ?? collectBoard)(directory);
     const started = [];
     // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.

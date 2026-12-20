@@ -17,7 +17,10 @@ export declare function describeBoard(): string;
 export declare function parseReport(input: unknown, agent: string | undefined, tool?: ReportTool): Report;
 /** Answers an approval prompt: 'approved' or 'pending'; throws when the person refuses. */
 export type Approver = (report: Report) => Promise<'approved' | 'pending'>;
+/** The ship step for single issues, loaded only when one moves: tests pass fakes for `gh` and `git`. */
+export type ShipOptions = import('./single.ts').SingleDeps;
 export interface MoveOptions {
+    ship?: ShipOptions | undefined;
     approve?: Approver | undefined;
     beads?: Partial<BeadsClient> | undefined;
     now?: Clock | undefined;
@@ -25,7 +28,7 @@ export interface MoveOptions {
     actor?: Actor;
     extra?: Record<string, unknown>;
 }
-export declare function moveIssue(directory: string, report: Report, options?: MoveOptions): Promise<string>;
+export declare function moveIssue(directory: string, input: Report, options?: MoveOptions): Promise<string>;
 export declare const PLAN_SECTIONS: string[];
 export type ReadText = (path: string) => string;
 export declare function checkPlan(directory: string, plan: unknown, read?: ReadText): void;

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -63,11 +63,19 @@ if (phase === 'planning') {
   fs.writeFileSync(\`.factory/plans/\${issue}.md\`, ${JSON.stringify(PLAN_SECTIONS.map((section) => `## ${section}\n\nx\n`).join('\n'))})
   run(\`submit-plan \${issue} .factory/plans/\${issue}.md --reason "Fix the adder."\`)
 }
+if (phase === 'building') {
+  const spec = require('path').join(__dirname, 'edit.json')
+  if (fs.existsSync(spec)) {
+    const edit = JSON.parse(fs.readFileSync(spec, 'utf8'))
+    fs.mkdirSync(require('path').dirname(edit.path), { recursive: true })
+    fs.writeFileSync(edit.path, edit.content)
+  }
+}
 if (phase === 'building') run(\`report \${issue} building review --reason "Implemented and checked."\`)
 if (phase === 'review') run(\`verdict \${issue} approve --reason "Correct and tested." --follow-up "Rename add"\`)
 `
 
-function project() {
+function project(extraConfig = {}) {
   const root = mkdtempSync(join(tmpdir(), 'factory-e2e-'))
   const directory = join(root, 'repo')
   const bin = join(root, 'bin')
@@ -81,7 +89,7 @@ function project() {
   writeFileSync(join(bin, 'fake-agent'), FAKE_AGENT)
   chmodSync(join(bin, 'bd'), 0o755)
   chmodSync(join(bin, 'fake-agent'), 0o755)
-  writeFileSync(join(directory, 'factory.json'), JSON.stringify({ test: ['node', '--test', '{test}'], runner: { command: [process.execPath, join(bin, 'fake-agent'), '{promptFile}'] }, concurrency: 2, maxAttempts: 2, phaseTimeoutSeconds: 60 }))
+  writeFileSync(join(directory, 'factory.json'), JSON.stringify({ test: ['node', '--test', '{test}'], runner: { command: [process.execPath, join(bin, 'fake-agent'), '{promptFile}'] }, concurrency: 2, maxAttempts: 2, phaseTimeoutSeconds: 60, ...extraConfig }))
   git('add', '.')
   git('commit', '-qm', 'base')
   const db = join(root, 'beads.json')
@@ -102,7 +110,7 @@ function project() {
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
   const issue = () => JSON.parse(readFileSync(db, 'utf8'))[0]
-  return { directory, issue, restore }
+  return { directory, issue, restore, root, bin, git }
 }
 
 test('an issue goes from intake to done through runners, approvals, and the board, without OpenCode', async () => {
@@ -348,4 +356,138 @@ test('the CLI runs on node or bun, never on the opencode binary that hosts the p
   assert.equal(cliRuntime('/home/me/.bun/bin/bun'), '/home/me/.bun/bin/bun')
   assert.equal(cliRuntime('C:\\Program Files\\nodejs\\node.exe'), 'C:\\Program Files\\nodejs\\node.exe')
   assert.equal(cliRuntime('/home/me/.opencode/bin/opencode'), 'node')
+})
+
+// ---- single issues that ship -----------------------------------------------------------------------------------
+
+// A stand-in `gh`: opens pull request 7, accepts auto-merge, and answers each read with the next scripted view.
+function fakeGh({ views, required = true } = {}) {
+  const calls = []
+  let viewed = 0
+  const ok = (stdout) => ({ exit: 0, stdout, stderr: '' })
+  const gh = async (args) => {
+    calls.push(args)
+    const key = args.slice(0, 2).join(' ')
+    if (key === 'pr list') return ok('[]')
+    if (key === 'pr create') return ok('https://github.com/acme/app/pull/7\n')
+    if (args[0] === 'api' && args[1].includes('/rules/branches/')) return ok(required ? '[{"type":"required_status_checks"}]' : '[]')
+    if (args[0] === 'api') return ok('{"name":"main","protected":false}')
+    if (key === 'pr merge') return ok('')
+    if (key === 'pr view') return ok(JSON.stringify(views[Math.min(viewed++, views.length - 1)]))
+    return { exit: 1, stdout: '', stderr: `unexpected gh ${args.join(' ')}` }
+  }
+  return { gh, calls }
+}
+
+const openView = { state: 'OPEN', autoMergeRequest: { mergeMethod: 'SQUASH' }, statusCheckRollup: [{ __typename: 'CheckRun', name: 'check', status: 'IN_PROGRESS', conclusion: '' }], mergeable: 'MERGEABLE', url: 'https://github.com/acme/app/pull/7' }
+const mergedView = { state: 'MERGED', mergedAt: '2026-12-20T10:00:00Z', mergeCommit: { oid: 'b'.repeat(40) }, statusCheckRollup: [{ __typename: 'CheckRun', name: 'check', status: 'COMPLETED', conclusion: 'SUCCESS' }], url: 'https://github.com/acme/app/pull/7' }
+
+// Takes app-1 to a pending plan approval, ready for a person to approve it.
+async function toPlanApproval(p) {
+  await intakeIssue(p.directory, { key: 'app-1', session: 'ses_cli_test' })
+  assert.equal((await runPhase(p.directory, 'app-1')).result, 'moved')
+  assert.equal((await runPhase(p.directory, 'app-1')).result, 'pending-approval')
+  return pendingApprovals(p.directory)[0]
+}
+
+function shipProject(edit) {
+  const p = project({ ship: { autoMerge: 'squash' } })
+  const remote = join(p.root, 'remote.git')
+  execFileSync('git', ['init', '-q', '--bare', remote])
+  p.git('remote', 'add', 'origin', remote)
+  writeFileSync(join(p.bin, 'edit.json'), JSON.stringify(edit))
+  return { ...p, remote, remoteGit: (...args) => execFileSync('git', ['--git-dir', remote, ...args], { encoding: 'utf8' }).trim() }
+}
+
+test('a single issue builds in its own worktree, ships on review approval, and closes when the pull request merges', async () => {
+  const p = shipProject({ path: 'adder.txt', content: 'done\n' })
+  const fake = fakeGh({ views: [openView, openView, mergedView] })
+  const ship = { gh: fake.gh }
+  try {
+    const plan = await toPlanApproval(p)
+    assert.match(plan.report.reason, /also covers shipping it/, 'the plan says that approving covers shipping')
+    assert.match(plan.report.reason, /factory\/app-1/)
+    const base = p.git('symbolic-ref', '--short', 'HEAD').trim()
+    await decideApproval(p.directory, plan.id, 'approve', { by: 'test person', ship })
+    const worktree = join(p.root, 'repo-factory', 'app-1')
+    assert.equal(p.git('-C', worktree, 'symbolic-ref', '--short', 'HEAD').trim(), 'factory/app-1', 'the worktree is cut at plan approval')
+
+    assert.equal((await runPhase(p.directory, 'app-1')).result, 'moved')
+    assert.equal(readFileSync(join(worktree, 'adder.txt'), 'utf8'), 'done\n', 'the agent built in the worktree')
+    assert.throws(() => readFileSync(join(p.directory, 'adder.txt')), 'the main checkout is untouched')
+
+    assert.equal((await runPhase(p.directory, 'app-1')).result, 'pending-approval')
+    const [verdict] = pendingApprovals(p.directory)
+    assert.equal(fake.calls.length, 0, 'nothing ships before the person approves the review')
+    const message = await decideApproval(p.directory, verdict.id, 'approve', { by: 'test person', ship })
+    assert.match(message, /#7/)
+    assert.ok(p.issue().labels.includes('factory:done'))
+    assert.notEqual(p.issue().status, 'closed', 'the pull request closes the issue when it merges')
+    assert.equal(p.git('log', '-1', '--format=%s', 'factory/app-1').trim().startsWith('app-1:'), true, 'the worktree was committed')
+    const create = fake.calls.find((args) => args[1] === 'create')
+    assert.deepEqual(create.slice(0, 6), ['pr', 'create', '--base', base, '--head', 'factory/app-1'])
+    const merge = fake.calls.find((args) => args[1] === 'merge')
+    assert.deepEqual(merge.slice(0, 5), ['pr', 'merge', '7', '--auto', '--squash'])
+    assert.equal(p.remoteGit('rev-parse', 'refs/heads/factory/app-1'), p.git('rev-parse', 'factory/app-1').trim(), 'the branch is pushed')
+    assert.throws(() => p.remoteGit('rev-parse', `refs/heads/${base}`), 'the base branch is never pushed')
+    assert.deepEqual(readFactoryEvents(p.directory).filter((event) => event.source === 'ship' && event.issue === 'app-1').map((event) => event.outcome), ['single-worktree', 'ship-pushed', 'pr-opened', 'auto-merge-on'])
+
+    const { watchSingles } = await import('../dist/core/single.js')
+    const watched = await watchSingles(p.directory, { gh: fake.gh })
+    assert.equal(watched[0].merged, false, 'an open pull request is only read')
+    await tick(p.directory, { overrides: { ship } }) // the daemon pass reads the pull request too
+    assert.equal(p.issue().status, 'closed', 'a merged pull request closes the issue')
+    assert.equal(existsSync(worktree), false, 'the worktree is removed')
+    assert.equal(p.git('branch', '--list', 'factory/app-1').trim(), '', 'the local branch is deleted')
+    assert.throws(() => p.remoteGit('rev-parse', 'refs/heads/factory/app-1'), 'the remote branch is deleted')
+    assert.deepEqual(await watchSingles(p.directory, { gh: fake.gh }), [], 'a merged pull request is not read again')
+  } finally {
+    p.restore()
+  }
+})
+
+test('a single issue that changes a hard-guarded file holds and is not pushed', async () => {
+  const p = shipProject({ path: '.github/workflows/ci.yml', content: 'on: push\n' })
+  const fake = fakeGh({ views: [openView] })
+  const ship = { gh: fake.gh }
+  try {
+    const plan = await toPlanApproval(p)
+    await decideApproval(p.directory, plan.id, 'approve', { by: 'test person', ship })
+    assert.equal((await runPhase(p.directory, 'app-1')).result, 'moved')
+    assert.equal((await runPhase(p.directory, 'app-1')).result, 'pending-approval')
+    const [verdict] = pendingApprovals(p.directory)
+    await assert.rejects(decideApproval(p.directory, verdict.id, 'approve', { by: 'test person', ship }), /held and stays in review: hard guard: changes \.github\/workflows\/ci\.yml/)
+    assert.ok(p.issue().labels.includes('factory:review'), 'the issue stays in review')
+    assert.deepEqual(fake.calls, [], 'gh is never called')
+    assert.throws(() => p.remoteGit('rev-parse', 'refs/heads/factory/app-1'), 'nothing is pushed')
+    assert.ok(readFactoryEvents(p.directory).some((event) => event.outcome === 'single-hold' && /hard guard/.test(event.reason)))
+    // A person's release lets that commit through; the hard-guard content check at push time then passes.
+    const { releaseSingle } = await import('../dist/core/single.js')
+    assert.match(releaseSingle(p.directory, 'app-1', 'test person'), /Released app-1/)
+    const { parseVerdict, moveIssue } = await import('../dist/core/board.js')
+    const { report, extra } = parseVerdict({ issue: 'app-1', verdict: 'approve', reason: 'Released.' })
+    assert.match(await moveIssue(p.directory, report, { actor: { approvedBy: 'test person' }, extra, ship }), /#7/)
+    assert.equal(p.remoteGit('rev-parse', 'refs/heads/factory/app-1'), p.git('rev-parse', 'factory/app-1').trim())
+  } finally {
+    p.restore()
+  }
+})
+
+test('without ship a single issue builds in the main checkout and closes on review approval', async () => {
+  const p = project()
+  writeFileSync(join(p.bin, 'edit.json'), JSON.stringify({ path: 'adder.txt', content: 'done\n' }))
+  try {
+    const plan = await toPlanApproval(p)
+    assert.doesNotMatch(plan.report.reason, /covers shipping/)
+    await decideApproval(p.directory, plan.id, 'approve', { by: 'test person' })
+    assert.equal(existsSync(join(p.root, 'repo-factory')), false, 'no worktree is made')
+    assert.equal((await runPhase(p.directory, 'app-1')).result, 'moved')
+    assert.equal(readFileSync(join(p.directory, 'adder.txt'), 'utf8'), 'done\n', 'the agent built in the main checkout')
+    assert.equal((await runPhase(p.directory, 'app-1')).result, 'pending-approval')
+    const [verdict] = pendingApprovals(p.directory)
+    await decideApproval(p.directory, verdict.id, 'approve', { by: 'test person' })
+    assert.equal(p.issue().status, 'closed')
+  } finally {
+    p.restore()
+  }
 })

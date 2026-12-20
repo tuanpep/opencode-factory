@@ -21,15 +21,31 @@ export declare function shipAuto(directory: string, epic: string, { intervalSeco
     text: string;
     fixing?: boolean;
 }>;
-interface SyncDeps {
+/** What the base sync reads of what it syncs: an epic's auto state, or a single issue's. */
+export interface SyncTarget {
+    /** The epic or issue the events are filed under. */
+    epic: string;
+    branch: string;
+    baseRef: string;
+    /** The worktree an epic's merge is built in. A single issue merges in place and ignores it. */
+    integration: string;
+    ship?: ShipState | undefined;
+}
+export interface SyncDeps {
     directory: string;
     toplevel: string;
-    state: AutoState;
+    state: SyncTarget;
     config: FactoryConfig;
     git: GitNet;
     runCommand: typeof runCommand;
     now: Clock;
     log: Log;
+    /**
+     * The worktree that has the branch checked out and clean, such as a single issue's: the base merges there and
+     * HEAD moves with it, and a result that does not pass is undone. Without it the merge is built in the epic's
+     * integration worktree and the branch moves with compare-and-swap.
+     */
+    inPlace?: string;
 }
 /**
  * Brings the epic branch up to date with the pull request's base before a push: fetch the base, and when the epic
@@ -37,9 +53,11 @@ interface SyncDeps {
  * branch with compare-and-swap. A clean merge that passes ships without an agent; a conflict or a failing check goes
  * to a fix round. Factory never pushes or moves the base itself.
  */
-export declare function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log }: SyncDeps): Promise<BaseSync>;
+export declare function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log, inPlace }: SyncDeps): Promise<BaseSync>;
 /** The pull request's state before pushing a new commit: what the last read saw no longer describes it. */
 export declare function reopened(ship: ShipState | undefined): ShipState | undefined;
+/** Records what the base sync found on the pull request: a conflict or a failing base merge makes it wait for a fix. */
+export declare function applySync(ship: ShipState, sync: BaseSync): ShipState;
 export interface ContinueEpicAutoOptions extends AutoDeps {
     intervalSeconds?: number;
     signal?: AbortSignal;
@@ -53,4 +71,3 @@ export declare function epicShippingPending(state: AutoState | undefined, config
  * Returns a summary when the build is done; undefined when the build loop should run.
  */
 export declare function continueEpicAutoAfterBuild(directory: string, epic: string, { intervalSeconds, signal, watch, log, ...deps }?: ContinueEpicAutoOptions): Promise<string | undefined>;
-export {};

@@ -90,6 +90,11 @@ export interface ShipInput {
         released: Record<string, string[]>;
         against: string;
     };
+    /** The commands notes name for a person: the default is epic automation's; a single issue passes its own. */
+    hints?: {
+        rerun: string;
+        release: string;
+    };
     /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
     settleMs?: number;
 }
@@ -150,4 +155,4 @@ export declare function requiresChecks(gh: Gh, cwd: string, base: string): Promi
     error?: string;
 }>;
 /** One line on where the pull request stands. */
-export declare function describeShip(ship: ShipState, epic?: string): string;
+export declare function describeShip(ship: ShipState, epic?: string, rerun?: string): string;

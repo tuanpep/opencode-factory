@@ -137,8 +137,9 @@ function actorFields(actor) {
 // Moves an issue for a checked report: phase check, approval, ratings, label move, close on done, event.
 // `approve(report)` returns 'approved' or 'pending', or throws when the person refuses. Without it, approval
 // outcomes wait as pending approvals that a person decides with `factory approve`.
-export async function moveIssue(directory, report, options = {}) {
+export async function moveIssue(directory, input, options = {}) {
     const { approve, actor = {}, extra = {} } = options;
+    let report = input;
     const now = options.now ?? (() => new Date());
     const appendEvent = options.appendEvent ?? appendFactoryEvent;
     const beads = { ...realBeads, ...options.beads };
@@ -150,6 +151,12 @@ export async function moveIssue(directory, report, options = {}) {
         throw new Error(`${report.issue} is in phase ${current?.phase ?? 'none'}, not ${report.phase}. Report an outcome for its current phase; nothing changed.`);
     }
     if (report.approve && !actor.approvedBy) {
+        // A single issue that ships: the plan the person approves says that approving covers shipping it.
+        if (report.phase === 'planning' && report.to === 'building') {
+            const note = await (await import('./single.js')).singlePlanNote(directory, issue, options.ship);
+            if (note)
+                report = { ...report, reason: `${report.reason} ${note}` };
+        }
         const answer = approve ? await approve(report) : 'pending';
         if (answer === 'pending') {
             // A person decides this move; tell them when intake flagged the issue text.
@@ -174,9 +181,18 @@ export async function moveIssue(directory, report, options = {}) {
         if (!labels.includes(`${name}:${value}`))
             await beads.addLabel(directory, report.issue, `${name}:${value}`);
     }
+    // A single issue that ships lands first: guards, base merge, push, pull request. A hold throws and leaves it in review.
+    let shipped;
+    if (report.phase === 'review' && report.outcome === 'approve') {
+        const { landIfSingle } = await import('./single.js');
+        const landed = await landIfSingle(directory, issue, actor.approvedBy ?? 'person', options.ship);
+        if (landed?.kind === 'shipped')
+            shipped = { text: landed.text };
+    }
     await beads.addLabel(directory, report.issue, `factory:${report.to}`);
     await beads.removeLabel(directory, report.issue, current.label);
-    if (report.to === 'done')
+    // The pull request closes a shipped issue when it merges.
+    if (report.to === 'done' && !shipped)
         await beads.close(directory, report.issue, report.reason);
     appendEvent(directory, {
         at: now().toISOString(),
@@ -188,7 +204,15 @@ export async function moveIssue(directory, report, options = {}) {
         ...(actor.approvedBy ? { approvedBy: actor.approvedBy } : {}),
         ...extra,
     });
-    return `Factory moved ${report.issue} from ${report.phase} to ${report.to} (${report.outcome}: ${report.label}). ${report.reason}`;
+    if (report.phase === 'planning' && report.to === 'building') {
+        try {
+            await (await import('./single.js')).prepareSingle(directory, issue, options.ship);
+        }
+        catch {
+            // The runner creates the worktree again before the first build, and says why if it cannot.
+        }
+    }
+    return `Factory moved ${report.issue} from ${report.phase} to ${report.to} (${report.outcome}: ${report.label}). ${report.reason}${shipped ? ` ${shipped.text}` : ''}`;
 }
 export const PLAN_SECTIONS = ['Goal', 'Scope', 'Steps', 'Proving test', 'Risks', 'Assumptions', 'Open questions'];
 const planPattern = /^\.factory\/plans\/[a-zA-Z0-9][a-zA-Z0-9_.-]*\.md$/;

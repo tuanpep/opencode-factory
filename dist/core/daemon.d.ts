@@ -44,6 +44,8 @@ export interface DaemonOverrides {
         runSlot: 'held';
     }) => Promise<RunRecord>;
     slots?: RunSlots;
+    /** `gh`, `git`, and Beads for reading the pull requests of single issues that shipped; tests pass fakes. */
+    ship?: import('./single.ts').SingleDeps;
 }
 export type Log = (line: string) => void;
 export interface TickOptions {

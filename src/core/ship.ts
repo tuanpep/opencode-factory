@@ -134,6 +134,8 @@ export interface ShipInput {
    * released (`released` maps a path to the blob ids released into the epic; "deleted" is a released deletion).
    */
   hardGuard?: { paths: string[]; released: Record<string, string[]>; against: string }
+  /** The commands notes name for a person: the default is epic automation's; a single issue passes its own. */
+  hints?: { rerun: string; release: string }
   /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
   settleMs?: number
 }
@@ -200,7 +202,7 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
     const unreleased = input.hardGuard ? unreleasedHardGuards(toplevel, tip, input.hardGuard) : []
     if (unreleased.length) {
       return fail(
-        `hard guard: ${branch} changes ${unreleased.slice(0, 8).join(', ')} without a person's release, so Factory does not push it. Inspect the diff, then run factory auto ${input.epic} --release <issue> for the child that changed it.`,
+        `hard guard: ${branch} changes ${unreleased.slice(0, 8).join(', ')} without a person's release, so Factory does not push it. Inspect the diff, then run ${input.hints?.release ?? `factory auto ${input.epic} --release <issue> for the child that changed it`}.`,
         'ship-waiting',
       )
     }
@@ -321,7 +323,7 @@ export async function refreshShip(input: ShipInput, settle = false): Promise<Shi
   ].filter(Boolean)
   if (problems.length) {
     state.status = 'waiting'
-    const note = `#${previous.pr.number} cannot merge: ${problems.join('; ')}. Fix ${previous.branch}, then run factory auto ${input.epic} again.`
+    const note = `#${previous.pr.number} cannot merge: ${problems.join('; ')}. Fix ${previous.branch}, then run ${input.hints?.rerun ?? `factory auto ${input.epic}`} again.`
     if (note !== previous.note) event(input, 'ship-waiting', note, { url: previous.pr.url, pr: previous.pr.number })
     state.note = note
     return state
@@ -472,7 +474,7 @@ export async function requiresChecks(gh: Gh, cwd: string, base: string): Promise
 }
 
 /** One line on where the pull request stands. */
-export function describeShip(ship: ShipState, epic = '<epic>'): string {
+export function describeShip(ship: ShipState, epic = '<epic>', rerun = `factory auto ${epic}`): string {
   const pr = ship.pr ? `#${ship.pr.number} ${ship.pr.url}` : `${ship.branch} (no pull request yet)`
   const checks = ship.checks && ship.checks !== 'none' ? `, checks ${ship.checks}` : ''
   switch (ship.status) {
@@ -489,6 +491,6 @@ export function describeShip(ship: ShipState, epic = '<epic>'): string {
     case 'fixing':
       return `Pull request ${pr} into ${ship.base}: ${ship.note ?? `fix round ${ship.fixRounds ?? 1} in progress.`}`
     case 'failed':
-      return `Shipping failed: ${ship.note ?? ''} Fix it, then run factory auto ${epic} again.`
+      return `Shipping failed: ${ship.note ?? ''} Fix it, then run ${rerun} again.`
   }
 }

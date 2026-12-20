@@ -38,6 +38,7 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
   factory audit                              verify the hash chain of events.jsonl and runs.jsonl; exit 1 on a break
   factory approvals                          list approvals waiting for a person
   factory approve <approval> [--note text]   approve a pending move (interactive terminal only)
+  factory release <issue>                    release a single issue a guard held before it ships (interactive terminal only)
   factory reject <approval> [--note text]    reject a pending move (interactive terminal only)
   factory daemon [--interval 30] [--once]    keep running working phases, within the configured limits
 
@@ -289,9 +290,33 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             if (env.FACTORY_RUN)
                 throw new Error('A phase run cannot start another run.');
             const [issue] = need(args, 1, 'factory run <issue>');
+            // A single issue that shipped has no phase left to run: read its pull request instead.
+            let config;
+            try {
+                config = readFactoryConfig(directory, { requireTest: false });
+            }
+            catch {
+                // runPhase reports a missing or bad config itself.
+            }
+            if (config?.ship) {
+                const { watchSingles } = await import('../core/single.js');
+                const watched = await watchSingles(directory, { config, log: (line) => console.log(line) }, issue);
+                if (watched.length)
+                    return watched.map((item) => `${item.issue}: ${item.text}`).join('\n');
+            }
             const run = await runPhase(directory, issue);
             const usage = run.usage ? ` ${run.usage.steps} steps, ${run.usage.tools} tool calls${run.usage.cost !== undefined ? `, ${formatCost(run.usage.cost)}` : ''}.` : '';
             return `${run.issue} ${run.phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}${run.error ? ` (${run.error})` : ''}.${usage} Log: ${run.log}${run.session ? `\nOpenCode session: ${run.session} (opencode --session ${run.session})` : ''}`;
+        }
+        case 'release': {
+            // A guard held a single issue that ships: a person who inspected the worktree releases it, and it ships.
+            if (!interactive(env))
+                throw new Error('factory release needs a person at an interactive terminal.');
+            const [issue] = need(args, 1, 'factory release <issue>');
+            const { releaseSingle } = await import('../core/single.js');
+            const released = releaseSingle(directory, issue, 'person (terminal)');
+            const { report, extra } = parseVerdict({ issue, verdict: 'approve', reason: 'A person released the guard hold after inspecting the change.' });
+            return `${released} ${await moveIssue(directory, report, { actor: { ...who, approvedBy: 'person (terminal)' }, extra })}`;
         }
         case 'report': {
             const [issue, phase, outcome] = need(args, 3, 'factory report <issue> <phase> <outcome> --reason <text>');

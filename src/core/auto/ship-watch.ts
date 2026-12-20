@@ -123,15 +123,32 @@ export async function shipAuto(
   return { ship, text: describeShip(ship, epic) }
 }
 
-interface SyncDeps {
+/** What the base sync reads of what it syncs: an epic's auto state, or a single issue's. */
+export interface SyncTarget {
+  /** The epic or issue the events are filed under. */
+  epic: string
+  branch: string
+  baseRef: string
+  /** The worktree an epic's merge is built in. A single issue merges in place and ignores it. */
+  integration: string
+  ship?: ShipState | undefined
+}
+
+export interface SyncDeps {
   directory: string
   toplevel: string
-  state: AutoState
+  state: SyncTarget
   config: FactoryConfig
   git: GitNet
   runCommand: typeof runCommand
   now: Clock
   log: Log
+  /**
+   * The worktree that has the branch checked out and clean, such as a single issue's: the base merges there and
+   * HEAD moves with it, and a result that does not pass is undone. Without it the merge is built in the epic's
+   * integration worktree and the branch moves with compare-and-swap.
+   */
+  inPlace?: string
 }
 
 /**
@@ -140,10 +157,17 @@ interface SyncDeps {
  * branch with compare-and-swap. A clean merge that passes ships without an agent; a conflict or a failing check goes
  * to a fix round. Factory never pushes or moves the base itself.
  */
-export async function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log }: SyncDeps): Promise<BaseSync> {
+export async function syncWithBase({ directory, toplevel, state, config, git, runCommand: run, now, log, inPlace }: SyncDeps): Promise<BaseSync> {
   const ship = config.ship
   const base = state.baseRef
+  const dir = inPlace ?? state.integration
+  let startedAt: string | undefined
+  // An in-place merge that does not pass leaves the worktree where it was.
+  const undo = () => {
+    if (inPlace && startedAt && revParse(inPlace, 'HEAD') !== startedAt) runGit(inPlace, ['reset', '--hard', startedAt])
+  }
   const skip = (reason: string): BaseSync => {
+    undo()
     log(`${state.epic}: did not merge ${base} into ${state.branch}: ${reason}`)
     return { kind: 'skipped', reason }
   }
@@ -155,28 +179,30 @@ export async function syncWithBase({ directory, toplevel, state, config, git, ru
   const baseCommit = fetch.exit === 0 ? revParse(toplevel, ref) : undefined
   if (!baseCommit) return skip(`git fetch ${ship.remote} ${base} failed: ${(fetch.stderr || fetch.stdout).trim().slice(-300)}`)
   if (runGit(toplevel, ['merge-base', '--is-ancestor', baseCommit, tip]).ok) return { kind: 'current', base: baseCommit }
-  if (checkedOutBranches(toplevel).includes(state.branch)) return skip(`${state.branch} is checked out; switch that worktree away so Factory can move the branch.`)
+  if (!inPlace && checkedOutBranches(toplevel).includes(state.branch)) return skip(`${state.branch} is checked out; switch that worktree away so Factory can move the branch.`)
   const shipEvent = (outcome: string, reason: string, extra: Record<string, unknown> = {}) =>
     appendFactoryEvent(directory, {
       at: now().toISOString(), issue: state.epic, ...autoActor, source: 'ship', outcome, reason: reason.slice(0, 1000), ...(state.ship?.pr ? { url: state.ship.pr.url, pr: state.ship.pr.number } : {}), ...extra,
     })
-  resetIntegration(toplevel, state.integration, tip)
-  const merge = mergeInto(state.integration, baseCommit, `Merge ${base} into ${state.branch}`)
+  if (inPlace) startedAt = tip
+  else resetIntegration(toplevel, state.integration, tip)
+  const merge = mergeInto(dir, baseCommit, `Merge ${base} into ${state.branch}`)
   if (!merge.ok) {
     const files = merge.conflicts.length ? merge.conflicts : [merge.output.split('\n')[0] ?? 'unknown']
     shipEvent('ship-base-conflict', `Merging ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} conflicts in: ${files.slice(0, 10).join(', ')}.`, { commit: baseCommit })
     return { kind: 'conflict', base: baseCommit, files }
   }
-  const options = { cwd: state.integration, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds }
+  const options = { cwd: dir, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds }
   if (config.setup) {
     const setup = await run(config.setup, options)
-    if (setup.exit !== 0) return skip(`the setup command failed in ${state.integration}: ${setup.output.slice(-300)}`)
+    if (setup.exit !== 0) return skip(`the setup command failed in ${dir}: ${setup.output.slice(-300)}`)
   }
   const integrate = config.integrate ?? []
   if (integrate.length) {
     const check = await run(integrate, options)
-    if (!check.timedOut && commandNotFound(check)) return skip(`\`${integrate.join(' ')}\` could not find a program in ${state.integration}.`)
+    if (!check.timedOut && commandNotFound(check)) return skip(`\`${integrate.join(' ')}\` could not find a program in ${dir}.`)
     if (check.exit !== 0) {
+      undo()
       const output = `\`${integrate.join(' ')}\`${check.timedOut ? ' timed out' : ` exited ${check.exit ?? 'none'}`}:\n${check.output.slice(-1500)}`
       shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit })
       return { kind: 'check-failed', base: baseCommit, output }
@@ -190,16 +216,17 @@ export async function syncWithBase({ directory, toplevel, state, config, git, ru
       return skip(errorMessage(error))
     }
     const result = await run(holdout.command, { ...options, env: { ...options.env, ...holdout.env } })
-    if (!result.timedOut && commandNotFound(result)) return skip(`the holdout command could not find a program in ${state.integration}.`)
+    if (!result.timedOut && commandNotFound(result)) return skip(`the holdout command could not find a program in ${dir}.`)
     if (result.exit !== 0) {
+      undo()
       log(`${state.epic}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`)
       const output = holdoutFinding(holdoutFailureCount(result.output))
       shipEvent('ship-base-check-failed', `${base} at ${baseCommit.slice(0, 12)} merges into ${state.branch} cleanly, but ${output}`, { commit: baseCommit })
       return { kind: 'check-failed', base: baseCommit, output }
     }
   }
-  const merged = mustGit(state.integration, ['rev-parse', 'HEAD']).trim()
-  if (!moveBranch(toplevel, state.branch, merged, tip)) return skip(`${state.branch} moved during the merge.`)
+  const merged = mustGit(dir, ['rev-parse', 'HEAD']).trim()
+  if (!inPlace && !moveBranch(toplevel, state.branch, merged, tip)) return skip(`${state.branch} moved during the merge.`)
   const reason = `Merged ${base} at ${baseCommit.slice(0, 12)} into ${state.branch} at ${merged.slice(0, 12)}${integrate.length ? `; \`${integrate.join(' ')}\` passed on the result` : ''}.`
   shipEvent('ship-base-merged', reason, { commit: merged })
   log(`${state.epic}: ${reason}`)
@@ -213,7 +240,7 @@ export function reopened(ship: ShipState | undefined): ShipState | undefined {
 }
 
 /** Records what the base sync found on the pull request: a conflict or a failing base merge makes it wait for a fix. */
-function applySync(ship: ShipState, sync: BaseSync): ShipState {
+export function applySync(ship: ShipState, sync: BaseSync): ShipState {
   if (shipDone(ship) || ship.status === 'failed' || !ship.pr) return ship
   const pr = `#${ship.pr.number}`
   if (sync.kind === 'conflict') {

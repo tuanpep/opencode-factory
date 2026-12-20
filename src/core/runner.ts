@@ -468,7 +468,8 @@ export function buildingNotReady(directory: string, issue: string, workdir: stri
 }
 
 // Runs the issue's current phase once with the configured agent command and reports what happened.
-export async function runPhase(directory: string, issueID: string, { overrides = {}, now = () => new Date(), env = process.env, workdir = directory, runEnv: extraEnv = {}, runSlot }: RunPhaseOptions = {}): Promise<RunRecord> {
+export async function runPhase(directory: string, issueID: string, { overrides = {}, now = () => new Date(), env = process.env, workdir: requestedWorkdir = directory, runEnv: extraEnv = {}, runSlot }: RunPhaseOptions = {}): Promise<RunRecord> {
+  let workdir = requestedWorkdir
   if (!isIssueID(issueID)) throw new Error('Factory needs a Beads issue ID.')
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
   const runner = config.runner
@@ -479,6 +480,14 @@ export async function runPhase(directory: string, issueID: string, { overrides =
   const phase = phaseOf(issue.labels)
   if (!phase) throw new Error(`${issueID} is not on the Factory board. Run \`factory intake ${issueID}\` first.`)
   if (!isWorkingPhase(phase)) throw new Error(`${issueID} is in ${phase}, which waits for a person; nothing runs there.`)
+  // A single issue that ships builds and is reviewed in its own worktree, not in this checkout.
+  if (config.ship && workdir === directory && (phase === 'building' || phase === 'review')) {
+    try {
+      workdir = (await (await import('./single.ts')).singleWorkdirFor(directory, issue, phase, { config })) ?? workdir
+    } catch (error) {
+      throw new Error(`${issueID} could not get its own worktree: ${errorMessage(error)} Nothing started.`)
+    }
+  }
   if (phase === 'building') {
     const reason = buildingNotReady(directory, issueID, workdir, config, overrides.gitStatus)
     if (reason) {

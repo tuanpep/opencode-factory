@@ -126,5 +126,5 @@ export interface RunPhaseOptions {
     runSlot?: RunSlots | 'held';
 }
 export declare function buildingNotReady(directory: string, issue: string, workdir: string, config: FactoryConfig, gitStatus?: (directory: string) => string): string | undefined;
-export declare function runPhase(directory: string, issueID: string, { overrides, now, env, workdir, runEnv: extraEnv, runSlot }?: RunPhaseOptions): Promise<RunRecord>;
+export declare function runPhase(directory: string, issueID: string, { overrides, now, env, workdir: requestedWorkdir, runEnv: extraEnv, runSlot }?: RunPhaseOptions): Promise<RunRecord>;
 export {};
