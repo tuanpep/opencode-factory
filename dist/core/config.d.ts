@@ -88,7 +88,7 @@ export declare const DEFAULT_HARD_GUARDED_PATHS: string[];
 export declare function resolveHardGuardedPaths(entries: readonly string[]): string[];
 export declare function parseRunner(value: unknown, path?: string): Runner | undefined;
 export declare function parseShip(value: unknown, path?: string): ShipConfig | undefined;
-/** `"none"`, `"bwrap"`, or `{ "mode": "bwrap", "required": true, "network": "full" }`. Absent means `none`. */
+/** `"none"`, `"bwrap"`, `{ "mode": "bwrap", "required": true }`, or `{ "mode": "container", "image": "...", "engine": "podman", "network": "none" }`. Absent means `none`. */
 export declare function parseSandbox(value: unknown, path?: string): SandboxConfig;
 export interface ParseConfigOptions {
     path?: string;

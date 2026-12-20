@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { factoryNotes, inspectHost, pluginAllowed, pluginSource, sandboxNotes } from './check-host.mjs'
+import { containerNotes, factoryNotes, inspectHost, pluginAllowed, pluginSource, sandboxNotes } from './check-host.mjs'
 
 const assets = { expectedWorkflow: 'workflow', expectedCode: 'code', expectedPure: 'pure' }
 
@@ -82,4 +82,13 @@ test('sandboxNotes reports ready, missing, and blocked bwrap and what the config
   const blocked = sandboxNotes({ sandbox: { mode: 'bwrap', required: true } }, { state: 'blocked', detail: 'bwrap: No permissions to create new namespace', kernel: ['kernel.apparmor_restrict_unprivileged_userns = 1 (blocks bwrap)'] }).join('\n')
   assert.match(blocked, /blocked: bwrap: No permissions[\s\S]*apparmor_restrict[\s\S]*runs would be refused/)
   assert.match(sandboxNotes(undefined, { state: 'unsupported', detail: 'bwrap needs Linux.' }).join('\n'), /unsupported[\s\S]*mode "none"/)
+})
+
+test('containerNotes reports the engine and image, and what the container mode would do', () => {
+  const config = (extra = {}) => ({ sandbox: { mode: 'container', required: false, image: 'img@sha256:1', ...extra } })
+  assert.deepEqual(containerNotes({ sandbox: { mode: 'bwrap' } }, { state: 'ready', engine: 'docker' }), [])
+  assert.match(containerNotes(config(), { state: 'ready', engine: 'podman', version: 'Version: 5.0.1' }).join('\n'), /engine podman \(Version: 5\.0\.1\) ready; image img@sha256:1 is present[\s\S]*would run/)
+  assert.match(containerNotes(config(), { state: 'no-image', engine: 'docker', detail: 'docker has no image "img".' }).join('\n'), /docker.*ready, but docker has no image[\s\S]*fall back to "none"/)
+  assert.match(containerNotes(config({ required: true }), { state: 'no-engine', detail: 'No container engine is ready.' }).join('\n'), /No container engine is ready[\s\S]*required: runs would be refused/)
+  assert.deepEqual(sandboxNotes(config(), { state: 'missing', detail: 'bwrap is not installed.' }).filter((line) => /would/.test(line)), [])
 })

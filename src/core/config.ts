@@ -181,22 +181,30 @@ export function parseShip(value: unknown, path: string = CONFIG_PATH): ShipConfi
   return ship
 }
 
-/** `"none"`, `"bwrap"`, or `{ "mode": "bwrap", "required": true, "network": "full" }`. Absent means `none`. */
+/** `"none"`, `"bwrap"`, `{ "mode": "bwrap", "required": true }`, or `{ "mode": "container", "image": "...", "engine": "podman", "network": "none" }`. Absent means `none`. */
 export function parseSandbox(value: unknown, path: string = CONFIG_PATH): SandboxConfig {
   if (value === undefined || value === null) return NO_SANDBOX
   const spec = typeof value === 'string' ? { mode: value } : value
-  const shape = `${path} sandbox must be "none", "bwrap", or { "mode": "bwrap", "required": true, "checks": false }.`
+  const shape = `${path} sandbox must be "none", "bwrap", { "mode": "bwrap", "required": true, "checks": false }, or { "mode": "container", "image": "<image>" }.`
   if (!isRecord(spec)) throw new Error(shape)
+  const container = spec.mode === 'container'
   const paths = (name: string) => orDefault(z.array(z.string({ error: `${path} sandbox.${name} must list absolute paths.` }).refine((entry) => entry.startsWith('/'), { error: `${path} sandbox.${name} must list absolute paths.` }), { error: `${path} sandbox.${name} must list absolute paths.` }), [])
   const schema = z.object({
-    mode: orDefault(z.enum(['none', 'bwrap'], { error: shape }), 'none'),
+    mode: orDefault(z.enum(['none', 'bwrap', 'container'], { error: shape }), 'none'),
     required: orDefault(z.boolean({ error: `${path} sandbox.required must be true or false.` }), false),
-    network: orDefault(z.literal('full', { error: `${path} sandbox.network must be "full"; the allowlist proxy and "off" are not built yet.` }), 'full'),
+    network: container
+      ? orDefault(z.enum(['full', 'none'], { error: `${path} sandbox.network must be "full" or "none".` }), 'full')
+      : orDefault(z.literal('full', { error: `${path} sandbox.network must be "full"; the allowlist proxy and "off" are not built yet.` }), 'full'),
     readOnly: paths('readOnly'),
     readWrite: paths('readWrite'),
     checks: orDefault(z.boolean({ error: `${path} sandbox.checks must be true or false.` }), true),
+    ...(container ? {
+      engine: z.enum(['docker', 'podman'], { error: `${path} sandbox.engine must be "docker" or "podman".` }).optional(),
+      image: z.string({ error: `${path} sandbox.image is required for mode "container": a pinned image reference such as "registry/name@sha256:...".` }).trim().min(1, { error: `${path} sandbox.image must not be empty.` }).refine((image) => !image.startsWith('-') && !/\s/.test(image), { error: `${path} sandbox.image must be an image reference.` }),
+    } : {}),
   })
-  return parseWith(schema, spec)
+  const parsed = parseWith(schema, spec)
+  return parsed as SandboxConfig
 }
 
 export interface ParseConfigOptions {

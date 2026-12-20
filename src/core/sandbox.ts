@@ -6,14 +6,17 @@ import { insidePath } from './holdout.ts'
 // The operating-system boundary for a phase run (design: docs/SANDBOX.md). Linux and WSL2 only: the whole runner
 // process runs under bubblewrap with a read-only root, an empty home, and only the paths named here bound back.
 
-export type SandboxMode = 'none' | 'bwrap'
+export type SandboxMode = 'none' | 'bwrap' | 'container'
 
 export interface SandboxConfig {
   mode: SandboxMode
   /** Refuse to run when the mode cannot start, instead of falling back to `none` with a warning. */
   required: boolean
-  /** `full` is the host network. The proxy and off modes are of-gci.3. */
-  network: 'full'
+  /** `full` is the host network. `none` is for `container` only. The proxy mode is of-gci.3. */
+  network: 'full' | 'none'
+  /** `container` mode: the engine (auto-detected, Podman first, when absent) and the image the runner runs in. */
+  engine?: 'docker' | 'podman'
+  image?: string
   /** Extra read-only and read-write paths, absolute. */
   readOnly: string[]
   readWrite: string[]

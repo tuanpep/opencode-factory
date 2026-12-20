@@ -7,6 +7,7 @@ import { beadsVersionWarning, readBeadsVersion } from '../dist/core/beads.js'
 import { readFactoryConfig } from '../dist/core/config.js'
 import { setupWarning } from '../dist/core/auto.js'
 import { probeBwrap } from '../dist/core/sandbox.js'
+import { probeContainer } from '../dist/core/container.js'
 
 // What npm records for a plugin source, which is what OpenCode 2.5+ matches `plugin.use` policies against.
 export function pluginSource(entry) {
@@ -61,6 +62,8 @@ export function sandboxNotes(config, probe) {
   } else notes.push(`Sandbox: bwrap unsupported. ${probe.detail}`)
   if (mode === 'none') {
     notes.push(`Sandbox mode "none": phase runs have no OS boundary.${config?.autoApprove ? ' autoApprove is on, so an unattended run can reach everything the user can.' : ''}`)
+  } else if (mode === 'container') {
+    // containerNotes says what this mode would do.
   } else if (probe.state === 'ready') {
     notes.push('Sandbox mode "bwrap" would run.')
   } else if (config.sandbox.required) {
@@ -69,6 +72,15 @@ export function sandboxNotes(config, probe) {
     notes.push('Sandbox mode "bwrap" would fall back to "none" with a warning in the run log.')
   }
   return notes
+}
+
+// The container section, printed when `sandbox` is "container": the engine, its version, and whether the image is present.
+export function containerNotes(config, probe) {
+  if (config?.sandbox?.mode !== 'container') return []
+  const image = config.sandbox.image
+  if (probe.state === 'ready') return [`Sandbox: container engine ${probe.engine}${probe.version ? ` (${probe.version})` : ''} ready; image ${image} is present. Sandbox mode "container" would run.`]
+  const line = probe.state === 'no-image' ? `Sandbox: container engine ${probe.engine}${probe.version ? ` (${probe.version})` : ''} ready, but ${probe.detail}` : `Sandbox: ${probe.detail}`
+  return [line, config.sandbox.required ? 'Sandbox mode "container" is required: runs would be refused.' : 'Sandbox mode "container" would fall back to "none" with a warning in the run log.']
 }
 
 export function inspectHost({ version, config = {}, beadsVersion, installedWorkflow, installedCode, installedPure, expectedWorkflow, expectedCode, expectedPure }) {
@@ -164,6 +176,7 @@ function run() {
   }
   for (const note of factoryNotes(factoryConfig)) console.log(`Note: ${note}`)
   for (const note of sandboxNotes(factoryConfig, probeBwrap())) console.log(note)
+  if (factoryConfig?.sandbox?.mode === 'container') for (const note of containerNotes(factoryConfig, probeContainer({ engine: factoryConfig.sandbox.engine, image: factoryConfig.sandbox.image }))) console.log(note)
   if (findings.length) {
     for (const finding of findings) console.error(`- ${finding}`)
     process.exitCode = 1

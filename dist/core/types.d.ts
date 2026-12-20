@@ -95,8 +95,8 @@ export interface RunRecord {
     transient?: boolean;
     /** The Factory process running it ended before the run did; recorded later by `recoverOrphanRuns`. */
     interrupted?: boolean;
-    /** The OS boundary the runner ran under. `none` is also recorded when `bwrap` was asked for and could not start. */
-    sandbox?: 'bwrap' | 'none';
+    /** The OS boundary the runner ran under. `none` is also recorded when `bwrap` or `container` was asked for and could not start. */
+    sandbox?: 'bwrap' | 'container' | 'none';
     /** Why a run asked to be sandboxed ran without one. */
     sandboxNote?: string;
 }

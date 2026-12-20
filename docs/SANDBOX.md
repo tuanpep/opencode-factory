@@ -298,7 +298,7 @@ The existing children, in order:
 | 4 | `of-gci.3` | `network: "provider"`: the CONNECT proxy, the in-sandbox forwarder, the host table, `allowHosts`, the denial log, and the `setup` split (already outside) |
 | 5 | `of-gci.4` | Limits: `prlimit` or `systemd-run --user --scope -p MemoryMax=... -p CPUQuota=...` where available, a wall-clock cap that already exists (`phaseTimeoutSeconds`), `--ulimit`-style caps on files, and `integrate` counted in run slots |
 | built | `of-gci.7` (C) | `test`, `integrate`, and `holdout` under bwrap with a read-only checkout and no network; `setup` stays on the host |
-| later | new D | `container` mode |
+| done | D | `container` mode (of-gci.8) |
 
 `of-gci.2` needs `of-byn.1` (the `auto.ts` split) only if it touches `auto.ts`; the sandbox work sits in `runner.ts`, `process.ts`, and a new `src/core/sandbox/` directory, so it does not. `of-gci.4` does touch `auto.ts` (slots for `integrate`), so it keeps its order after `of-byn.1`.
 
@@ -309,7 +309,7 @@ The existing children, in order:
 | A | State channel for phase runs | `runPhase` serves a Unix-socket HTTP endpoint for the run's lifetime, with a per-run bearer token, bound to the run's issue, phase, and role. Endpoints for report, submit-plan, verdict, repro, fix, and activity call the existing core functions in the parent. The `factory` CLI and the plugin tools use `FACTORY_CHANNEL` and `FACTORY_CHANNEL_TOKEN` when set and write state directly otherwise. Tests: wrong token, wrong issue, wrong role, a closed run, and an honest report. Tamper detection stays as a backstop |
 | B | `factory doctor` sandbox check and real-host sandbox tests | A sandbox section in `check-host` with the bwrap version, a real probe, the kernel's user-namespace settings, and the effective mode. The opt-in `FACTORY_TEST_SANDBOX` tests for the bind list and the channel, the OpenCode 2.6.x runs under each mode with the fake model, and a CI job that installs `bubblewrap`, applies the AppArmor sysctl, and reports a skip, not a pass, when the probe fails |
 | C | Run `setup`-derived checks on agent code inside a sandbox | `integrate` and `test` execute code the agent wrote. Run them with the same bwrap bind list, a read-only worktree, no `$HOME`, and `network: "off"`, with the holdout path bound read-only. Needs a decision on `setup` outputs and caches |
-| D | Container sandbox mode | `sandbox: "container"` with Docker or Podman: the worktree bind, per-run store volume, `--network none` or a proxy network, `--cap-drop ALL`, `--read-only`, a pinned image setting, and file-ownership mapping. Starts after bwrap has shipped |
+| D | Container sandbox mode | `sandbox: "container"` with Docker or Podman: the worktree bind, per-run store volume, `--network none` or a proxy network, `--cap-drop ALL`, `--read-only`, a pinned image setting, and file-ownership mapping. Starts after bwrap has shipped. Built (of-gci.8); the proxy network is still of-gci.3 |
 
 ## 10. Summary of recommendations
 
@@ -360,6 +360,53 @@ Which command is which: the holdout command is the one run with `FACTORY_HOLDOUT
 With `required: true`, a check is refused (exit `null`, the reason in its output) when bwrap cannot start. Otherwise it falls back to the host once, with a warning in the auto log. `sandbox.checks: false` switches the whole thing off.
 
 Observed with real bwrap: a worktree under `/tmp` works for `--overlay-src`, a write to a tracked file or to `node_modules` is visible to the process and gone from the host afterwards, a connection to a public address fails, the holdout is unreadable for a check and readable for the holdout command.
+
+## Built (of-gci.8)
+
+`sandbox: "container"` is built: `src/core/container.ts` (argv, probe, decision), `parseSandbox` in `src/core/config.ts`, a small dispatch in `runPhase`, the engine and image probe in `scripts/check-host.mjs`, and `scripts/factory-container.test.mjs`.
+
+```json
+{ "sandbox": { "mode": "container", "image": "registry.example/factory-run@sha256:...", "engine": "podman", "network": "full", "required": true } }
+```
+
+`image` is required. Pin it by digest. `engine` is `docker` or `podman`; when it is absent Podman is tried first, then Docker. `network` is `full` (the default, `--network bridge`, because the model provider needs it) or `none` (`--network none`). `none` breaks model calls until the allowlist proxy exists (of-gci.3); use it only with a local model on a mounted socket or for tests. `sandbox.readOnly` and `sandbox.readWrite` add mounts.
+
+The argv is `<engine> run --rm --init -i --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --pids-limit 512 --network <bridge|none> --user <uid>:<gid> [--userns keep-id] -v ... -e ... -w <worktree> <image> <command>`.
+
+- **Mounts.** The worktree read-write at the same path. The common Git directory read-only, with `objects/`, the run's own `worktrees/<name>`, and the run's own branch ref and reflog directories read-write and every other entry in those directories read-only again (the of-gci.9 rules, built from the same inputs as `bwrap`). `.git/factory` is an empty tmpfs; `.git/hooks`, `.git/config`, and `.git/info` are read-only. The channel socket directory read-write at the same path. The per-run store at `/factory/data/opencode`, the OpenCode config read-only at `/factory/config/opencode`, and the Factory package read-only at its host path. Nothing at or above the holdout or the approver directory is ever mounted, and `$HOME` is never mounted.
+- **Environment.** Names only (`-e NAME`), taken from the scrubbed run environment, so a value never appears in the process list. `PATH`, `HOME`, `USER`, `TMPDIR`, and the `XDG_*` variables name host paths and are replaced: `HOME=/tmp/home`, `XDG_DATA_HOME=/factory/data`, `XDG_CONFIG_HOME=/factory/config`, `XDG_CACHE_HOME=/tmp/cache`, and `FACTORY_CLI=node "<package>/dist/cli/factory.js"`.
+- **Command.** An absolute program path becomes its bare name, so `opencode` and `node` come from the image's `PATH`.
+- **File ownership.** `--user <uid>:<gid>` of the Factory process. Podman adds `--userns keep-id`, so rootless Podman writes files as you. Rootful Docker writes them as that uid directly. SELinux hosts may need `:z` labels, which are not added.
+- **Probe.** `<engine> version`, then `<engine> image inspect <image>`. Nothing is pulled. With `required` a missing engine or image refuses the run before it locks anything; otherwise the run falls back to `none`, the log says `sandbox "container" was not used`, and the run record has `sandbox: "none"` and a `sandboxNote`. If the engine itself fails after the probe (exit 125), its first `<engine>: ...` log line becomes the run's error. `node scripts/check-host.mjs` prints the engine, its version, and whether the image is present.
+
+### The image
+
+The image must contain `node` (20 or later), `opencode`, `git`, and the tools the project's tests need. Factory does not build or publish one. The seed of the per-run store (`opencode auth export | import`) runs on the host, so the image needs no credentials. An example:
+
+```dockerfile
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+# Install OpenCode where every user can run it. Pin the version you tested with.
+RUN npm install -g opencode-ai@2.6.4
+# The run is started with --user <uid>:<gid>, which has no passwd entry; HOME is set to /tmp/home.
+```
+
+Build it, note the digest, and put `repo@sha256:...` in `factory.json`. Load the plugin once outside the container first, as with `bwrap`, so the read-only config already holds its agents.
+
+### Differences from `bwrap`
+
+| | `bwrap` | `container` |
+|---|---|---|
+| Platform | Linux and WSL2 | Any host with Docker or Podman running |
+| Root filesystem | The host, read-only, with `/home` and similar hidden | The image, read-only |
+| Binaries | The host's `PATH` | The image's `PATH`; host tools are not visible |
+| Home | Empty tmpfs at the real path | `/tmp/home`; the host home does not exist |
+| Cache | Overlay of the host's OpenCode cache | Empty tmpfs |
+| Network | Host only (`full`) | `full` (bridge) or `none` |
+| Cost | One fork | An image, a daemon, and a slower start |
+
+Not yet tried here: a real engine run. The test host is WSL2 where `docker` is Docker Desktop's Windows client with no running daemon. On Docker Desktop, a Unix socket in a WSL path may not cross into the VM, so the channel may not reach the container; test with Podman or Docker Engine on Linux.
 
 ## Open questions
 
