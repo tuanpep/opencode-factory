@@ -2,9 +2,9 @@
 
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
-- Surveyed at: v0.14.2 (2026-12-19)
-- Check: `npm run check` passes (230 tests: 227 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4
-- Last verified against the code: 2026-12-19 (line counts, test counts, asset counts, and `npm run check` rerun)
+- Surveyed at: v0.15.0 (2026-12-20)
+- Check: `npm run check` passes (231 tests: 228 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (272 tests in 45 files) and `npm run console:build` succeeds
+- Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
 ## What the project is
@@ -48,7 +48,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `SETUP.md` | The install sequence agents follow: check host, install, update, local clone, settings to leave alone, verify installed files, init a repository, models, first command |
 | `bench/` | Real task benchmark (spends tokens): scenarios `bug-cart`, `feature-cli-json`, `feature-reviewed`, `investigate-date`, `refactor-rename`, `typo-docs`. Scripts `run.mjs`, `analyze.mjs`, `startup.mjs` (offline plugin setup cost) |
 
-## Core modules (`src/core/`, about 5,400 lines)
+## Core modules (`src/core/`, about 8,600 lines)
 
 | Module | Lines | Role |
 |---|---|---|
@@ -63,7 +63,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `api.ts` | 283 | The `/api/v1` contract, exported as `opencode-factory/api`: `API_VERSION`, response and event types, the pure snapshot diff (`diffApi`), and the 500-event ring buffer (`EventBuffer`). No side effects at import |
 | `stats.ts` | 292 | `factory stats`: pure aggregation (`computeStats`) over a time range of run records, events, and approvals. Runs by result (interrupted and transient win over the result; no-outcome splits into failed, a timeout or error exit, and no outcome, a clean exit), nearest-rank duration p50 and p90, cost, tokens, tool error rate, attempts per issue (interrupted and transient runs do not count), rework (review moved back to building), lead time (first event to last move to done), human wait (approval requested to decided), and issues per phase per day. Groups by phase or UTC day; a range is capped at 366 days. `parseSince`, `readStats`, `formatStats` |
 | `trace.ts` | 224 | The run trace: parses `runs/<run>.events.jsonl` (model steps, tool calls with their times, errors) into spans with tokens, cost, and short text previews, adds the run's current permission wait and provider retry from its activity, and caps the count (`MAX_SPANS` 500), each preview (`PREVIEW_CHARS` 400), and the bytes read (`MAX_TRACE_BYTES`). `readRunTrace` answers undefined for an unknown run |
-| `runner.ts` | 507 | Builds the phase prompt (inlines the primary station skill, quotes issue text as untrusted; tools for the OpenCode session runner, `factory` commands otherwise), maps phases to `factory-run-<phase>` agents (`PHASE_AGENTS`), spawns the runner, locks issues, records runs with the OpenCode session and `usage` (steps, tool calls, tokens, cost). A run that ends without an outcome records the session's own error (from the run stream or host events) as `error` and in the `no-outcome` reason; `factory status` and the `factory auto` log show it. Transient no-outcome runs (`TRANSIENT_ERROR`: a locked database, the network, provider limits; never a timeout) are flagged `transient` and count toward `maxAttempts` only past `TRANSIENT_ALLOWANCE` (3) per phase entry; `retryDelay` waits 30 s doubling to 10 minutes after them. The active record keeps the runner's PID (`childPid`); `recoverOrphanRuns` records a run whose owner died (`interrupted`, with the outcome it reported if any) and kills its runner's process group only when `isRunnerOf` confirms the PID is still that runner (Linux: `FACTORY_RUN=<run>` in `/proc/<pid>/environ`; elsewhere: started within 6 hours), so a reused PID is never killed. `runPhase` calls it first |
+| `runner.ts` | 534 | Builds the phase prompt (inlines the primary station skill, quotes issue text as untrusted; tools for the OpenCode session runner, `factory` commands otherwise), maps phases to `factory-run-<phase>` agents (`PHASE_AGENTS`), spawns the runner, locks issues, records runs with the OpenCode session and `usage` (steps, tool calls, tokens, cost). A run that ends without an outcome records the session's own error (from the run stream or host events) as `error` and in the `no-outcome` reason; `factory status` and the `factory auto` log show it. Transient no-outcome runs (`TRANSIENT_ERROR`: a locked database, the network, provider limits; never a timeout) are flagged `transient` and count toward `maxAttempts` only past `TRANSIENT_ALLOWANCE` (3) per phase entry; `retryDelay` waits 30 s doubling to 10 minutes after them. The active record keeps the runner's PID (`childPid`); `recoverOrphanRuns` records a run whose owner died (`interrupted`, with the outcome it reported if any) and kills its runner's process group only when `isRunnerOf` confirms the PID is still that runner (Linux: `FACTORY_RUN=<run>` in `/proc/<pid>/environ`; elsewhere: started within 6 hours), so a reused PID is never killed. `runPhase` calls it first |
 | `session-log.ts` | 101 | Parses `opencode run --format json`: a readable `runs/<run>.log`, raw `runs/<run>.events.jsonl`, and the session ID |
 | `board.ts` | 292 | Phase machine and outcomes (see [Board](#board)), plan check, review verdict parsing, approval decisions |
 | `stations.ts` | 223 | `repro` and `fix` stations. Run only the committed `test` command; write receipts |
@@ -76,7 +76,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `types.ts` | 138 | Shared types |
 | `process.ts`, `approvals.ts`, `json.ts`, `state.ts`, `git.ts` | small | Process groups (`spawnGroup` settles `KILL_GRACE_MS` after a kill even if an escaped grandchild holds its pipes), the approvals store, atomic JSON (unique temporary name, removed on failure) and JSONL, event log path (the common Git directory is resolved once per directory per process; `readJsonLinesCached` reparses only on an mtime or size change), git calls |
 
-## OpenCode adapters (`src/opencode/`, about 990 lines)
+## OpenCode adapters (`src/opencode/`, about 1,000 lines)
 
 Each adapter turns a core function into an OpenCode tool, command, or hook. None holds board logic.
 
@@ -178,6 +178,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 - **v0.8.0 to v0.8.3 (12-15 to 12-17):** one review round, review only when risky, the harness library (0.8.2), `Plugin.define` V2 entry, CI, faster warm loads.
 - **v0.9.0 (12-18):** epic automation, live web board, full auto, WSL reachability.
 - **v0.9.1 (12-19):** full-auto gap fixes (stale holds, closed children, board approvals).
+- **v0.15.0 (12-20):** `factory stats` and `GET /api/v1/stats`, run trace, capacity, and epic log APIs, and `run.permission` and `run.retry` stream events. The Factory Console is redesigned around six destinations (Now, Flow, Runs, Ship, Insights, Activity) with header navigation, a command palette, status bar, Running table, cumulative flow chart, opt-in notifications, and a Playwright smoke test against a mock factory server. A `factory auto` started by the plugin runs the CLI on node.
 - **v0.10.0 (12-19):** Harness² evidence rules in the harness library (`d24f0fc`). Host compatibility for OpenCode 2.5 to 2.6: `plugin.use` policy check, Beads version check, subagent spawn-deny test, and the real-host smoke test. The OpenCode session runner: hidden phase agents with enforced permissions, tool-based outcomes, JSON event logs, and the `opencode-host` CI job. Live run activity from the run stream and from host events inside the run. A versioned read-only web API under `/api/v1` with a typed SSE stream, `opencode-factory/api` types, and `factory serve --token-file`. The Factory Console, a read-only Next.js monitoring app in the `console/` workspace.
 - **v0.14.2 (12-19):** Shipping keeps epic pull requests mergeable: the latest base is merged into the epic branch before every push and when GitHub reports the pull request behind or conflicting, gated on `integrate`; only a real conflict or failing combined check needs a fix round. With `requireChecks` off, an unprotected base is merged directly; a refused auto-merge still records conflicts and failing checks.
 - **v0.14.1 (12-19):** Shipping fixes: a pull request merged by a person is recorded as merged after its branch is gone, and its epic closes; with `requireChecks` off, a clean pull request is merged directly.

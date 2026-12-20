@@ -1,15 +1,23 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
+
+### Added
 
 - `factory stats [--since 7d] [--by phase|day] [--json]` and `GET /api/v1/stats?since=&by=` summarize runs, events, and approvals over a time range: runs by result (passed, failed, no outcome, transient, interrupted), duration p50 and p90, cost and tokens, tool error rate, attempts per issue, rework (review sent back to building), lead time from the first event to done, time waiting for a person (approval requested to decided), and issues per phase per day for a cumulative flow chart. A range is capped at a year. The type is `StatsResponse` in `opencode-factory/api`.
 - API: the stream emits `run.permission` when a run starts waiting on a permission request (or the request changes) and `run.retry` when a run starts retrying a failed model call (or moves to its next attempt). Each carries the run, the issue, and the `permission` or `retry` detail. `run.activity` is unchanged.
 - API: `GET /api/v1/epics/{id}/log` returns the tail of `factory auto`'s log for an epic, as text or, with `Accept: text/event-stream`, as an SSE tail that ends when no process runs the epic. It shares its tail code with the run log. An epic with no log answers 404.
 - API: `GET /api/v1/capacity` reports the run slots (limit, used, each live holder with its run, issue, and epic when known, and stale lock files), how many epics are running or stopped, and whether a `factory daemon` process is alive. The daemon now keeps `.git/factory/daemon.pid` while it runs. The type is `CapacityResponse` in `opencode-factory/api`.
 - API: `GET /api/v1/runs/{id}/trace` returns a run's model steps and tool calls as spans (kind, name, start, end, status, tokens, cost, short input and output previews), capped at 500 spans and 400 characters a preview. A run's current permission wait and provider retry appear as spans too. The type is `RunTraceResponse` in `opencode-factory/api`.
-- Factory Console: theming matches agent-factory Studio (Ant values on Mantine, brand blue, compact 14px text and 32px controls). Status badges use the same palette names.
-- Factory Console: the overview is a workbench (stat tiles, waiting queue, live agents, epic progress, pipeline counts). The board is a kanban of issue cards. The console stays read-only.
-- Factory Console: status badges keep warning for stuck, blocked, and stopped, and error for failures. Live runs pulse. Board cards show the full status label, and a last run no longer repeats “Moved” or a stale “Pending approval”. Epic rows say Finished, Idle, or Stopped.
+- Factory Console: redesigned around six destinations (Now, Flow, Runs, Ship, Insights, and Activity), with navigation in the header, a command palette on Ctrl+K, and go shortcuts. Now opens with a status bar (run slots, epics, daemon, finished today, pass rate, cost, median wait for a person, with 7-day sparklines), a ranked "Needs you" list, a Running table of live runs (phase step, time against the phase's usual time, idle, cost, activity sparkline, last tool), and epic progress by child state. Flow replaces the board and epics list with pipeline lanes and a collapsible cumulative flow chart. Runs shows a timeline over a dense table, and a run's detail is a compact trace with a side panel for the selected step. Ship shows each epic pull request; Insights shows cost, outcomes, durations, rework, and tool errors; Activity is a filterable event feed. An epic page shows its waves, merge queue, and `factory auto` log tail. The attention count shows in the Now tab, the tab title, and the favicon; browser notifications are opt-in from the header menu. A Playwright smoke test runs the console against a mock factory server. Design in `docs/CONSOLE-REDESIGN.md`. The console stays read-only.
+
+### Changed
+
+- Factory Console: theming matches agent-factory Studio (Ant values on Mantine, brand blue, compact 14px text and 32px controls). Status badges use the same palette names, show with colour and shape, keep warning for stuck, blocked, and stopped, and error for failures; live runs pulse.
+
+### Fixed
+
+- A `factory auto` started from the OpenCode plugin runs the CLI on node. Inside OpenCode, `process.execPath` is the compiled `opencode` binary, so a detached start ran `opencode factory.js auto ... --dir` and exited with `Unrecognized flag: --dir`, and agents got a broken `FACTORY_CLI`. `cliRuntime` keeps `execPath` only for node or bun and falls back to node on `PATH`.
 
 ## 0.14.2
 
