@@ -15,5 +15,9 @@
   "phaseAge": "Trong giai đoạn {time}",
   "attempts": "{count} lần thử",
   "running": "Agent đang làm",
-  "problems": "Không đọc được một số issue"
+  "problems": "Không đọc được một số issue",
+  "cfd": {
+    "title": "Luồng tích lũy",
+    "empty": "Không có dữ liệu luồng trong khoảng này."
+  }
 }

@@ -15,5 +15,9 @@
   "phaseAge": "In phase {time}",
   "attempts": "{count, plural, one {# attempt} other {# attempts}}",
   "running": "Agent working",
-  "problems": "Some issues could not be read"
+  "problems": "Some issues could not be read",
+  "cfd": {
+    "title": "Cumulative flow",
+    "empty": "No flow recorded in this range."
+  }
 }

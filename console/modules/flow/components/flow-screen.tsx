@@ -20,6 +20,7 @@ import { QueryBoundary } from "@/modules/ui/components/query-boundary";
 
 import { FLOW_GROUPS, flowSearchParams } from "../lib/search-params";
 import type { Phase } from "../lib/lanes";
+import { CumulativeFlow } from "./cumulative-flow";
 import { FlowLanes } from "./flow-lanes";
 
 export function FlowScreen() {
@@ -95,6 +96,7 @@ export function FlowScreen() {
       <QueryBoundary query={board}>
         {(data) => (
           <Stack gap="md">
+            <CumulativeFlow />
             {data.problems.length > 0 && (
               <Alert color="orange" title={t("problems")}>
                 <List size="sm" spacing={4}>
