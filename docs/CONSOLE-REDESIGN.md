@@ -1,6 +1,6 @@
 # Factory Console redesign proposal
 
-Status: proposal, 2026-12-19. Nothing here is built yet.
+Status: built, 2026-12-20. The proposal below is what shipped, with these differences: the API has no `maxAttempts`, `ship.fixAttempts`, or per-day-and-phase split, so Flow cards show attempts without a limit, Ship shows the fix round without its bound, and Insights shows cost by day and by phase as two views; there is no per-tool failure breakdown, so the tool panel shows error rate by phase; the median wait for a person on Now has no per-day series, so it has no sparkline.
 
 ## Why redesign
 

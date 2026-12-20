@@ -1,6 +1,6 @@
 # Factory Console
 
-A read-only web console for `factory serve`. It shows the board, running agents, runs with a live log tail, epics, and issues.
+A read-only web console for `factory serve`. It answers five questions: what needs me now, what the agents are doing, where work piles up, why a run failed, and what the factory cost.
 
 It is a Next.js app in the `console/` npm workspace of opencode-factory. It reads the `/api/v1` API of `factory serve` through a server-side proxy, so the token never reaches the browser. The plugin package does not include it.
 
@@ -34,16 +34,28 @@ All variables are server-only. Put them in `console/.env.local`. See `.env.examp
 
 ## Screens
 
-| Path                    | Shows                                                                                                          |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------- |
-| `/`                     | Waiting for you, live agents, epic progress, and pipeline counts. Alerts for stuck runs and stopped epics.     |
-| `/board`                | Kanban from intake to done. Filter by label, title, or ID (`?q=`). Canceled behind a toggle (`?canceled=true`) |
-| `/runs`                 | Active runs and recent runs with result, duration, steps, tokens, and cost                                     |
-| `/runs/[id]`            | Activity, usage, the OpenCode session command, and the live log tail                                           |
-| `/epics`, `/epics/[id]` | Epic summaries. Children by wave with status, holds, and problems                                              |
-| `/issues/[id]`          | Timeline of events, runs, and approvals. Plan and diff as text. Problems                                       |
+| Path               | Shows                                                                                                                                                                                                                                         |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/` (Now)          | Attention queue ranked by urgency, one tile per live agent with a 10-minute activity sparkline, run slots and daemon, and today's runs, pass rate, cost, and median wait for a person                                                         |
+| `/flow`            | Pipeline lanes from intake to done with counts, the oldest card's age, and a pulse on cards an agent works on. `?q=` filters, `?group=epic` makes one swimlane per epic, `?canceled=true` shows canceled. A collapsible cumulative flow chart |
+| `/runs`            | Every run on a timeline (`?range=1h\|24h\|7d`, `?group=slot\|epic`) or as a table (`?view=table`). Filters in the URL: `phase`, `result`, `epic`, `issue`                                                                                     |
+| `/runs/[id]`       | Header with the OpenCode session command, then tabs: Trace (step waterfall with errors, retries, and permission waits), Log (live tail), and Usage                                                                                            |
+| `/ship`            | One card per epic pull request: checks, failing checks with links, conflict, behind, base check output, fix round, and last read                                                                                                              |
+| `/insights`        | Cost and tokens by day, outcomes, duration p50 and p90, attempts and rework, lead time and wait for a person, and tool errors. `?range=24h\|7d\|30d`                                                                                          |
+| `/activity`        | Newest-first feed of moves, approvals, runs, stuck, permission, retry, epic, and ship events. Filters in the URL: `kind`, `actor`, `epic`, `issue`                                                                                            |
+| `/epics/[id]`      | Waves as columns, children as nodes with merge attempts, claims on hover, holds with their retry time, the merge order, and the `factory auto` log tail                                                                                       |
+| `/issues/[id]`     | Timeline of events, runs, and approvals. Plan and diff as text. Problems                                                                                                                                                                      |
+| `/board`, `/epics` | Redirect to `/flow`                                                                                                                                                                                                                           |
 
-A live indicator in the header shows the state of the event stream: live, reconnecting, or factory serve not reachable.
+A live indicator in the header shows the state of the event stream: live, reconnecting, or factory serve not reachable. Panels mark themselves stale after the stream has been down for 30 seconds.
+
+## Keyboard
+
+`Ctrl+K` opens the command palette (jump to any issue, run, epic, or screen). `g` then `n`, `f`, `r`, `s`, `i`, or `a` goes to Now, Flow, Runs, Ship, Insights, or Activity. Shortcuts do nothing while you type in a field.
+
+## Notifications
+
+The header badge counts what needs a person, and the same count shows in the tab title and the favicon. Browser notifications are off until you turn them on with the bell in the header. After you opt in and the browser grants permission, the console notifies on `approval.requested`, `run.stuck`, and `run.permission`. The choice is stored in the browser only.
 
 ## Read-only
 
@@ -53,7 +65,7 @@ Phase 1 only reads. Approvals show up, but there are no approve or reject button
 
 - `app/api/factory/[...path]/route.ts` forwards GET requests to an allowlist of `/api/v1` paths and adds the Bearer token. Anything else answers 404. See `lib/factory/proxy.ts`.
 - `lib/factory/live.tsx` opens one `EventSource` to the proxied stream. Each event patches or invalidates the matching TanStack Query queries (`lib/factory/events.ts`). A `resync` or a reconnect refetches everything.
-- API types come from `opencode-factory/api` and are imported as types only.
+- Charts use `@mantine/charts`. API types come from `opencode-factory/api` and are imported as types only.
 - Issue text, logs, and plans are untrusted. They render as text, never as HTML.
 
 ## Checks
@@ -65,7 +77,7 @@ npm run console:check   # format, lint, stylelint, types, unit tests
 npm run console:build
 ```
 
-From `console/`: `npm run test:run`, `npm run test:e2e` (Playwright smoke test, production build and `next start`).
+From `console/`: `npm run test:run`, and `npm run test:e2e`. The Playwright smoke test builds the console, starts it on port 4203 against `e2e/mock-factory-server.mjs` (a stand-in for `factory serve` on port 4478), and opens every screen and a run trace. It needs no live factory. Install the browser once with `npx playwright install chromium`.
 
 The root uses TypeScript 7. The console pins TypeScript 5, and `eslint.config.mjs` points typescript-eslint at it.
 

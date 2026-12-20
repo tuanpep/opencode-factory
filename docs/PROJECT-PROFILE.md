@@ -74,9 +74,10 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 | 1. Session runner | Each phase runs as its own OpenCode session under a hidden phase agent with enforced permissions; outcomes through tools; JSON event logs | Done in 0.10.0 |
 | 2. Ship stage | Slice 1 (0.11.0): a finished epic pushes its branch, opens a PR, and turns on GitHub auto-merge when the base requires checks. Slice 2 (Unreleased): under `autoApprove`, a failing check or a conflict on the PR becomes a fix child on the epic, which lands and re-pushes, at most `ship.fixAttempts` rounds. Before each push, and when GitHub reports the PR behind or conflicting, the latest base is merged into the epic branch in the integration worktree and gated on `integrate`; only a real conflict or a failing combined check needs a fix round. Next: review comments go back to building; then single issues ship from their own worktree | In progress |
 | 3. Host integration | OpenCode automations for the daemon, push notifications for approvals, OpenCode's worktree domain for epic builds | Planned |
-| 4. Metrics | Live run activity (done in 0.10.0). `factory stats` and `GET /api/v1/stats`: run counts by result, durations, cost, attempts, rework, lead time, and flow per phase and day (done, Unreleased). Next: a console Insights screen over it | In progress |
+| 4. Metrics | Live run activity (done in 0.10.0). `factory stats` and `GET /api/v1/stats`: run counts by result, durations, cost, attempts, rework, lead time, and flow per phase and day (done, Unreleased). The console Insights screen and the Now today row read it (done, Unreleased) | Done |
 | 5. Console actions | Console phase 2: approve and reject from the console, and an OpenCode bridge for the run transcript, permission replies, and interrupt | Planned |
-| 6. Console usage and launcher | Console phase 3: usage and cost views, an events view, and a launcher that opens a run's session in OpenCode desktop | Planned |
+| 6. Console usage and launcher | Console phase 3: usage and cost views and an events view are built (Insights and Activity, Unreleased). Next: a launcher that opens a run's session in OpenCode desktop | In progress |
+| 7. Console redesign | Six operator destinations (Now, Flow, Runs, Ship, Insights, Activity), a run trace, an epic wave diagram, notifications, and a Playwright smoke test. Design in `docs/CONSOLE-REDESIGN.md` | Done (Unreleased) |
 
 ## Improvement backlog
 
@@ -91,7 +92,9 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 | 5 | Ship stage: review comments and single issues (roadmap phase 2) | Review comments on an epic PR still need a person; single issues do not ship | L |
 | 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
 | 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only. Decisions still need `factory approve` or the built-in board | L |
-| 8 | Console phase 3: usage and cost views, an events view, and an OpenCode desktop launcher | Cost and events are in the API but have no screen | M |
+| 8 | Console phase 3: an OpenCode desktop launcher for a run's session | Cost and events now have screens; the session still opens only by copying `opencode --session` | S |
+| 9 | Run the console's Playwright smoke test in CI | Nothing runs it; the `console` job runs only checks and the build | S |
+| 10 | Expose `maxAttempts` and `ship.fixAttempts` in `/api/v1`, and per-day-and-phase cost in `stats` | Flow cards show attempts without a limit, Ship shows the fix round without its bound, and Insights shows cost by day and by phase as separate views | S |
 
 ## Decision log
 
@@ -99,6 +102,7 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-20 | The console is organized as six destinations (Now, Flow, Runs, Ship, Insights, Activity) with a drill path from fleet to epic to issue to run to step; Board and the Epics list became Flow; charts use `@mantine/charts` | A person watching a factory asks five questions the admin lists did not answer. Design: `docs/CONSOLE-REDESIGN.md` |
 | 2026-12-19 | Before every push, Factory merges the fetched base into `factory/<epic>` in the integration worktree, gated on `setup` and `integrate`, in every mode (not only `autoApprove`); a conflict or failing check on that merge goes to a fix round or a person | Epics branch off the base when the plan is approved, so parallel epics conflicted on GitHub and a base that requires up-to-date branches held auto-merge forever. A clean, passing base merge is what GitHub's "Update branch" does and needs no review; Factory still never pushes or moves the base |
 | 2026-12-19 | A failing check or conflict on a full-auto epic's PR becomes a new child issue of the epic, built off `factory/<epic>` and landed through the merge queue, bounded by `ship.fixAttempts` (not `maxMergeAttempts`); only `autoApprove` epics do it | No existing child owns a CI or base-branch failure. A new child reuses the worktree, review, and `integrate` gate unchanged, and leaves a Beads record of the round. A separate bound keeps PR fixes apart from local merge retries. Without `autoApprove` a person approved only the plan, not unreviewed fixes |
 | 2026-12-19 | Shipping uses `gh` and GitHub auto-merge, gated on the base branch requiring status checks; approving the epic plan approves shipping it, and the plan text says so | GitHub enforces the merge rules, so Factory never merges by itself. Without required checks `gh pr merge --auto` merges at once, which would skip CI |
