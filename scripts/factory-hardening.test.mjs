@@ -221,3 +221,57 @@ test('an honest run that writes through Factory writers and reports is not tampe
     r.cleanup()
   }
 })
+
+test('the approver directory: default location, safety checks, and a file added during a run is tampering', async () => {
+  const { approverDir, approverFingerprint, checkApproverDir, ensureApproverDir } = await import('../dist/core/approver.js')
+  const { chmodSync, mkdtempSync: tmp, statSync } = await import('node:fs')
+  assert.equal(approverDir({ FACTORY_APPROVER_DIR: '/x/a' }), '/x/a')
+  if (process.platform !== 'win32') {
+    assert.equal(approverDir({ XDG_CONFIG_HOME: '/x/cfg' }), '/x/cfg/opencode-factory/approver')
+    assert.equal(approverDir({ HOME: '/h' }), '/h/.config/opencode-factory/approver')
+  }
+  const base = tmp(join(tmpdir(), 'factory-approver-'))
+  const r = repo()
+  const saved = process.env.FACTORY_APPROVER_DIR
+  try {
+    const good = ensureApproverDir({ FACTORY_APPROVER_DIR: join(base, 'good') })
+    assert.equal(checkApproverDir(good, { repoToplevel: r.dir, worktreeRoot: join(r.dir, '..', 'wt') }), undefined)
+    assert.equal(checkApproverDir(join(base, 'missing')), undefined)
+    if (process.platform !== 'win32') {
+      assert.equal(statSync(good).mode & 0o777, 0o700)
+      const loose = join(base, 'loose')
+      mkdirSync(loose, { mode: 0o700 })
+      chmodSync(loose, 0o770)
+      assert.match(checkApproverDir(loose), /writable by group or others/)
+      const link = join(base, 'link')
+      symlinkSync(good, link)
+      assert.match(checkApproverDir(link), /symlink/)
+    }
+    const inside = join(r.dir, 'approver')
+    mkdirSync(inside, { mode: 0o700 })
+    assert.match(checkApproverDir(inside, { repoToplevel: r.dir }), /inside/)
+    assert.match(checkApproverDir(inside), /Git work tree/)
+    const wt = join(base, 'wt')
+    mkdirSync(join(wt, 'x'), { recursive: true, mode: 0o700 })
+    assert.match(checkApproverDir(join(wt, 'x'), { repoToplevel: r.dir, worktreeRoot: wt }), /inside/)
+    // Fingerprint changes with a file, and contents are never in the snapshot.
+    const before = approverFingerprint(good)
+    writeFileSync(join(good, 'k'), 'secret-value')
+    assert.notEqual(approverFingerprint(good), before)
+    // A file added during a run is tampering; one present and unchanged is not.
+    process.env.FACTORY_APPROVER_DIR = good
+    const first = await tamperRun(() => {})
+    assert.equal(first.run.result !== 'tampered', true)
+    first.r.cleanup()
+    const second = await tamperRun(() => writeFileSync(join(good, 'added'), 'x'))
+    assert.equal(second.run.result, 'tampered')
+    assert.match(second.run.error, /approver\/added/)
+    assert.doesNotMatch(JSON.stringify(second.run), /secret-value/)
+    second.r.cleanup()
+  } finally {
+    if (saved === undefined) delete process.env.FACTORY_APPROVER_DIR
+    else process.env.FACTORY_APPROVER_DIR = saved
+    rmSync(base, { recursive: true, force: true })
+    r.cleanup()
+  }
+})

@@ -7,15 +7,18 @@ export interface StateSnapshot {
         size: number;
         sha: string;
     }>;
+    /** The approver directory's file names and hashes (never contents). Any change during a run is tampering. */
+    approver?: Record<string, string>;
 }
-export declare function snapshotFactoryState(directory: string): StateSnapshot;
+export declare function snapshotFactoryState(directory: string, env?: NodeJS.ProcessEnv): StateSnapshot;
 /**
  * The state files that changed other than through Factory's writers, or an empty list. A write and its ledger line are
  * two steps, so a mismatch is read again briefly before it counts.
  */
-export declare function findTampering(directory: string, before: StateSnapshot, { retries, waitMs }?: {
+export declare function findTampering(directory: string, before: StateSnapshot, { retries, waitMs, env }?: {
     retries?: number;
     waitMs?: number;
+    env?: NodeJS.ProcessEnv;
 }): Promise<string[]>;
 /** Puts approvals.json back as the snapshot had it (or removes what the agent created). */
 export declare function restoreApprovals(directory: string, before: StateSnapshot): void;

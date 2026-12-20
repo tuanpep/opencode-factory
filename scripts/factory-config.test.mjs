@@ -89,6 +89,12 @@ test('holdout: the path must sit outside the repository and the worktree root, a
     assert.equal(holdoutReach(outside, repo, join(root, 'repo-holdout')) !== undefined, true)
     assert.equal(phaseEnvironment({ FACTORY_HOLDOUT: '/x', PATH: '/bin' }, 'allowlist').env.FACTORY_HOLDOUT, undefined)
     assert.equal(phaseEnvironment({ FACTORY_HOLDOUT: '/x' }, 'scrub', ['FACTORY_HOLDOUT']).env.FACTORY_HOLDOUT, undefined)
+    for (const policy of ['scrub', 'allowlist']) {
+      const out = phaseEnvironment({ FACTORY_APPROVER_DIR: '/x', FACTORY_APPROVER_KEY: 'k', FACTORY_RUN: '1', PATH: '/bin' }, policy, ['FACTORY_APPROVER_DIR', 'FACTORY_APPROVER_KEY'])
+      assert.equal(out.env.FACTORY_APPROVER_DIR, undefined, policy)
+      assert.equal(out.env.FACTORY_APPROVER_KEY, undefined, policy)
+      assert.deepEqual(out.removed, ['FACTORY_APPROVER_DIR', 'FACTORY_APPROVER_KEY'])
+    }
   } finally {
     rmSync(root, { recursive: true, force: true })
   }

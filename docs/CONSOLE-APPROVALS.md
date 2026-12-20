@@ -1,6 +1,6 @@
 # Console approvals (phase 2)
 
-Status: designed, 2026-12-20 (of-jvw.6). Nothing here is built. The build plan is at the end. This document is the design linked from [CONSOLE-REDESIGN.md](CONSOLE-REDESIGN.md) and roadmap phase 5 in [PROJECT-PROFILE.md](PROJECT-PROFILE.md).
+Status: designed, 2026-12-20 (of-jvw.6). Built so far: credential hygiene (of-r1t.1, child 2 in the build plan; see the note after the plan). Everything else is not built. The build plan is at the end. This document is the design linked from [CONSOLE-REDESIGN.md](CONSOLE-REDESIGN.md) and roadmap phase 5 in [PROJECT-PROFILE.md](PROJECT-PROFILE.md).
 
 ## Problem
 
@@ -194,3 +194,10 @@ Proposed children, to be created under `of-jvw` by the owner. Do not start befor
 | Console: unlock, session, and decision UI | Server route handlers that proxy `session` and `decide` to `factory serve`, set the HttpOnly `SameSite=Strict` cookie, hold the CSRF token in client state, and never expose the read token to the browser. Header lock chip, unlock dialog, confirm dialog with typed issue ID, buttons on Now and Flow, refusal messages, the channel on Activity and issue timeline, and the copyable terminal command when off. i18n strings in both locales. Files under `console/` |
 | Tests | Unit tests: code burn and backoff, session expiry, CSRF and Origin refusals, non-loopback refusal, run-active refusal, idempotent replay, a decision lands through `decideApproval` and the tamper check passes after it, `approvals.json` direct edit still restored, the audit row has channel and a hashed credential and never the secret, no TTY disables approvals, env denial tests for the new names, directory tamper detection. Console Playwright test against the mock factory for unlock, approve, reject, and a refusal. Files: `test/*.test.mjs`, `console/e2e` |
 | Passkey step-up (later, optional) | WebAuthn enrolment gated by the terminal code, per-decision assertion in the console with `@simplewebauthn/server` in `console/` only, public keys in the approver directory with the pinned hash. Works on `localhost` only. Files under `console/` and the approver directory format in `src/core/web.ts` |
+
+Build status. Child 2, credential hygiene, is built (of-r1t.1) with these deviations from the text above:
+
+- The env rule is not a `DENIED_PATTERNS` entry. `run-env.ts` removes `FACTORY_APPROVER*` the way it removes `FACTORY_HOLDOUT`: always, under both policies, even when `runner.env` lists it. `FACTORY_CONSOLE_*` is not yet denied (nothing uses it).
+- The profiles are static files, so they are not generated in `runner.ts`. Each `factory-run-*` profile denies read, glob, grep, and edit on `*opencode-factory/approver*`. That covers the default location, not a custom `FACTORY_APPROVER_DIR`. External-directory permission is not set.
+- `src/core/approver.ts` holds `approverDir`, `ensureApproverDir`, `checkApproverDir`, `approverFiles`, and `approverFingerprint`. `checkApproverDir` also refuses a symlink and any directory inside a Git work tree.
+- `factory serve` only warns about an unsafe directory and pins the fingerprint in memory. It refuses nothing yet, because no approval route exists. of-r1t.2 must make approvals refuse an unsafe directory and a changed fingerprint.

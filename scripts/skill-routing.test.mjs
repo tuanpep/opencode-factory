@@ -167,6 +167,9 @@ test('each factory-run phase agent allows only what its phase needs', () => {
   const common = [
     ['subagent', 'code', 'deny'], ['question', '*', 'deny'], ['factory_approve', 'triage:advance', 'deny'], ['webfetch', 'https://example.com', 'deny'],
     ['read', 'src/cart.ts', 'allow'], ['read', '.env.local', 'deny'], ['factory_auto', 'start', 'deny'],
+    // The approver directory (default location; a custom FACTORY_APPROVER_DIR is not covered, see Known gaps).
+    ['read', '/home/u/.config/opencode-factory/approver/key', 'deny'], ['glob', '/home/u/.config/opencode-factory/approver', 'deny'],
+    ['grep', '/home/u/.config/opencode-factory/approver/x', 'deny'], ['edit', '/home/u/.config/opencode-factory/approver/x', 'deny'],
   ]
   for (const agent of ['factory-run-triage', 'factory-run-planning', 'factory-run-building', 'factory-run-review']) expect(agent, common)
   expect('factory-run-triage', [

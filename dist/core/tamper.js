@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { approverDir, approverFiles } from './approver.js';
 import { readJsonLines } from './json.js';
 import { factoryStatePath, stateFileHash, WRITES_LEDGER } from './state.js';
 /*
@@ -15,6 +16,8 @@ import { factoryStatePath, stateFileHash, WRITES_LEDGER } from './state.js';
  *    `factory report` call runs in another process, so the ledger is a file. A file is fine when it still has its
  *    snapshot hash, or when its hash is the last one the ledger recorded for it. Anything else is a direct edit.
  *    The ledger is global, so a person approving, or another run, during this run is not mistaken for tampering.
+ *
+ * The approver directory (src/core/approver.ts) is hashed by name and content too. Any change is tampering.
  *
  * Limit: the ledger is a plain file under .git/factory. An agent that writes it too can hide an edit. This catches
  * a direct edit; the sandbox (of-cht) is what stops a determined one.
@@ -37,7 +40,7 @@ function readBytes(path) {
     }
 }
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
-export function snapshotFactoryState(directory) {
+export function snapshotFactoryState(directory, env = process.env) {
     const files = {};
     for (const name of ['approvals.json', ...receiptNames(directory)])
         files[name] = stateFileHash(factoryStatePath(directory, name));
@@ -47,7 +50,7 @@ export function snapshotFactoryState(directory) {
         logs[name] = { size: bytes?.length ?? 0, sha: sha(bytes ?? Buffer.alloc(0)) };
     }
     const approvals = readBytes(factoryStatePath(directory, 'approvals.json'));
-    return { files, ...(approvals ? { approvals } : {}), logs };
+    return { files, ...(approvals ? { approvals } : {}), logs, approver: approverFiles(approverDir(env)) };
 }
 function lastLedgerHashes(directory) {
     const last = new Map();
@@ -57,7 +60,7 @@ function lastLedgerHashes(directory) {
     }
     return last;
 }
-function compare(directory, before) {
+function compare(directory, before, env) {
     const problems = [];
     const ledger = lastLedgerHashes(directory);
     for (const name of new Set([...Object.keys(before.files), 'approvals.json', ...receiptNames(directory)])) {
@@ -73,17 +76,25 @@ function compare(directory, before) {
         if (bytes.length < old.size || sha(bytes.subarray(0, old.size)) !== old.sha)
             problems.push(name);
     }
+    if (before.approver) {
+        // No ledger exemption: Factory never writes the approver directory during a run.
+        const now = approverFiles(approverDir(env));
+        for (const name of new Set([...Object.keys(before.approver), ...Object.keys(now)])) {
+            if (before.approver[name] !== now[name])
+                problems.push(`approver/${name}`);
+        }
+    }
     return problems;
 }
 /**
  * The state files that changed other than through Factory's writers, or an empty list. A write and its ledger line are
  * two steps, so a mismatch is read again briefly before it counts.
  */
-export async function findTampering(directory, before, { retries = 3, waitMs = 50 } = {}) {
-    let problems = compare(directory, before);
+export async function findTampering(directory, before, { retries = 3, waitMs = 50, env = process.env } = {}) {
+    let problems = compare(directory, before, env);
     for (let attempt = 0; problems.length > 0 && attempt < retries; attempt++) {
         await new Promise((resolve) => setTimeout(resolve, waitMs));
-        problems = compare(directory, before);
+        problems = compare(directory, before, env);
     }
     return problems;
 }

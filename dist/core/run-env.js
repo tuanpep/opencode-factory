@@ -17,7 +17,8 @@ export function phaseEnvironment(env, policy, passNames = []) {
         if (value === undefined)
             continue;
         // The holdout path is for the holdout command alone; no phase run ever inherits it.
-        if (name === 'FACTORY_HOLDOUT') {
+        // The approver directory and its settings are the same: only Factory's own processes use them.
+        if (name === 'FACTORY_HOLDOUT' || name.startsWith('FACTORY_APPROVER')) {
             removed.push(name);
             continue;
         }

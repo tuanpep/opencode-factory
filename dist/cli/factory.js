@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
+import { approverDir, approverFingerprint, checkApproverDir } from '../core/approver.js';
 import { pendingApprovals } from '../core/approvals.js';
 import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.js';
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.js';
@@ -22,6 +23,7 @@ import { formatStats, parseSince, readStats } from '../core/stats.js';
 import { runFix, runRepro } from '../core/stations.js';
 import { errorMessage } from '../core/types.js';
 import { createApiServer, resolveTokenFile } from '../core/web.js';
+import { runGit, worktreeRoot } from '../core/worktree.js';
 const HELP = `factory: run the Factory board on local Beads issues, with or without OpenCode.
 
 Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcomes).join(', ')})`).join('; ')}; then done or canceled.
@@ -491,6 +493,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             return 'Daemon stopped.';
         }
         case 'serve': {
+            let approverPin; // pinned for the approvals endpoint (of-r1t.2)
             if (env.FACTORY_RUN)
                 throw new Error('A phase run cannot start the API server.');
             const port = values.port === undefined ? 4477 : Number(values.port);
@@ -514,6 +517,16 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             else
                 lines.push(`Token: ${web.token} (send as Authorization: Bearer; pass --token-file so the Console can read it).`);
             lines.push('The token is the only key to the API; do not share it. Ctrl-C stops the server.');
+            // Approvals are not built yet. A bad approver directory is only a warning for now; the fingerprint is pinned for later.
+            const approver = approverDir(env);
+            if (existsSync(approver)) {
+                const toplevel = runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory;
+                const problem = checkApproverDir(approver, { repoToplevel: toplevel, worktreeRoot: worktreeRoot(toplevel) });
+                if (problem)
+                    lines.push(`Warning: approver directory: ${problem} Console approvals will refuse it.`);
+                else
+                    approverPin = approverFingerprint(approver);
+            }
             console.log(lines.join('\n'));
             await new Promise((done) => {
                 process.once('SIGINT', () => done());

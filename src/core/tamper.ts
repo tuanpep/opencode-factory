@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
+import { approverDir, approverFiles } from './approver.ts'
 import { readJsonLines } from './json.ts'
 import { factoryStatePath, stateFileHash, WRITES_LEDGER } from './state.ts'
 
@@ -17,6 +18,8 @@ import { factoryStatePath, stateFileHash, WRITES_LEDGER } from './state.ts'
  *    snapshot hash, or when its hash is the last one the ledger recorded for it. Anything else is a direct edit.
  *    The ledger is global, so a person approving, or another run, during this run is not mistaken for tampering.
  *
+ * The approver directory (src/core/approver.ts) is hashed by name and content too. Any change is tampering.
+ *
  * Limit: the ledger is a plain file under .git/factory. An agent that writes it too can hide an edit. This catches
  * a direct edit; the sandbox (of-cht) is what stops a determined one.
  */
@@ -29,6 +32,8 @@ export interface StateSnapshot {
   /** approvals.json bytes, to restore it. Absent when there was none. */
   approvals?: Buffer
   logs: Record<string, { size: number; sha: string }>
+  /** The approver directory's file names and hashes (never contents). Any change during a run is tampering. */
+  approver?: Record<string, string>
 }
 
 function receiptNames(directory: string): string[] {
@@ -49,7 +54,7 @@ function readBytes(path: string): Buffer | undefined {
 
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex')
 
-export function snapshotFactoryState(directory: string): StateSnapshot {
+export function snapshotFactoryState(directory: string, env: NodeJS.ProcessEnv = process.env): StateSnapshot {
   const files: Record<string, string> = {}
   for (const name of ['approvals.json', ...receiptNames(directory)]) files[name] = stateFileHash(factoryStatePath(directory, name))
   const logs: StateSnapshot['logs'] = {}
@@ -58,7 +63,7 @@ export function snapshotFactoryState(directory: string): StateSnapshot {
     logs[name] = { size: bytes?.length ?? 0, sha: sha(bytes ?? Buffer.alloc(0)) }
   }
   const approvals = readBytes(factoryStatePath(directory, 'approvals.json'))
-  return { files, ...(approvals ? { approvals } : {}), logs }
+  return { files, ...(approvals ? { approvals } : {}), logs, approver: approverFiles(approverDir(env)) }
 }
 
 function lastLedgerHashes(directory: string): Map<string, string> {
@@ -69,7 +74,7 @@ function lastLedgerHashes(directory: string): Map<string, string> {
   return last
 }
 
-function compare(directory: string, before: StateSnapshot): string[] {
+function compare(directory: string, before: StateSnapshot, env: NodeJS.ProcessEnv): string[] {
   const problems: string[] = []
   const ledger = lastLedgerHashes(directory)
   for (const name of new Set([...Object.keys(before.files), 'approvals.json', ...receiptNames(directory)])) {
@@ -83,6 +88,13 @@ function compare(directory: string, before: StateSnapshot): string[] {
     const bytes = readBytes(factoryStatePath(directory, name)) ?? Buffer.alloc(0)
     if (bytes.length < old.size || sha(bytes.subarray(0, old.size)) !== old.sha) problems.push(name)
   }
+  if (before.approver) {
+    // No ledger exemption: Factory never writes the approver directory during a run.
+    const now = approverFiles(approverDir(env))
+    for (const name of new Set([...Object.keys(before.approver), ...Object.keys(now)])) {
+      if (before.approver[name] !== now[name]) problems.push(`approver/${name}`)
+    }
+  }
   return problems
 }
 
@@ -90,11 +102,11 @@ function compare(directory: string, before: StateSnapshot): string[] {
  * The state files that changed other than through Factory's writers, or an empty list. A write and its ledger line are
  * two steps, so a mismatch is read again briefly before it counts.
  */
-export async function findTampering(directory: string, before: StateSnapshot, { retries = 3, waitMs = 50 }: { retries?: number; waitMs?: number } = {}): Promise<string[]> {
-  let problems = compare(directory, before)
+export async function findTampering(directory: string, before: StateSnapshot, { retries = 3, waitMs = 50, env = process.env }: { retries?: number; waitMs?: number; env?: NodeJS.ProcessEnv } = {}): Promise<string[]> {
+  let problems = compare(directory, before, env)
   for (let attempt = 0; problems.length > 0 && attempt < retries; attempt++) {
     await new Promise((resolve) => setTimeout(resolve, waitMs))
-    problems = compare(directory, before)
+    problems = compare(directory, before, env)
   }
   return problems
 }

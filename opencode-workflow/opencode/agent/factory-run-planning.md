@@ -16,6 +16,18 @@ permissions:
     resource: "*"
     effect: allow
   - action: read
+    resource: "*opencode-factory/approver*"
+    effect: deny
+  - action: glob
+    resource: "*opencode-factory/approver*"
+    effect: deny
+  - action: grep
+    resource: "*opencode-factory/approver*"
+    effect: deny
+  - action: edit
+    resource: "*opencode-factory/approver*"
+    effect: deny
+  - action: read
     resource: "*.env*"
     effect: deny
   - action: edit
