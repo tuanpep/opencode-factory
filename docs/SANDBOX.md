@@ -176,6 +176,17 @@ Network policy cannot hide a host that the model provider shares with an attacke
 
 The sandbox cannot be useful if the agent can write `.git/factory`, and it cannot work if the agent cannot report. The fix is to stop reaching state by file write.
 
+### Built (of-gci.5)
+
+The channel is built and works without a sandbox. It is `src/core/channel.ts`, started by `runPhase`. Where it differs from the design below:
+
+- **Socket path.** A private `mkdtemp` directory under `os.tmpdir()` (mode 0700), socket `<dir>/s` (mode 0600), not `<common git dir>/factory/runs/<run>.sock`. This keeps the path short, since Unix socket paths are limited to about 104 bytes, and puts nothing in `.git/factory`. The sandbox will bind-mount this one file. The directory is removed when the run ends. On Windows the server listens on a named pipe `\\.\pipe\factory-<random>`; it is not tested there. If the channel cannot start, the run log says so and the run writes state directly.
+- **Paths.** `POST /v1/report`, `submit-plan`, `verdict`, `repro`, `fix`, `activity`. The body is JSON, at most 1 MiB, checked with zod. The token is compared in constant time.
+- **Authorization.** The issue must be the run's issue (403 otherwise). Each endpoint has the phases whose run may use it: `report` any working phase (and its `phase` field must be the run's phase), `submit-plan` planning, `verdict` review, `repro` and `fix` planning and building. The role passed to `parseReport` is the run's `PHASE_ROLES` entry. A run never answers an approval prompt, so an outcome that needs one waits for a person, as before.
+- **Where tests run.** `repro` and `fix` run the test command in the parent process, in the run's checkout (`workdir`), so the receipt and its hashes are Factory's own. The client only waits; closing the connection aborts the test.
+- **Activity.** The plugin posts each host event to `/v1/activity` in order. The parent folds it into `runs/<run>.host.json` and flushes when the run ends, before it reads the file.
+- **Not yet.** Nothing forbids a direct write until the sandbox hides `.git/factory`, so the tamper check stays the only guard against one.
+
 ### Design
 
 - **Server.** `runPhase` starts a small HTTP server on a Unix socket for the run's lifetime and closes it in the `finally` block where it frees the slot and the issue lock. The socket lives at `<common git dir>/factory/runs/<run>.sock`, mode 0600, and only that file is bind-mounted into the sandbox (at a fixed path such as `/run/factory/channel.sock`). The run's directory is otherwise hidden.

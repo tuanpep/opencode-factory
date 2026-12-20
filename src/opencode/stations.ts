@@ -1,4 +1,5 @@
 // OpenCode adapter for the repro and fix stations in core/stations.ts.
+import { channelEnabled, channelRequest } from '../core/channel.ts'
 import { runFix, runRepro, type StationOverrides, type StationRun } from '../core/stations.ts'
 import { headlessActor, sessionDirectory } from './board.ts'
 import { hasAttachments, type HostContext, type JsonSchemaProperty } from './host.ts'
@@ -10,6 +11,7 @@ interface Station {
   description: string
   usage: string
   args: string[]
+  endpoint: 'repro' | 'fix'
   properties: Record<string, JsonSchemaProperty>
   run: (directory: string, options: StationRun) => Promise<string>
 }
@@ -21,6 +23,7 @@ const STATIONS: Record<StationID, Station> = {
     description: 'Prove a bug: run one new test on the unchanged HEAD in a throwaway worktree with the test command committed in factory.json. It must fail there.',
     usage: 'Usage: /factory-repro <beads-id> <test-file> (no attachments)',
     args: ['issue', 'test'],
+    endpoint: 'repro',
     properties: {
       issue: issue('Beads issue ID in the planning or building phase.'),
       test: { type: 'string', description: 'Repo-relative path of the new test file that should fail on HEAD.' },
@@ -32,6 +35,7 @@ const STATIONS: Record<StationID, Station> = {
     description: 'Check a fix: rerun the failing repro test, unchanged, on the current checkout with the same committed command. It must pass.',
     usage: 'Usage: /factory-fix <beads-id> (no attachments)',
     args: ['issue'],
+    endpoint: 'fix',
     properties: { issue: issue('Beads issue ID with a failing repro receipt.') },
     run: runFix,
   },
@@ -42,6 +46,9 @@ async function registerStation(ctx: HostContext, id: StationID, overrides: Stati
   const run = async (sessionID: string, input: unknown, signal?: AbortSignal) => {
     const issue = typeof (input as { issue?: unknown })?.issue === 'string' ? (input as { issue: string }).issue : ''
     const { session } = headlessActor(sessionID, issue, id, overrides.env)
+    // Inside a phase run the parent runs the test and writes the receipt; this process only asks.
+    const env = overrides.env ?? process.env
+    if (channelEnabled(env)) return channelRequest(station.endpoint, input, env, signal)
     return station.run(await sessionDirectory(ctx, sessionID), { session, input, signal, overrides })
   }
   await ctx.command.transform((editor) =>

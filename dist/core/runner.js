@@ -6,6 +6,7 @@ import { isIssueID, readBeadsIssue } from './beads.js';
 import { BOARD, phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { appendChained } from './chain.js';
+import { startRunChannel } from './channel.js';
 import { git as runGit } from './git.js';
 import { STATUS_ARGS } from './intake.js';
 import { killProcessGroup, spawnGroup } from './process.js';
@@ -17,7 +18,7 @@ import { holdoutReach } from './holdout.js';
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.js';
 import { sanitizeIssueText } from './untrusted.js';
-import { errorCode } from './types.js';
+import { errorCode, errorMessage } from './types.js';
 const here = fileURLToPath(import.meta.url);
 // This module sits at <root>/src/core in a checkout and <root>/dist/core in a build.
 export const PACKAGE_ROOT = join(dirname(here), '..', '..');
@@ -429,6 +430,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     const promptFile = join(runs, `${id}.prompt.md`);
     const logPath = join(runs, `${id}.log`);
     const startedAt = now().toISOString();
+    let channel;
     try {
         const events = readFactoryEvents(directory);
         const prompt = (overrides.buildPrompt ?? buildPrompt)({ issue, phase, directory: workdir, events, host: runner.host });
@@ -450,12 +452,25 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         const inherited = phaseEnvironment(env, config.runEnv, runner.env);
         if (inherited.removed.length)
             appendFileSync(logPath, `factory: runEnv "${config.runEnv}" left out ${inherited.removed.join(', ')}\n`);
-        const runEnv = { ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() };
+        // The run reports through a socket Factory serves, not by writing state. If the socket cannot start, the run
+        // falls back to direct writes and the tamper check below stays the only guard.
+        try {
+            channel = await startRunChannel({ directory: workdir, run: id, issue: issueID, phase, role: PHASE_ROLES[phase], now });
+        }
+        catch (error) {
+            appendFileSync(logPath, `factory: no state channel for this run (${errorMessage(error)}); it will write state directly.\n`);
+        }
+        const runEnv = {
+            ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand(),
+            ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
+        };
         const before = snapshotFactoryState(directory);
         const result = await (overrides.spawn ?? spawnRunner)(runner, {
             prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
             eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
         });
+        // Closing flushes the host activity the channel kept, which is read just below.
+        await channel?.close();
         // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
         const tampered = await findTampering(directory, before);
         const hostActivity = readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id)));
@@ -498,6 +513,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         return run;
     }
     finally {
+        await channel?.close();
         rmSync(activePath(directory, issueID), { force: true });
         freeSlot?.();
         unlock();

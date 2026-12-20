@@ -6,6 +6,7 @@ import { isIssueID, readBeadsIssue } from './beads.ts'
 import { BOARD, phaseOf } from './board.ts'
 import { readFactoryConfig, type FactoryConfig, type Runner } from './config.ts'
 import { appendChained } from './chain.ts'
+import { startRunChannel, type RunChannel } from './channel.ts'
 import { git as runGit } from './git.ts'
 import { STATUS_ARGS } from './intake.ts'
 import { killProcessGroup, spawnGroup } from './process.ts'
@@ -17,7 +18,7 @@ import { holdoutReach } from './holdout.ts'
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.ts'
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.ts'
 import { sanitizeIssueText } from './untrusted.ts'
-import { errorCode, type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type RunResult, type RunUsage, type WorkingPhase } from './types.ts'
+import { errorCode, errorMessage, type BeadsClient, type BeadsIssue, type Clock, type FactoryEvent, type RunRecord, type RunResult, type RunUsage, type WorkingPhase } from './types.ts'
 
 const here = fileURLToPath(import.meta.url)
 // This module sits at <root>/src/core in a checkout and <root>/dist/core in a build.
@@ -510,6 +511,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
   const promptFile = join(runs, `${id}.prompt.md`)
   const logPath = join(runs, `${id}.log`)
   const startedAt = now().toISOString()
+  let channel: RunChannel | undefined
   try {
     const events = readFactoryEvents(directory)
     const prompt = (overrides.buildPrompt ?? buildPrompt)({ issue, phase, directory: workdir, events, host: runner.host })
@@ -529,12 +531,24 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     const onSpawn = (childPid: number) => updateActive({ childPid })
     const inherited = phaseEnvironment(env, config.runEnv, runner.env)
     if (inherited.removed.length) appendFileSync(logPath, `factory: runEnv "${config.runEnv}" left out ${inherited.removed.join(', ')}\n`)
-    const runEnv = { ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand() }
+    // The run reports through a socket Factory serves, not by writing state. If the socket cannot start, the run
+    // falls back to direct writes and the tamper check below stays the only guard.
+    try {
+      channel = await startRunChannel({ directory: workdir, run: id, issue: issueID, phase, role: PHASE_ROLES[phase], now })
+    } catch (error) {
+      appendFileSync(logPath, `factory: no state channel for this run (${errorMessage(error)}); it will write state directly.\n`)
+    }
+    const runEnv = {
+      ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand(),
+      ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
+    }
     const before = snapshotFactoryState(directory)
     const result = await (overrides.spawn ?? spawnRunner)(runner, {
       prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
       eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
     })
+    // Closing flushes the host activity the channel kept, which is read just below.
+    await channel?.close()
     // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
     const tampered = await findTampering(directory, before)
     const hostActivity = readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id)))
@@ -575,6 +589,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     }
     return run
   } finally {
+    await channel?.close()
     rmSync(activePath(directory, issueID), { force: true })
     freeSlot?.()
     unlock()

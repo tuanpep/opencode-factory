@@ -15,7 +15,7 @@ Thumbs.db
 .env.*.local
 
 # Node modules (for plugins with JS/TS)
-node_modules/
+node_modules
 
 # Python (for plugins with Python)
 __pycache__/

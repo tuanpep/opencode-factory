@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { approverDir, approverFingerprint, checkApproverDir } from '../core/approver.js';
 import { pendingApprovals } from '../core/approvals.js';
+import { channelEnabled, channelRequest } from '../core/channel.js';
 import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.js';
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.js';
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict } from '../core/board.js';
@@ -296,12 +297,17 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             const [issue, phase, outcome] = need(args, 3, 'factory report <issue> <phase> <outcome> --reason <text>');
             guardIssue(issue, env);
             const ratings = Object.fromEntries(RATING_FLAGS.filter((name) => values[name]).map((name) => [name, values[name]]));
-            const report = parseReport({ issue, phase, outcome, reason: values.reason, summary: readSummary(values['summary-file']), artifact: values.artifact, ratings: Object.keys(ratings).length ? ratings : undefined }, who.agent);
+            const input = { issue, phase, outcome, reason: values.reason, summary: readSummary(values['summary-file']), artifact: values.artifact, ratings: Object.keys(ratings).length ? ratings : undefined };
+            if (channelEnabled(env))
+                return channelRequest('report', input, env);
+            const report = parseReport(input, who.agent);
             return moveIssue(directory, report, { approve: approver(env), actor: who });
         }
         case 'submit-plan': {
             const [issue, plan] = need(args, 2, 'factory submit-plan <issue> <plan> --reason <text>');
             guardIssue(issue, env);
+            if (channelEnabled(env))
+                return channelRequest('submit-plan', { issue, plan, reason: values.reason }, env);
             const report = parseReport({ issue, phase: 'planning', outcome: 'advance', reason: values.reason, artifact: plan }, who.agent, 'submit_plan');
             checkPlan(directory, plan);
             return moveIssue(directory, report, { approve: approver(env), actor: who });
@@ -309,17 +315,25 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         case 'verdict': {
             const [issue, verdict] = need(args, 2, 'factory verdict <issue> <approve|request-changes> --reason <text>');
             guardIssue(issue, env);
-            const { report, extra } = parseVerdict({ issue, verdict, reason: values.reason, blocking: values.blocking, followUps: values['follow-up'], summary: readSummary(values['summary-file']) });
+            const input = { issue, verdict, reason: values.reason, blocking: values.blocking, followUps: values['follow-up'], summary: readSummary(values['summary-file']) };
+            if (channelEnabled(env))
+                return channelRequest('verdict', input, env);
+            const { report, extra } = parseVerdict(input);
             return moveIssue(directory, report, { approve: approver(env), actor: who, extra });
         }
         case 'repro': {
             const [issue, test] = need(args, 2, 'factory repro <issue> <test-path> [--expect <text>]');
             guardIssue(issue, env);
+            // Through the channel the test runs in the parent, in this run's checkout, so the receipt is Factory's own.
+            if (channelEnabled(env))
+                return channelRequest('repro', { issue, test, expect: values.expect }, env);
             return runRepro(directory, { session: who.session, input: { issue, test, expect: values.expect } });
         }
         case 'fix': {
             const [issue] = need(args, 1, 'factory fix <issue>');
             guardIssue(issue, env);
+            if (channelEnabled(env))
+                return channelRequest('fix', { issue }, env);
             return runFix(directory, { session: who.session, input: { issue } });
         }
         case 'library': {

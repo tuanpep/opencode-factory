@@ -1,5 +1,6 @@
 // OpenCode adapter for the Factory board in core/board.ts.
 import { OPEN_PHASES, RATINGS, checkPlan, describeBoard, moveIssue, parseReport, parseVerdict, type Approver, type ReadText } from '../core/board.ts'
+import { channelEnabled, channelRequest } from '../core/channel.ts'
 import { appendFactoryEvent } from '../core/state.ts'
 import type { AppendEvent, BeadsClient, Clock, Report } from '../core/types.ts'
 import type { HostContext, JsonSchemaProperty, ToolContext } from './host.ts'
@@ -59,6 +60,8 @@ export async function reportFactoryOutcome(
   ctx: HostContext,
   { sessionID, context, input, overrides = {} }: { sessionID: string; context: ToolContext | undefined; input: unknown; overrides?: BoardOverrides },
 ): Promise<string> {
+  // Inside a phase run the parent writes the state; this process only asks (core/channel.ts).
+  if (channelEnabled(overrides.env ?? process.env)) return channelRequest('report', { ...(input as object), hostSession: sessionID }, overrides.env ?? process.env)
   return applyOutcome(ctx, { sessionID, context, report: parseReport(input, context?.agent), overrides })
 }
 
@@ -116,6 +119,8 @@ export async function registerFactoryBoard(ctx: HostContext, overrides: BoardOve
     required: ['issue', 'plan', 'reason'],
     authorize: authorizeAs(ctx, 'submit_plan', () => 'planning:advance'),
     async run(sessionID, input, context) {
+      const env = overrides.env ?? process.env
+      if (channelEnabled(env)) return channelRequest('submit-plan', { issue: input.issue, plan: input.plan, reason: input.reason, hostSession: sessionID }, env)
       const report = parseReport({ issue: input.issue, phase: 'planning', outcome: 'advance', reason: input.reason, artifact: input.plan }, context?.agent, 'submit_plan')
       checkPlan(await sessionDirectory(ctx, sessionID), input.plan, overrides.readPlan)
       return applyOutcome(ctx, { sessionID, context, report, overrides })
@@ -137,6 +142,8 @@ export async function registerFactoryBoard(ctx: HostContext, overrides: BoardOve
     required: ['issue', 'verdict', 'reason'],
     authorize: authorizeAs(ctx, 'factory_record_review_verdict', (_context, input) => `review:${input.verdict}`),
     run(sessionID, input, context) {
+      const env = overrides.env ?? process.env
+      if (channelEnabled(env)) return channelRequest('verdict', { ...input, hostSession: sessionID }, env)
       const { report, extra } = parseVerdict(input)
       return applyOutcome(ctx, { sessionID, context, report, extra, overrides })
     },

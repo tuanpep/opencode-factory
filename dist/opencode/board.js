@@ -1,5 +1,6 @@
 // OpenCode adapter for the Factory board in core/board.ts.
 import { OPEN_PHASES, RATINGS, checkPlan, describeBoard, moveIssue, parseReport, parseVerdict } from '../core/board.js';
+import { channelEnabled, channelRequest } from '../core/channel.js';
 import { appendFactoryEvent } from '../core/state.js';
 import { addFactoryTool, assertAction } from './tool.js';
 // When the harness runs OpenCode headless (FACTORY_RUN is set), nobody can answer a host prompt, so
@@ -39,6 +40,9 @@ export async function applyOutcome(ctx, { sessionID, context, report, extra = {}
     });
 }
 export async function reportFactoryOutcome(ctx, { sessionID, context, input, overrides = {} }) {
+    // Inside a phase run the parent writes the state; this process only asks (core/channel.ts).
+    if (channelEnabled(overrides.env ?? process.env))
+        return channelRequest('report', { ...input, hostSession: sessionID }, overrides.env ?? process.env);
     return applyOutcome(ctx, { sessionID, context, report: parseReport(input, context?.agent), overrides });
 }
 // The checkout a session works in; a child session without one inherits its parent's.
@@ -93,6 +97,9 @@ export async function registerFactoryBoard(ctx, overrides = {}) {
         required: ['issue', 'plan', 'reason'],
         authorize: authorizeAs(ctx, 'submit_plan', () => 'planning:advance'),
         async run(sessionID, input, context) {
+            const env = overrides.env ?? process.env;
+            if (channelEnabled(env))
+                return channelRequest('submit-plan', { issue: input.issue, plan: input.plan, reason: input.reason, hostSession: sessionID }, env);
             const report = parseReport({ issue: input.issue, phase: 'planning', outcome: 'advance', reason: input.reason, artifact: input.plan }, context?.agent, 'submit_plan');
             checkPlan(await sessionDirectory(ctx, sessionID), input.plan, overrides.readPlan);
             return applyOutcome(ctx, { sessionID, context, report, overrides });
@@ -113,6 +120,9 @@ export async function registerFactoryBoard(ctx, overrides = {}) {
         required: ['issue', 'verdict', 'reason'],
         authorize: authorizeAs(ctx, 'factory_record_review_verdict', (_context, input) => `review:${input.verdict}`),
         run(sessionID, input, context) {
+            const env = overrides.env ?? process.env;
+            if (channelEnabled(env))
+                return channelRequest('verdict', { ...input, hostSession: sessionID }, env);
             const { report, extra } = parseVerdict(input);
             return applyOutcome(ctx, { sessionID, context, report, extra, overrides });
         },
