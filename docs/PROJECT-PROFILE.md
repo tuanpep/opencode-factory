@@ -122,8 +122,8 @@ Recheck these at each release. A sudden change is a reason to look closer.
 
 | Signal | At 2026-12-20 | How to measure |
 |---|---|---|
-| Tests | 277 (273 pass, 4 opt-in skipped); console 272 in 45 files | `npm run check`, `npm run console:check` |
-| Source lines | 10,915 (core 8,812, adapters 1,003) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
+| Tests | 287 (283 pass, 4 opt-in skipped); console 274 in 45 files | `npm run check`, `npm run console:check` |
+| Source lines | 11,454 (core 9,299, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
 | Largest module | `harness.ts`, 637 lines (`auto.ts` split into `auto/*`, 362 to 439 lines each) | same |
 | Runtime dependencies | 2 | `package.json` |
 | Shipped skills | 55 pstack, 3 thermos, 10 workflow | `ls */skills` |
