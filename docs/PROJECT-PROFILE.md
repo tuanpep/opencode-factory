@@ -85,7 +85,6 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 
 | # | Item | Why | Size |
 |---|---|---|---|
-| 1 | CLI tests for `harness-*`, `lesson`, and `library-reuse`, including `--edit` parsing and `--no-outcome` | These commands are tested only through core and the tools | S |
 | 2 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
 | 3 | Retire harness entries that hurt (`factory library-forget`, or an automatic rule) | The library only grows, and a flagged entry still loads | M |
 | 4 | Make the Beads ready check and the claim one step, or recheck after claiming | A dependency can change between them | M |
@@ -124,8 +123,8 @@ Recheck these at each release. A sudden change is a reason to look closer.
 
 | Signal | At 2026-12-20 | How to measure |
 |---|---|---|
-| Tests | 221 (218 pass, 3 opt-in skipped); console 272 in 45 files | `npm run check`, `npm run console:check` |
-| Source lines | 9,720 (core 7,626, adapters 1,003) | `wc -l src/*.ts src/*/*.ts` |
+| Tests | 229 (226 pass, 3 opt-in skipped); console 272 in 45 files | `npm run check`, `npm run console:check` |
+| Source lines | 9,756 (core 7,662, adapters 1,003) | `wc -l src/*.ts src/*/*.ts` |
 | Largest module | `auto.ts`, 1,584 lines | same |
 | Runtime dependencies | 2 | `package.json` |
 | Shipped skills | 55 pstack, 3 thermos, 10 workflow | `ls */skills` |

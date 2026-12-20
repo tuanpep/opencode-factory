@@ -3,7 +3,7 @@
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
 - Surveyed at: v0.15.0 (2026-12-20)
-- Check: `npm run check` passes (221 tests: 218 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (272 tests in 45 files) and `npm run console:build` succeeds
+- Check: `npm run check` passes (229 tests: 226 pass, 3 skipped, the opt-in Beads integration and two real OpenCode tests). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (272 tests in 45 files) and `npm run console:build` succeeds
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
@@ -154,6 +154,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-e2e.test.mjs` | 11 | CLI flows end to end, with fake Beads and runner |
 | `factory-slots.test.mjs` | 7 | Run-slot pool: limit, stale holders, `maxRuns` and its environment override, daemon gating, `slotUsage` with a stale holder, `collectCapacity`, the daemon pid file |
 | `factory-harness.test.mjs` | 8 | Harness library core and OpenCode tools |
+| `factory-harness-cli.test.mjs` | 6 | The compiled CLI against a temporary repository: `harness-propose`, `harness-probe` (`--no-outcome`), `harness-compose` (`--edit` parsing and the Harness² rules), `harness-approve` refusal without a terminal, `lesson`, `library`, `library-reuse`, each with an error case |
 | `factory-repro.test.mjs` | 7 | Repro and fix stations, receipts |
 | `factory-humanless.test.mjs` | 8 | Full auto without a person: transient attempt counting and retry delay, the passing-failure filter, orphaned run recovery (record once, kill the runner group only when `isRunnerOf` confirms it), transient runs riding past `maxAttempts`, and a self-clearing hold |
 | `factory-hardening.test.mjs` | 7 | Process kill grace, fail-closed headless guards (plugin and CLI), Beads lock takeover and release, `.factory` symlink refusal, atomic JSON cleanup, API headers and malformed paths |
@@ -195,7 +196,6 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 - **Real-host tests use a fake model.** `opencode-smoke.test.mjs` runs in the `opencode-host` CI job (OpenCode 2.6.4, Beads 1.3.4) and locally with `FACTORY_TEST_OPENCODE=1`. It proves loading, injection, phase sessions, tool calls, and edit denials, not model judgment. The load test finds Factory tools in the Code Mode catalog, whose text format changed between 2.4 and 2.6.
 - **Phase permissions are not an OS sandbox.** The building agent's shell runs any command. `runEnv` keeps credentials out of its environment, but model provider keys stay and files it can read (such as `~/.ssh`) are not hidden. Triage, planning, and review get only read-only `git` shell patterns, which deny shell metacharacters. A `{ command }` runner has no phase limits.
 - **The Beads ready check and the claim are separate operations**, so a dependency can change between them. Only Factory's own interrupted triage claim is resumed automatically.
-- **Some CLI commands have no direct test.** The harness commands (`harness-*`, `lesson`, `library-reuse`) are tested through core and the OpenCode tools only.
 - **The harness library has no pruning.** Entries are never removed, and reuse outcomes only flag an entry.
 - **Per-task model roles in `models.conf`** work only on hosts with per-Task model selection. On V2, calls through the same named wrapper share one model.
 - **Run activity has been seen only with the fake model.** Retry and permission states are tested with synthetic host events; a real provider retry or an `ask` rule in a phase profile has not been observed. The fake model reports a cost of 0.
