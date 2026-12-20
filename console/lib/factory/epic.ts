@@ -1,4 +1,6 @@
-import type { EpicSummary, EpicView } from "opencode-factory/api";
+import type { ChildState, EpicSummary, EpicView } from "opencode-factory/api";
+
+import { childStatus, runHealthStatus } from "./status";
 
 /** Status word for an epic list row. Matches the built-in monitor. */
 export function epicStatus(summary: EpicSummary): string {
@@ -27,4 +29,39 @@ export function groupByWave(
   return [...groups.entries()]
     .sort(([a], [b]) => (a === undefined ? 1 : b === undefined ? -1 : a - b))
     .map(([wave, list]) => ({ wave, rows: list }));
+}
+
+/** Factory's own retry of a passing-failure hold: it waits this long, doubling per retry (see `retryHolds` in the plugin). */
+export const HOLD_RETRY_BASE_MS = 60_000;
+export const MAX_HOLD_RETRIES = 3;
+
+/** Epoch ms Factory will clear a retryable hold, or undefined for other holds or when the retries are used up. */
+export function holdRetryAt(child: ChildState): number | undefined {
+  if (!child.hold || !child.holdRetry) return undefined;
+  const retries = child.holdRetries ?? 0;
+  if (retries >= MAX_HOLD_RETRIES) return undefined;
+  const held = Date.parse(child.heldAt ?? "");
+  return Number.isFinite(held)
+    ? held + HOLD_RETRY_BASE_MS * 2 ** retries
+    : undefined;
+}
+
+/** Status of a child node: its hold or merge, else its run, else the word the API gave. */
+export function rowStatus(row: EpicRow): string {
+  if (row.child && (row.child.merged || row.child.dropped || row.child.hold))
+    return childStatus(row.child);
+  if (row.run) return runHealthStatus(row.run);
+  return row.child ? childStatus(row.child) : row.status;
+}
+
+/** Children still to merge, in the order they merge: by wave, then ID. Held children stay in line. */
+export function mergeQueue(rows: readonly EpicRow[]): EpicRow[] {
+  return rows
+    .filter((row) => !row.child?.merged && !row.child?.dropped)
+    .filter((row) => row.status !== "merged" && row.status !== "closed")
+    .sort(
+      (a, b) =>
+        (a.wave ?? Number.MAX_SAFE_INTEGER) -
+          (b.wave ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id),
+    );
 }

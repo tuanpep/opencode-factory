@@ -1,23 +1,32 @@
 "use client";
 
-import { Alert, List, Progress, Stack, Table, Text } from "@mantine/core";
+import {
+  Alert,
+  Anchor,
+  Group,
+  List,
+  Progress,
+  Stack,
+  Text,
+} from "@mantine/core";
+import Link from "next/link";
 import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import type { EpicView } from "opencode-factory/api";
 
-import { epicViewStatus, groupByWave } from "@/lib/factory/epic";
+import { epicViewStatus } from "@/lib/factory/epic";
 import { useEpic } from "@/lib/factory/queries";
 import { DetailPanel } from "@/modules/ui/components/detail-panel";
-import { IdLink } from "@/modules/ui/components/id-link";
 import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
 import { PageLayout } from "@/modules/ui/components/page-layout";
 import { Section } from "@/modules/ui/components/page-title";
-import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
+import { QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
-import { TableFrame } from "@/modules/ui/components/table-frame";
+import { EpicLog } from "./epic-log";
+import { EpicWaves } from "./epic-waves";
+
 export function EpicDetails({ view }: { view: EpicView }) {
   const t = useTranslations("Epics");
-  const groups = groupByWave(view.rows);
   const merged = view.rows.filter(
     (row) => row.status === "merged" || row.status === "closed",
   ).length;
@@ -66,54 +75,22 @@ export function EpicDetails({ view }: { view: EpicView }) {
           </Alert>
         )}
       </Stack>
-      {groups.length === 0 && <Empty>{t("noChildren")}</Empty>}
-      {groups.map(({ wave, rows }) => (
-        <Section
-          key={String(wave)}
-          title={wave === undefined ? t("noWave") : t("wave", { wave })}
-          count={rows.length}
-        >
-          <TableFrame minWidth={640}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>{t("issue")}</Table.Th>
-                <Table.Th>{t("status")}</Table.Th>
-                <Table.Th>{t("attempts")}</Table.Th>
-                <Table.Th>{t("note")}</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {rows.map((row) => (
-                <Table.Tr key={row.id}>
-                  <Table.Td>
-                    <IdLink href={`/issues/${row.id}`}>{row.id}</IdLink>
-                    <Text size="sm">{row.title}</Text>
-                  </Table.Td>
-                  <Table.Td>
-                    <StatusBadge status={row.status} />
-                  </Table.Td>
-                  <Table.Td>{row.attempts}</Table.Td>
-                  <Table.Td>
-                    {row.child?.hold ? (
-                      <Text size="sm" c="orange">
-                        {row.child.holdKind ? `${row.child.holdKind}: ` : ""}
-                        {row.child.hold}
-                      </Text>
-                    ) : (
-                      "-"
-                    )}
-                    {row.deps.length > 0 && (
-                      <Text size="xs" c="dimmed">
-                        {t("after", { deps: row.deps.join(", ") })}
-                      </Text>
-                    )}
-                  </Table.Td>
-                </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </TableFrame>
+      <Section title={t("waves")} count={view.waves || undefined}>
+        <EpicWaves view={view} />
+      </Section>
+      {view.state?.ship && (
+        <Section title={t("ship")}>
+          <Group gap="sm" wrap="wrap" data-testid="ship-summary">
+            <StatusBadge status={view.state.ship.status} />
+            <Anchor component={Link} href="/ship" size="sm">
+              {t("openShip")}
+            </Anchor>
+          </Group>
         </Section>
-      ))}
+      )}
+      <Section title={t("log")}>
+        <EpicLog epic={view.epic} />
+      </Section>
     </PageLayout>
   );
 }
