@@ -108,7 +108,7 @@ export function useCapacity() {
 }
 
 /** The run's spans. Pass `live` for an active run so the trace keeps refetching while it grows. */
-export function useRunTrace(run: string, live = false) {
+export function useRunTrace(run: string, live = false, pollMs = 5_000) {
   return useQuery({
     queryKey: keys.trace(run),
     queryFn: ({ signal }) =>
@@ -117,6 +117,6 @@ export function useRunTrace(run: string, live = false) {
         signal,
       ),
     ...options,
-    refetchInterval: live ? 5_000 : false,
+    refetchInterval: live ? pollMs : false,
   });
 }

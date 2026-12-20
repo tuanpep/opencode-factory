@@ -1,6 +1,6 @@
 "use client";
 
-import { Code, Group, Stack, Text } from "@mantine/core";
+import { Code, Group, Stack, Tabs, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import type { RunActivity, RunHealth, RunRecord } from "opencode-factory/api";
@@ -20,11 +20,11 @@ import { Fact, FactGrid } from "@/modules/ui/components/fact-grid";
 import { IdLink } from "@/modules/ui/components/id-link";
 import { DetailBreadcrumbs } from "@/modules/ui/components/detail-breadcrumbs";
 import { PageLayout } from "@/modules/ui/components/page-layout";
-import { Section, SectionTitle } from "@/modules/ui/components/page-title";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
 
 import { RunLog } from "./run-log";
+import { RunTrace } from "./run-trace";
 
 export function RunDetails({
   id,
@@ -47,7 +47,6 @@ export function RunDetails({
   return (
     <PageLayout
       breadcrumbs={<DetailBreadcrumbs section="runs" id={id} />}
-      body="fixed"
       title={
         <Group gap="sm" wrap="wrap">
           <Text span ff="monospace" fz="0.85em" fw={600}>
@@ -59,7 +58,7 @@ export function RunDetails({
         </Group>
       }
     >
-      <Stack gap="lg" flex={1} mih={0} style={{ minHeight: 0 }}>
+      <Stack gap="lg">
         <DetailPanel>
           <FactGrid>
             <Fact label={t("issue")}>
@@ -126,21 +125,56 @@ export function RunDetails({
           </FactGrid>
         </DetailPanel>
 
-        <Section title={t("session")} leadingGap={false}>
+        <Group gap="sm" wrap="wrap" data-testid="session-command">
+          <Text size="xs" c="dimmed" fw={600}>
+            {t("session")}
+          </Text>
           {session ? (
-            <Group gap="sm" wrap="wrap">
+            <>
               <Code>{`opencode --session ${session}`}</Code>
               <CopyButton value={`opencode --session ${session}`} />
-            </Group>
+            </>
           ) : (
-            <Empty>{t("noSession")}</Empty>
+            <Text size="sm" c="dimmed">
+              {t("noSession")}
+            </Text>
           )}
-        </Section>
+        </Group>
 
-        <Stack gap="sm" flex={1} mih={0} style={{ minHeight: 0 }}>
-          <SectionTitle>{t("log")}</SectionTitle>
-          <RunLog run={id} fill />
-        </Stack>
+        <Tabs defaultValue="trace" keepMounted={false}>
+          <Tabs.List aria-label={t("tabs")}>
+            <Tabs.Tab value="trace">{t("trace")}</Tabs.Tab>
+            <Tabs.Tab value="log">{t("log")}</Tabs.Tab>
+            <Tabs.Tab value="usage">{t("usage")}</Tabs.Tab>
+          </Tabs.List>
+          <Tabs.Panel value="trace" pt="md">
+            <RunTrace run={id} active={Boolean(active)} />
+          </Tabs.Panel>
+          <Tabs.Panel value="log" pt="md">
+            <RunLog run={id} />
+          </Tabs.Panel>
+          <Tabs.Panel value="usage" pt="md">
+            <DetailPanel>
+              <FactGrid>
+                <Fact label={t("cost")}>{formatCost(cost)}</Fact>
+                <Fact label={t("steps")}>
+                  {activity?.steps ?? usage?.steps ?? "-"}
+                </Fact>
+                <Fact label={t("tokenInput")}>{tokens?.input ?? "-"}</Fact>
+                <Fact label={t("tokenOutput")}>{tokens?.output ?? "-"}</Fact>
+                <Fact label={t("tokenReasoning")}>
+                  {tokens?.reasoning ?? "-"}
+                </Fact>
+                <Fact label={t("tokenCacheRead")}>
+                  {tokens?.cacheRead ?? "-"}
+                </Fact>
+                <Fact label={t("tokenCacheWrite")}>
+                  {tokens?.cacheWrite ?? "-"}
+                </Fact>
+              </FactGrid>
+            </DetailPanel>
+          </Tabs.Panel>
+        </Tabs>
       </Stack>
     </PageLayout>
   );

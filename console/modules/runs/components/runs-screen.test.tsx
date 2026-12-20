@@ -1,7 +1,7 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { activeRuns, runRecord, runs } from "@/test-utils/fixtures";
+import { activeRuns, runRecord, runs, trace } from "@/test-utils/fixtures";
 import { mockFactory } from "@/test-utils/mock-factory";
 import { render } from "@/test-utils/render";
 
@@ -36,11 +36,18 @@ test("run detail shows the session command with a copy button and a log that is 
     close() {}
   }
   vi.stubGlobal("EventSource", FakeSource);
+  mockFactory({ [`runs/${runRecord.id}/trace`]: trace });
   render(
     <RunDetails id={runRecord.id} active={undefined} record={runRecord} />,
   );
   expect(screen.getByText("opencode --session ses_abc")).toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Copy" })).toBeInTheDocument();
+  // The trace is the default tab; the log opens from its tab.
+  expect(screen.getByRole("tab", { name: "Trace" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  fireEvent.click(screen.getByRole("tab", { name: "Log" }));
   expect(FakeSource.last?.url).toBe(`/api/factory/runs/${runRecord.id}/log`);
 
   const { act } = await import("@testing-library/react");
@@ -49,7 +56,7 @@ test("run detail shows the session command with a copy button and a log that is 
       data: JSON.stringify("<b>bold</b> line"),
     } as MessageEvent<string>),
   );
-  const log = screen.getByLabelText("Log");
+  const log = document.querySelector('pre[aria-label="Log"]') as HTMLElement;
   expect(log.tagName).toBe("PRE");
   expect(log.textContent).toBe("<b>bold</b> line");
   expect(log.querySelector("b")).toBeNull();
