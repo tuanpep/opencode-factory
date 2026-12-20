@@ -11,6 +11,7 @@ import type {
 
 import type { AttentionItem, AttentionKind } from "@/lib/factory/attention";
 import type { FactoryStatus } from "@/lib/factory/status";
+import { DecideButtons } from "@/modules/approvals/components/decide-buttons";
 import { Empty } from "@/modules/ui/components/query-boundary";
 import { RelativeTime } from "@/modules/ui/components/relative-time";
 import { StatusBadge } from "@/modules/ui/components/status-badge";
@@ -49,20 +50,30 @@ export function AttentionQueue({
         const text = describeAttention(item, { runs, approvals, epics });
         const id = item.issue ?? item.epic ?? "";
         const reason = t(`attention.${text.key}`, text.values);
+        const approval =
+          item.kind === "approval"
+            ? approvals.find((entry) => `approval:${entry.id}` === item.id)
+            : undefined;
         return (
           <li
             key={item.id}
-            style={
-              index > 0
+            style={{
+              display: "flex",
+              alignItems: "center",
+              ...(index > 0
                 ? { borderTop: "1px solid var(--antd-color-border-secondary)" }
-                : undefined
-            }
+                : {}),
+            }}
           >
             <Link
               href={item.href}
               className="row-link"
               data-attention={item.kind}
-              style={{ padding: "6px var(--mantine-spacing-md)" }}
+              style={{
+                padding: "6px var(--mantine-spacing-md)",
+                flex: 1,
+                minWidth: 0,
+              }}
             >
               <Group gap="sm" wrap="nowrap">
                 <StatusDot status={KIND_STATUS[item.kind]} />
@@ -85,6 +96,14 @@ export function AttentionQueue({
                 )}
               </Group>
             </Link>
+            {approval && (
+              <div style={{ paddingRight: "var(--mantine-spacing-md)" }}>
+                <DecideButtons
+                  approval={approval}
+                  runActive={runs.some((run) => run.issue === item.issue)}
+                />
+              </div>
+            )}
           </li>
         );
       })}

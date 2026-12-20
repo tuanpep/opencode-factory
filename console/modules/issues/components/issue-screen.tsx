@@ -29,14 +29,23 @@ import { PageLayout } from "@/modules/ui/components/page-layout";
 import { Section } from "@/modules/ui/components/page-title";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { RelativeTime } from "@/modules/ui/components/relative-time";
+import { channelOf } from "@/modules/activity/lib/feed";
 import {
   StatusBadge,
   useStatusLabel,
+  VariantBadge,
 } from "@/modules/ui/components/status-badge";
 
 function TimelineEntry({ item }: { item: TimelineItem }) {
   const t = useTranslations("Issue");
+  const approver = useTranslations("Approver");
   const label = useStatusLabel();
+  const channel =
+    item.kind === "approval"
+      ? channelOf(item.approval.channel)
+      : item.kind === "event"
+        ? channelOf(item.event.channel)
+        : undefined;
   return (
     <Group align="baseline" wrap="wrap" gap="md">
       <RelativeTime iso={item.at} size="sm" c="dimmed" miw={150} />
@@ -80,6 +89,13 @@ function TimelineEntry({ item }: { item: TimelineItem }) {
               })}
             </Text>
           </>
+        )}
+        {channel && (
+          <VariantBadge variant="neutral">
+            {approver("channel.label", {
+              channel: approver(`channel.${channel}`),
+            })}
+          </VariantBadge>
         )}
       </Group>
     </Group>

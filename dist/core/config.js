@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { tryGit } from './git.js';
+import { NO_LIMITS } from './limits.js';
 import { NO_SANDBOX } from './sandbox.js';
 import { isRecord } from './types.js';
 // The project's Factory config. Only the committed copy at HEAD counts: an edit in the working tree, or text in
@@ -92,23 +93,60 @@ export function parseShip(value, path = CONFIG_PATH) {
         throw new Error(`${path} ship: a draft pull request cannot auto-merge. Set "pr": "ready" or "autoMerge": false.`);
     return ship;
 }
-/** `"none"`, `"bwrap"`, or `{ "mode": "bwrap", "required": true, "network": "full" }`. Absent means `none`. */
+/** `"none"`, `"bwrap"`, `{ "mode": "bwrap", "required": true }`, or `{ "mode": "container", "image": "...", "engine": "podman", "network": "none" }`. Absent means `none`. */
 export function parseSandbox(value, path = CONFIG_PATH) {
     if (value === undefined || value === null)
         return NO_SANDBOX;
     const spec = typeof value === 'string' ? { mode: value } : value;
-    const shape = `${path} sandbox must be "none", "bwrap", or { "mode": "bwrap", "required": true, "network": "full" }.`;
+    const shape = `${path} sandbox must be "none", "bwrap", { "mode": "bwrap", "required": true, "checks": false }, or { "mode": "container", "image": "<image>" }.`;
     if (!isRecord(spec))
         throw new Error(shape);
+    const container = spec.mode === 'container';
     const paths = (name) => orDefault(z.array(z.string({ error: `${path} sandbox.${name} must list absolute paths.` }).refine((entry) => entry.startsWith('/'), { error: `${path} sandbox.${name} must list absolute paths.` }), { error: `${path} sandbox.${name} must list absolute paths.` }), []);
     const schema = z.object({
-        mode: orDefault(z.enum(['none', 'bwrap'], { error: shape }), 'none'),
+        mode: orDefault(z.enum(['none', 'bwrap', 'container'], { error: shape }), 'none'),
         required: orDefault(z.boolean({ error: `${path} sandbox.required must be true or false.` }), false),
-        network: orDefault(z.literal('full', { error: `${path} sandbox.network must be "full"; the allowlist proxy and "off" are not built yet.` }), 'full'),
+        network: container
+            ? orDefault(z.enum(['full', 'none'], { error: `${path} sandbox.network must be "full" or "none".` }), 'full')
+            : orDefault(z.literal('full', { error: `${path} sandbox.network must be "full"; the allowlist proxy and "off" are not built yet.` }), 'full'),
         readOnly: paths('readOnly'),
         readWrite: paths('readWrite'),
+        checks: orDefault(z.boolean({ error: `${path} sandbox.checks must be true or false.` }), true),
+        ...(container ? {
+            engine: z.enum(['docker', 'podman'], { error: `${path} sandbox.engine must be "docker" or "podman".` }).optional(),
+            image: z.string({ error: `${path} sandbox.image is required for mode "container": a pinned image reference such as "registry/name@sha256:...".` }).trim().min(1, { error: `${path} sandbox.image must not be empty.` }).refine((image) => !image.startsWith('-') && !/\s/.test(image), { error: `${path} sandbox.image must be an image reference.` }),
+        } : {}),
     });
-    return parseWith(schema, spec);
+    const parsed = parseWith(schema, spec);
+    return parsed;
+}
+/** `{ "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }`. Every number is positive; absent means no limit. */
+export function parseLimits(value, path = CONFIG_PATH) {
+    if (value === undefined || value === null)
+        return NO_LIMITS;
+    const shape = `${path} limits must be { "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }.`;
+    if (!isRecord(value))
+        throw new Error(shape);
+    const positive = (name, whole) => {
+        const error = `${path} limits.${name} must be a positive ${whole ? 'whole ' : ''}number.`;
+        const number = z.number({ error }).positive({ error }).finite({ error });
+        return (whole ? number.int({ error }) : number).optional();
+    };
+    const schema = z.object({
+        memoryMB: positive('memoryMB', false),
+        cpus: positive('cpus', false),
+        pids: positive('pids', true),
+        required: orDefault(z.boolean({ error: `${path} limits.required must be true or false.` }), false),
+    });
+    const parsed = parseWith(schema, value);
+    const out = { required: parsed.required };
+    if (parsed.memoryMB !== undefined)
+        out.memoryMB = parsed.memoryMB;
+    if (parsed.cpus !== undefined)
+        out.cpus = parsed.cpus;
+    if (parsed.pids !== undefined)
+        out.pids = parsed.pids;
+    return out;
 }
 export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = true } = {}) {
     let config;
@@ -146,7 +184,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         hardGuardedPaths: orDefault(z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }), []).transform((entries) => resolveHardGuardedPaths(entries)),
     });
     const parsed = parseWith(schema, config);
-    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path) };
+    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
 }
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });

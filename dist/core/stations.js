@@ -9,6 +9,7 @@ import { readFactoryConfig } from './config.js';
 import { git } from './git.js';
 import { writeJson } from './json.js';
 import { isTestFile } from './worktree.js';
+import { sandboxedRun } from './check-sandbox.js';
 import { spawnGroup } from './process.js';
 import { appendFactoryEvent, factoryStatePath, recordStateWrite } from './state.js';
 import { isRecord } from './types.js';
@@ -110,7 +111,7 @@ export async function runRepro(directory, { session = 'cli', input, signal, over
         if (config.setup)
             setup = await runCommand(config.setup, options);
         if (!setup || setup.exit === 0)
-            run = await runCommand(fill(testCommand, testFile), options);
+            run = await sandboxedRun(runCommand, config)(fill(testCommand, testFile), options);
     }
     finally {
         try {
@@ -199,7 +200,7 @@ async function reproveFix(directory, receipt, config, command, signal) {
             if (setup.exit !== 0)
                 return undefined;
         }
-        return runCommand(command, options);
+        return sandboxedRun(runCommand, config)(command, options);
     };
     try {
         overlay(changed.filter(isTest));
@@ -244,7 +245,7 @@ export async function runFix(directory, { session = 'cli', input, signal, overri
     const candidate = git(directory, ['rev-parse', 'HEAD']).trim();
     const untracked = git(directory, ['--no-optional-locks', 'ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean).sort();
     const diff = hash([git(directory, ['--no-optional-locks', 'diff', 'HEAD', '--binary']), ...untracked.map((name) => `${name}\0${hash(readFileSync(join(directory, name)))}`)].join('\0'));
-    const run = await runCommand(command, { cwd: directory, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal });
+    const run = await sandboxedRun(runCommand, config)(command, { cwd: directory, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal });
     let verdict = run.timedOut || run.error || run.exit === null ? 'inconclusive' : run.exit === 0 ? 'fixed' : 'still-failing';
     let reproof;
     if (verdict === 'fixed') {

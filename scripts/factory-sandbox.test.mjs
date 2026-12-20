@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
-import { execFileSync, spawnSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
 import { test } from 'node:test'
-import { channelRequest } from '../dist/core/channel.js'
+import { channelRequest, startRunChannel } from '../dist/core/channel.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { readRuns, runPhase } from '../dist/core/runner.js'
-import { bwrapArgs, decideSandbox, probeBwrap, sandboxReadOnlyPaths, userNamespaceSettings, wrapCommand } from '../dist/core/sandbox.js'
+import { looseSiblings } from '../dist/core/refs.js'
+import { bwrapArgs, decideSandbox, prepareRefPaths, probeBwrap, sandboxReadOnlyPaths, userNamespaceSettings, wrapCommand } from '../dist/core/sandbox.js'
 import { appendFactoryEvent } from '../dist/core/state.js'
 
 // Pairs of (flag, source, destination) in a bwrap argv, so a test can ask what is bound and how.
@@ -21,7 +22,7 @@ function binds(args) {
 const tmpfs = (args) => args.flatMap((arg, i) => (arg === '--tmpfs' ? [args[i + 1]] : []))
 
 const base = {
-  worktree: '/work/repo-factory/e1.c1', gitCommonDir: '/work/repo/.git', home: '/home/me', channelDir: '/tmp/factory-ch-x',
+  worktree: '/work/repo-factory/e1.c1', gitCommonDir: '/work/repo/.git', gitDir: '/work/repo/.git/worktrees/e1.c1', branch: 'refs/heads/factory/e1.c1', home: '/home/me', channelDir: '/tmp/factory-ch-x',
   store: '/work/repo/.git/factory/runs/run-1.data', dataDir: '/home/me/.local/share/opencode', configDir: '/home/me/.config/opencode', cacheDir: '/home/me/.cache/opencode',
   holdout: '/srv/holdout/repo', approverDir: '/home/me/.config/opencode-factory/approver', readOnly: ['/home/me/.opencode/bin'], exists: () => true, isDirectory: () => true,
 }
@@ -37,7 +38,7 @@ test('bwrapArgs: read-only root, private tmp, empty home, worktree writable, nam
   assert.ok(args.join(' ').includes('--dev /dev --proc /proc --tmpfs /tmp'))
   for (const path of ['/home/me', '/home', '/root', '/mnt', '/media']) assert.ok(tmpfs(args).includes(path), `${path} is a tmpfs`)
   assert.ok(b.some((x) => x.flag === '--bind' && x.from === base.worktree && x.to === base.worktree), 'worktree is read-write')
-  assert.ok(b.some((x) => x.flag === '--bind' && x.from === base.gitCommonDir), 'the common git dir is read-write')
+  assert.ok(b.some((x) => x.flag === '--ro-bind' && x.from === base.gitCommonDir), 'the common git dir is read-only')
   assert.ok(b.some((x) => x.flag === '--bind' && x.from === base.channelDir), 'the channel directory is read-write')
   assert.deepEqual(b.find((x) => x.from === base.store), { flag: '--bind', from: base.store, to: base.dataDir }, 'the per-run store covers the data dir')
   assert.ok(b.some((x) => x.flag === '--ro-bind-try' && x.from === base.configDir), 'config is read-only')
@@ -50,6 +51,7 @@ test('bwrapArgs: .git/factory is hidden; hooks, config, and info are read-only a
   const args = bwrapArgs(base)
   const b = binds(args)
   const gitBind = args.indexOf(base.gitCommonDir)
+  assert.ok(gitBind > 0)
   assert.ok(tmpfs(args).includes('/work/repo/.git/factory'))
   assert.ok(args.lastIndexOf('/work/repo/.git/factory') > gitBind, 'hidden after the git dir is bound')
   for (const name of ['hooks', 'config', 'info']) {
@@ -58,6 +60,38 @@ test('bwrapArgs: .git/factory is hidden; hooks, config, and info are read-only a
     assert.ok(index > b.findIndex((x) => x.from === base.gitCommonDir), `${path} read-only after the git dir`)
   }
   assert.ok(!b.some((x) => x.from === '/work/repo/.git/factory' || x.to === '/work/repo/.git/factory'), '.git/factory is never bound')
+})
+
+test('bwrapArgs: a linked worktree gets the common dir read-only, with objects, its own dir, and its own branch writable (of-gci.9)', () => {
+  const common = base.gitCommonDir
+  const own = `${common}/worktrees/e1.c1`
+  const list = (path) => ({ [`${common}/refs/heads/factory`]: ['e1', 'e1.c1', 'e1.c2'], [`${common}/logs/refs/heads/factory`]: ['e1.c1', 'e1.c2'] })[path] ?? []
+  const args = bwrapArgs({ ...base, gitDir: own, branch: 'refs/heads/factory/e1.c1', list })
+  const b = binds(args)
+  const writable = b.filter((x) => x.flag === '--bind').map((x) => x.from)
+  assert.ok(b.some((x) => x.flag === '--ro-bind' && x.from === common), 'common dir read-only')
+  for (const path of [`${common}/objects`, own, `${common}/refs/heads/factory`, `${common}/logs/refs/heads/factory`]) assert.ok(writable.includes(path), `${path} is writable`)
+  for (const path of [common, `${common}/refs`, `${common}/refs/heads`, `${common}/packed-refs`, `${common}/worktrees`, `${common}/HEAD`, `${common}/refs/heads/factory/e1`]) assert.ok(!writable.includes(path), `${path} is not writable`)
+  // Existing neighbours of the branch are read-only again on top of the writable directory.
+  const after = (path) => b.findIndex((x) => x.flag === '--ro-bind' && x.from === path)
+  assert.ok(after(`${common}/refs/heads/factory/e1`) > b.findIndex((x) => x.from === `${common}/refs/heads/factory`))
+  assert.ok(after(`${common}/refs/heads/factory/e1.c2`) > 0 && after(`${common}/logs/refs/heads/factory/e1.c2`) > 0)
+  assert.equal(after(`${common}/refs/heads/factory/e1.c1`), -1, 'the own ref stays writable')
+  // A detached HEAD has no ref to write.
+  const detached = bwrapArgs({ ...base, gitDir: own, branch: undefined })
+  assert.ok(!binds(detached).some((x) => x.flag === '--bind' && x.from.includes('/refs/')))
+})
+
+test('bwrapArgs: the main checkout keeps its git dir writable but refs, logs, packed-refs, and worktrees read-only except its branch', () => {
+  const common = base.gitCommonDir
+  const args = bwrapArgs({ ...base, gitDir: common, branch: 'refs/heads/main', list: (path) => (path === `${common}/refs/heads` ? ['main', 'dev'] : []) })
+  const b = binds(args)
+  const index = (flag, path) => b.findIndex((x) => x.flag === flag && x.from === path)
+  assert.ok(index('--bind', common) >= 0)
+  for (const name of ['refs', 'logs', 'packed-refs', 'worktrees']) assert.ok(index('--ro-bind-try', `${common}/${name}`) > index('--bind', common), `${name} read-only after the git dir`)
+  assert.ok(index('--bind', `${common}/refs/heads`) > index('--ro-bind-try', `${common}/refs`), 'the branch directory is writable again on top')
+  assert.ok(index('--ro-bind', `${common}/refs/heads/dev`) > index('--bind', `${common}/refs/heads`), 'dev stays read-only')
+  assert.equal(index('--ro-bind', `${common}/refs/heads/main`), -1)
 })
 
 test('bwrapArgs: the holdout and the approver directory are never bound and are hidden', () => {
@@ -78,7 +112,7 @@ test('bwrapArgs: an empty config binds nothing it was not given', () => {
   const args = bwrapArgs({ worktree: '/w', gitCommonDir: '/w/.git', home: '/h', exists: () => false })
   assert.ok(!args.includes('--overlay-src'))
   assert.ok(!args.includes('/h/.local'))
-  assert.deepEqual(binds(args).filter((x) => x.from !== '/').map((x) => x.from), ['/w', '/w/.git', '/w/.git/hooks', '/w/.git/config', '/w/.git/info'])
+  assert.deepEqual(binds(args).filter((x) => x.from !== '/').map((x) => x.from), ['/w', '/w/.git', '/w/.git/refs', '/w/.git/logs', '/w/.git/packed-refs', '/w/.git/worktrees', '/w/.git/logs/HEAD', '/w/.git/hooks', '/w/.git/config', '/w/.git/info'])
   assert.deepEqual(wrapCommand(['--x'], ['node', 'a']), ['bwrap', '--x', '--', 'node', 'a'])
 })
 
@@ -95,11 +129,13 @@ test('sandboxReadOnlyPaths binds PATH entries under a hidden directory and nothi
 
 test('factory.json sandbox: none by default, a string, or an object; bad values are named', () => {
   const parse = (value) => parseFactoryConfig(JSON.stringify(value === undefined ? {} : { sandbox: value }), { requireTest: false }).sandbox
-  assert.deepEqual(parse(undefined), { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [] })
+  assert.deepEqual(parse(undefined), { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [], checks: true })
   assert.equal(parse('none').mode, 'none')
   assert.equal(parse('bwrap').mode, 'bwrap')
   assert.equal(parse('bwrap').required, false)
-  assert.deepEqual(parse({ mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'] }), { mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'], readWrite: [] })
+  assert.deepEqual(parse({ mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'] }), { mode: 'bwrap', required: true, network: 'full', readOnly: ['/opt/tools'], readWrite: [], checks: true })
+  assert.equal(parse({ mode: 'bwrap', checks: false }).checks, false)
+  assert.throws(() => parse({ mode: 'bwrap', checks: 'no' }), /sandbox.checks/)
   assert.throws(() => parse('docker'), /sandbox must be "none", "bwrap"/)
   assert.throws(() => parse({ mode: 'bwrap', required: 'yes' }), /sandbox.required/)
   assert.throws(() => parse({ mode: 'bwrap', network: 'off' }), /sandbox.network must be "full"/)
@@ -275,6 +311,64 @@ test('runPhase: for the opencode runner the store is seeded, bound over the data
   }
 })
 
+// --- ref snapshot (of-gci.9) ----------------------------------------------------------------------------------------
+
+test('runPhase: a run that moves another branch is tampered, the ref is restored, and its own branch may move', async () => {
+  const p = project('none')
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: p.directory, encoding: 'utf8' }).trim()
+    const base = git('rev-parse', 'HEAD')
+    const main = git('branch', '--show-current')
+    git('branch', 'factory/epic-1')
+    git('pack-refs', '--all')
+    git('commit', '-q', '--allow-empty', '-m', 'second')
+    const second = git('rev-parse', 'HEAD')
+    git('checkout', '-q', '-b', 'work')
+    const run = await runPhase(p.directory, 'app-1', {
+      overrides: {
+        spawn: async () => {
+          git('commit', '-q', '--allow-empty', '-m', 'own work')
+          git('update-ref', `refs/heads/${main}`, base)
+          git('update-ref', 'refs/heads/factory/epic-1', second)
+          await channelRequest('report', { issue: 'app-1', phase: 'building', outcome: 'review', reason: 'Done.' }, process.env).catch(() => {})
+          return { exit: 0, timedOut: false }
+        },
+      },
+    })
+    assert.equal(run.result, 'tampered')
+    assert.match(run.error, new RegExp(`refs/heads/${main} \\(moved\\)`))
+    assert.match(run.error, /refs\/heads\/factory\/epic-1 \(moved\)/)
+    assert.equal(git('rev-parse', main), second, 'main is back where it was')
+    assert.equal(git('rev-parse', 'factory/epic-1'), base, 'the epic branch is back where it was')
+    assert.notEqual(git('rev-parse', 'work'), second, 'the own branch kept its commit')
+    // Moving only the own branch is fine, and a deleted branch is put back.
+    const ok = await runPhase(p.directory, 'app-1', { overrides: { spawn: async () => { git('commit', '-q', '--allow-empty', '-m', 'more'); return { exit: 0, timedOut: false } } } })
+    assert.notEqual(ok.result, 'tampered')
+    const gone = await runPhase(p.directory, 'app-1', { overrides: { spawn: async () => { git('branch', '-D', 'factory/epic-1'); return { exit: 0, timedOut: false } } } })
+    assert.equal(gone.result, 'tampered')
+    assert.equal(git('rev-parse', 'factory/epic-1'), base)
+  } finally {
+    p.restore()
+  }
+})
+
+test('looseSiblings: packed-only branches next to the own branch get a loose file with the same value', () => {
+  const p = project('none')
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: p.directory, encoding: 'utf8' }).trim()
+    git('branch', 'factory/e1')
+    git('branch', 'factory/e1.c1')
+    git('pack-refs', '--all')
+    const value = git('rev-parse', 'factory/e1')
+    assert.deepEqual(looseSiblings(p.directory, 'refs/heads/factory/e1.c1'), ['refs/heads/factory/e1'])
+    assert.equal(readFileSync(join(p.directory, '.git', 'refs', 'heads', 'factory', 'e1'), 'utf8').trim(), value)
+    assert.equal(git('rev-parse', 'factory/e1'), value)
+    assert.deepEqual(looseSiblings(p.directory, undefined), [])
+  } finally {
+    p.restore()
+  }
+})
+
 // --- real bwrap (opt-in) --------------------------------------------------------------------------------------------
 
 const realProbe = process.env.FACTORY_TEST_SANDBOX === '1' ? probeBwrap() : undefined
@@ -298,14 +392,21 @@ test('real bwrap: the agent cannot read ~/.ssh or write outside the worktree, ca
     writeFileSync(join(repo, 'a.txt'), 'a')
     git(repo, 'add', '.')
     git(repo, 'commit', '-qm', 'base')
-    git(repo, 'worktree', 'add', '-q', '-b', 'child', linked)
+    git(repo, 'branch', 'factory/epic')
+    git(repo, 'worktree', 'add', '-q', '-b', 'factory/epic.c1', linked)
+    git(repo, 'worktree', 'add', '-q', '-b', 'factory/epic.c2', join(root, 'repo-other'))
+    git(repo, 'pack-refs', '--all')
     const common = join(repo, '.git')
+    const branch = 'refs/heads/factory/epic.c1'
+    prepareRefPaths(common, branch)
+    looseSiblings(repo, branch)
+    const mainSha = git(repo, 'rev-parse', 'main').trim()
     mkdirSync(join(common, 'factory'), { recursive: true })
     writeFileSync(join(common, 'factory', 'events.jsonl'), 'STATE')
     writeFileSync(join(root, 'outside.txt'), 'host')
 
     const args = bwrapArgs({
-      worktree: linked, gitCommonDir: common, home, channelDir, tmp: '/tmp', holdout, approverDir: approver,
+      worktree: linked, gitCommonDir: common, gitDir: join(common, 'worktrees', 'repo-linked'), branch, home, channelDir, tmp: '/tmp', holdout, approverDir: approver,
       readOnly: sandboxReadOnlyPaths({ env: process.env, home, packageRoot: undefined }),
     })
     const script = `
@@ -325,6 +426,14 @@ test('real bwrap: the agent cannot read ~/.ssh or write outside the worktree, ca
       attempt('hook', () => fs.writeFileSync(${JSON.stringify(join(common, 'hooks', 'pre-commit'))}, 'x'))
       attempt('gitconfig', () => fs.appendFileSync(${JSON.stringify(join(common, 'config'))}, '[core]\\n\\thooksPath=/x\\n'))
       attempt('commit', () => { cp.execFileSync('git', ['add', 'made.txt'], { cwd: ${JSON.stringify(linked)} }); cp.execFileSync('git', ['commit', '-qm', 'inside'], { cwd: ${JSON.stringify(linked)}, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x.invalid', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x.invalid' } }); return 'committed' })
+      attempt('moveMain', () => cp.execFileSync('git', ['update-ref', 'refs/heads/main', 'HEAD'], { cwd: ${JSON.stringify(linked)}, stdio: 'pipe' }))
+      attempt('moveEpic', () => cp.execFileSync('git', ['update-ref', 'refs/heads/factory/epic', 'HEAD'], { cwd: ${JSON.stringify(linked)}, stdio: 'pipe' }))
+      attempt('moveSibling', () => cp.execFileSync('git', ['update-ref', 'refs/heads/factory/epic.c2', 'HEAD'], { cwd: ${JSON.stringify(linked)}, stdio: 'pipe' }))
+      attempt('newRef', () => cp.execFileSync('git', ['update-ref', 'refs/heads/main2', 'HEAD'], { cwd: ${JSON.stringify(linked)}, stdio: 'pipe' }))
+      attempt('packRefs', () => cp.execFileSync('git', ['pack-refs', '--all'], { cwd: ${JSON.stringify(linked)}, stdio: 'pipe' }))
+      attempt('packedWrite', () => fs.writeFileSync(${JSON.stringify(join(common, 'packed-refs'))}, ''))
+      attempt('deleteOtherWorktree', () => fs.rmSync(${JSON.stringify(join(common, 'worktrees', 'repo-other'))}, { recursive: true }))
+      attempt('otherWorktreeHead', () => fs.writeFileSync(${JSON.stringify(join(common, 'worktrees', 'repo-other', 'HEAD'))}, 'ref: refs/heads/main\\n'))
       attempt('pids', () => fs.readdirSync('/proc').filter((n) => /^[0-9]+$/.test(n)).length)
       attempt('mnt', () => fs.readdirSync('/mnt'))
       process.stdout.write(JSON.stringify(r))
@@ -348,8 +457,133 @@ test('real bwrap: the agent cannot read ~/.ssh or write outside the worktree, ca
     assert.equal(r.gitconfig.ok, false, 'cannot edit .git/config')
     assert.deepEqual(r.commit, { ok: true, value: 'committed' }, 'git commit works in a linked worktree')
     assert.match(git(linked, 'log', '--format=%s', '-1').trim(), /inside/)
+    assert.equal(git(repo, 'rev-parse', 'factory/epic.c1').trim(), git(linked, 'rev-parse', 'HEAD').trim(), 'the run branch moved')
+    for (const name of ['moveMain', 'moveEpic', 'moveSibling', 'newRef', 'packRefs', 'packedWrite', 'deleteOtherWorktree', 'otherWorktreeHead']) assert.equal(r[name].ok, false, `${name} fails inside the sandbox`)
+    assert.equal(git(repo, 'rev-parse', 'main').trim(), mainSha, 'main did not move')
+    assert.equal(git(repo, 'rev-parse', 'factory/epic').trim(), mainSha, 'the epic branch did not move')
+    assert.equal(git(repo, 'rev-parse', 'factory/epic.c2').trim(), mainSha, 'a sibling branch did not move')
+    assert.ok(existsSync(join(common, 'worktrees', 'repo-other', 'HEAD')), 'another worktree kept its metadata')
     assert.ok(r.pids.value < 20, `a private pid namespace (saw ${r.pids.value} processes)`)
     assert.ok(r.mnt.ok && !r.mnt.value.includes('c'), '/mnt/c (the Windows drive on WSL) is hidden; only the bound resolv.conf path may remain')
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+// --- real bwrap: the state channel and the per-run store (opt-in) ---------------------------------------------------
+
+/** Runs `script` (node source) under a real bwrap with the given bind options; returns the JSON it prints. */
+async function runSandboxed(root, options, script, env = {}) {
+  const home = join(root, 'home')
+  mkdirSync(home, { recursive: true })
+  const args = bwrapArgs({ tmp: '/tmp', home, readOnly: sandboxReadOnlyPaths({ env: process.env, home, packageRoot: undefined }), ...options })
+  // Asynchronous: the channel server lives in this process and must keep answering while the sandboxed client runs.
+  const result = await new Promise((resolve) => {
+    const child = spawn('bwrap', [...args, '--', process.execPath, '-e', script], { env: { ...process.env, HOME: home, ...env } })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => (stdout += chunk))
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    const timer = setTimeout(() => child.kill('SIGKILL'), 60000)
+    child.on('close', (status) => { clearTimeout(timer); resolve({ status, stdout, stderr }) })
+  })
+  assert.equal(result.status, 0, `${result.stderr}\n${result.stdout}`)
+  return JSON.parse(result.stdout)
+}
+
+// A POST to the channel socket, written without the factory modules so it runs from inside the sandbox.
+const CLIENT = `
+  const http = require('http')
+  const post = (socketPath, token, endpoint, body) => new Promise((resolve) => {
+    const payload = JSON.stringify(body)
+    const req = http.request({ socketPath, path: '/v1/' + endpoint, method: 'POST', headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json', 'content-length': Buffer.byteLength(payload) } }, (res) => {
+      const chunks = []
+      res.on('data', (c) => chunks.push(c))
+      res.on('end', () => resolve({ status: res.statusCode, body: Buffer.concat(chunks).toString('utf8') }))
+    })
+    req.on('error', (e) => resolve({ error: e.code || String(e.message) }))
+    req.end(payload)
+  })
+`
+
+test('real bwrap: a sandboxed process reaches its own channel with its token, is refused with a wrong one, and cannot see another run\'s socket', { skip: skipReal, timeout: 120000 }, async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-sandbox-chan-')))
+  const repo = join(root, 'repo')
+  mkdirSync(repo, { recursive: true })
+  execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
+  const mine = await startRunChannel({ directory: repo, run: 'run-20261220000000-aaaaaa', issue: 'app-1', phase: 'building', role: 'factory-build' })
+  const other = await startRunChannel({ directory: repo, run: 'run-20261220000000-bbbbbb', issue: 'app-2', phase: 'building', role: 'factory-build' })
+  try {
+    const dirOf = (channel) => channel.socketPath.slice(0, channel.socketPath.lastIndexOf('/'))
+    assert.notEqual(dirOf(mine), dirOf(other), 'each run has its own channel directory')
+    const event = { event: { type: 'session.execution.started' } }
+    const r = await runSandboxed(root, { worktree: repo, gitCommonDir: join(repo, '.git'), channelDir: dirOf(mine) }, `
+      ${CLIENT}
+      const fs = require('fs')
+      ;(async () => {
+        const r = {}
+        r.own = await post(${JSON.stringify(mine.socketPath)}, ${JSON.stringify(mine.token)}, 'activity', ${JSON.stringify(event)})
+        r.wrong = await post(${JSON.stringify(mine.socketPath)}, 'not-the-token', 'activity', ${JSON.stringify(event)})
+        r.otherToken = await post(${JSON.stringify(mine.socketPath)}, ${JSON.stringify(other.token)}, 'activity', ${JSON.stringify(event)})
+        r.otherSocket = await post(${JSON.stringify(other.socketPath)}, ${JSON.stringify(other.token)}, 'activity', ${JSON.stringify(event)})
+        r.otherExists = fs.existsSync(${JSON.stringify(other.socketPath)})
+        r.otherDir = fs.existsSync(${JSON.stringify(dirOf(other))})
+        r.tmp = fs.readdirSync('/tmp').sort()
+        process.stdout.write(JSON.stringify(r))
+      })()
+    `)
+    assert.equal(r.own.status, 200, JSON.stringify(r.own))
+    assert.equal(JSON.parse(r.own.body).ok, true)
+    assert.equal(r.wrong.status, 401, 'a wrong token is refused')
+    assert.equal(r.otherToken.status, 401, 'another run\'s token does not open this run\'s channel')
+    assert.equal(r.otherSocket.status, undefined)
+    assert.equal(r.otherSocket.error, 'ENOENT', 'the other run\'s socket cannot be reached')
+    assert.equal(r.otherExists, false)
+    assert.equal(r.otherDir, false)
+    assert.ok(r.tmp.includes(dirOf(mine).split('/').pop()) && !r.tmp.includes(dirOf(other).split('/').pop()), 'only this run\'s channel directory is in the private /tmp')
+  } finally {
+    await mine.close()
+    await other.close()
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+test('real bwrap: the per-run store is the only OpenCode data directory visible; the real one is not readable', { skip: skipReal, timeout: 120000 }, async () => {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'factory-sandbox-store-')))
+  try {
+    const repo = join(root, 'repo')
+    const store = join(root, 'store')
+    mkdirSync(repo, { recursive: true })
+    mkdirSync(store, { recursive: true })
+    execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: repo })
+    writeFileSync(join(store, 'run-only.txt'), 'STORE')
+    // The data directory a real run would shadow: the user's own, with a marker planted in a fake one beside it.
+    const fakeHome = join(root, 'home')
+    const realData = join(homedir(), '.local', 'share', 'opencode')
+    const fakeData = join(fakeHome, '.local', 'share', 'opencode')
+    mkdirSync(fakeData, { recursive: true })
+    writeFileSync(join(fakeData, 'opencode.db'), 'HOST-CREDENTIALS')
+    const script = (dir) => `
+      const fs = require('fs')
+      const r = {}
+      const attempt = (name, fn) => { try { r[name] = { ok: true, value: fn() } } catch (e) { r[name] = { ok: false, code: e.code } } }
+      attempt('data', () => fs.readdirSync(${JSON.stringify(dir)}).sort())
+      attempt('db', () => fs.readFileSync(${JSON.stringify(join(dir, 'opencode.db'))}, 'utf8'))
+      attempt('store', () => fs.readFileSync(${JSON.stringify(join(dir, 'run-only.txt'))}, 'utf8'))
+      attempt('write', () => fs.writeFileSync(${JSON.stringify(join(dir, 'made.txt'))}, 'from-agent'))
+      process.stdout.write(JSON.stringify(r))
+    `
+    const bound = await runSandboxed(root, { worktree: repo, gitCommonDir: join(repo, '.git'), store, dataDir: fakeData, home: fakeHome }, script(fakeData))
+    assert.deepEqual(bound.data, { ok: true, value: ['run-only.txt'] }, 'only the store is listed at the data directory')
+    assert.equal(bound.store.value, 'STORE', 'the per-run store is what appears at the data directory')
+    assert.equal(bound.db.ok, false, 'the host database is shadowed')
+    assert.equal(readFileSync(join(fakeData, 'opencode.db'), 'utf8'), 'HOST-CREDENTIALS')
+    assert.equal(readFileSync(join(store, 'made.txt'), 'utf8'), 'from-agent', 'writes go to the per-run store')
+    // The user's real data directory is hidden by the empty home (the sandbox is built with the real HOME here).
+    const real = await runSandboxed(root, { worktree: repo, gitCommonDir: join(repo, '.git'), store, dataDir: realData, home: homedir() }, script(realData))
+    assert.equal(real.store.value, 'STORE')
+    assert.equal(real.db.ok, false, 'the real ~/.local/share/opencode database is not readable inside')
+    assert.deepEqual(real.data.value.sort(), ['made.txt', 'run-only.txt'])
   } finally {
     rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

@@ -54,7 +54,7 @@ The agent is a model that reads untrusted issue text, repository files, and web 
 
 The sandbox does **not** try to stop:
 
-- **A malicious diff.** The agent can write code that does harm when someone later runs it. Review, the guarded paths, and `integrate` own that. `setup`, `test`, and `integrate` still run on the host, outside the sandbox, on code the agent wrote. A later issue should run `integrate` in the sandbox too (see 9).
+- **A malicious diff.** The agent can write code that does harm when someone later runs it. Review, the guarded paths, and `integrate` own that. `test`, `integrate`, and `holdout` run in a sandbox of their own (of-gci.7, see "Built (of-gci.7)"). `setup` still runs on the host, on a manifest the agent wrote, because it needs the network.
 - **Leaks to the model provider.** The prompt and tool output go to the provider by design. An allowlist cannot tell a legitimate request from one that carries stolen data to the same host.
 - **The provider key itself.** OpenCode needs it, so the agent can read it. The allowlist keeps it from leaving except to the provider.
 - **A kernel or bwrap escape.** bwrap is a namespace jail, not a virtual machine. Use the container mode with gVisor or Kata if that matters.
@@ -98,7 +98,12 @@ The root is read-only. Then tmpfs hides `/home`, `/root`, `/mnt`, `/media`, and 
 | `/tmp`, `/var/tmp` | tmpfs | Nothing shared with other runs |
 | `$HOME` | tmpfs | Hides everything in it |
 | The run's worktree (`workdir`) | read-write | The agent's work |
-| The repository's common git directory, except below | read-write | `git add`, `git commit`, and refs in a linked worktree live there (`objects/`, `refs/`, `worktrees/<name>/`, `index`) |
+| The repository's common git directory | read-only | A run must not move other branches' refs, rewrite `packed-refs`, or delete other worktrees' metadata (of-gci.9) |
+| `<common>/objects` | read-write | Objects are content-addressed, so a write cannot change another branch |
+| `<common>/worktrees/<name>` (the run's own, a linked worktree) | read-write | HEAD, index, reflog, and locks for that worktree |
+| The directories of the run's branch ref and reflog (`refs/heads/factory/` and `logs/refs/heads/factory/` for `factory/<issue>`) | read-write, with every other entry already there bound read-only again | Git creates `<ref>.lock` next to the ref, so the parent directory must be writable. Bound-over neighbours cannot be replaced or deleted. Before the run Factory writes a loose file for each packed-only neighbour so it is covered too. A brand new loose ref in that directory cannot be stopped by a bind; the ref snapshot after the run catches it |
+| `<common>/packed-refs` | read-only | Git writes a loose ref for the run's branch |
+| Main checkout (no linked worktree): the common git directory | read-write, with `refs`, `logs`, `packed-refs`, `worktrees` read-only on top | HEAD, index, and locks sit at its top. The current branch's two directories and `logs/HEAD` are writable again. A run can still switch the main checkout's branch (HEAD) |
 | `<common git dir>/factory` | hidden (empty tmpfs) | Factory state is not visible, not just read-only |
 | `<common git dir>/hooks`, `<common git dir>/config`, `<common git dir>/info` | read-only | A hook or a config key (`core.hooksPath`, `core.fsmonitor`, an alias, `core.sshCommand`) runs later in Factory's own process, so the agent must not plant one |
 | `~/.config/opencode` | read-only | Agents, skills, plugin list, `opencode.json` |
@@ -225,6 +230,8 @@ A rule in `doctor`: warn when a configured holdout path is inside the worktree o
 
 ## 7. Failure modes and diagnostics
 
+*Built (of-gci.2, of-gci.6): the table below, the `check-host` probe, and the kernel settings report all exist.*
+
 | Condition | What happens |
 |---|---|
 | `bwrap` missing | `sandbox: "bwrap"` with no binary: with `required: true` the run is refused with "bwrap is not installed; install `bubblewrap` or set sandbox to none"; otherwise it warns and falls back to `none`, recorded on the run |
@@ -246,6 +253,8 @@ A rule in `doctor`: warn when a configured holdout path is inside the worktree o
 `factory run` and `factory auto` print the effective mode once at start and put it on each run record (`sandbox: "bwrap" | "none" | "container"`), and the console shows it.
 
 ## 8. Test plan
+
+*Built (of-gci.6): the unit tests, the opt-in real-bwrap tests for the bind list, the state channel (own token works, wrong token and another run's token refused, another run's socket invisible), and the per-run store, the bwrap smoke run, and the `sandbox` CI job. Not built: the `network` rows (of-gci.3), five parallel runs, and `container`.*
 
 Three layers, as the repository already uses.
 
@@ -273,7 +282,9 @@ Three layers, as the repository already uses.
 
 A manual real-model check (one `factory run` on a throwaway issue with the maintainer's real provider) is required before `provider` becomes the default, since the fake model does not exercise the provider SDK's proxy behavior or any start-time fetch.
 
-**CI.** The `opencode-host` job runs on `ubuntu-latest`. GitHub's Ubuntu runner images have `bubblewrap` available in the package archive, but it is **not certain it is installed**, and Ubuntu 24.04 restricts unprivileged user namespaces through AppArmor (`kernel.apparmor_restrict_unprivileged_userns`). Known workarounds exist (`sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, or an AppArmor profile that allows `bwrap`), and GitHub's hosted runners give passwordless `sudo`. **To verify:** run the probe in a CI job first, before relying on it. Plan: add a `sandbox` job that runs `sudo apt-get install -y bubblewrap`, applies the sysctl, runs the check-host probe, and runs the opt-in tests with `FACTORY_TEST_SANDBOX=1`. If the probe fails on a runner image, the job reports a skip and not a pass, so a green build never hides a missing sandbox test.
+**CI.** The `sandbox` job in `.github/workflows/check.yml` runs on `ubuntu-latest`: it installs `bubblewrap`, applies the sysctl below, installs OpenCode 2.6.4 and Beads, prints `check-host`, runs `factory-sandbox.test.mjs` with `FACTORY_TEST_SANDBOX=1`, then the smoke test with both opt-in variables. The tests report a skip with the probe's reason when bwrap is missing or blocked, so a green build never hides a missing sandbox test.
+
+*Finding (2026-12-20, from documentation; the job's first run is the proof).* `ubuntu-latest` is Ubuntu 24.04. Ubuntu 23.10 introduced and 24.04 enabled by default `kernel.apparmor_restrict_unprivileged_userns=1`, which denies unprivileged user namespaces to programs without an AppArmor profile; bwrap then fails creating its namespace. Fixes are an AppArmor profile for bwrap (it broke Flatpak for some users) or `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. Hosted runners have passwordless `sudo`, so the job sets the sysctl (guarded on the key existing). Sources: Ubuntu Discourse, "Understanding AppArmor User Namespace Restriction" (https://discourse.ubuntu.com/t/understanding-apparmor-user-namespace-restriction/58007); Launchpad bug 2046477 (https://bugs.launchpad.net/bugs/2046477); actions/runner-images issue 10443 (https://github.com/actions/runner-images/issues/10443), where unprivileged `unshare` failed on the 24.04 image.
 
 ## 9. Rollout
 
@@ -285,9 +296,9 @@ The existing children, in order:
 | 2 | `of-gci.2` | `sandbox: "bwrap"` with `network: "full"`: the argv builder, the bind list, the per-run store, hidden home, the `/mnt` rule, the Windows and macOS fallback, `required`, and the run-record field |
 | 3 | new B | check-host and `factory doctor` sandbox section and probe, and the opt-in real tests with the CI job |
 | 4 | `of-gci.3` | `network: "provider"`: the CONNECT proxy, the in-sandbox forwarder, the host table, `allowHosts`, the denial log, and the `setup` split (already outside) |
-| 5 | `of-gci.4` | Limits: `prlimit` or `systemd-run --user --scope -p MemoryMax=... -p CPUQuota=...` where available, a wall-clock cap that already exists (`phaseTimeoutSeconds`), `--ulimit`-style caps on files, and `integrate` counted in run slots |
-| later | new C | `integrate` and `setup`-on-agent-code under the sandbox, and holdout in a second sandbox |
-| later | new D | `container` mode |
+| 5 (built) | `of-gci.4` | Limits: `prlimit` or `systemd-run --user --scope -p MemoryMax=... -p CPUQuota=...` where available, a wall-clock cap that already exists (`phaseTimeoutSeconds`), `--ulimit`-style caps on files, and `integrate` counted in run slots |
+| built | `of-gci.7` (C) | `test`, `integrate`, and `holdout` under bwrap with a read-only checkout and no network; `setup` stays on the host |
+| done | D | `container` mode (of-gci.8) |
 
 `of-gci.2` needs `of-byn.1` (the `auto.ts` split) only if it touches `auto.ts`; the sandbox work sits in `runner.ts`, `process.ts`, and a new `src/core/sandbox/` directory, so it does not. `of-gci.4` does touch `auto.ts` (slots for `integrate`), so it keeps its order after `of-byn.1`.
 
@@ -298,7 +309,7 @@ The existing children, in order:
 | A | State channel for phase runs | `runPhase` serves a Unix-socket HTTP endpoint for the run's lifetime, with a per-run bearer token, bound to the run's issue, phase, and role. Endpoints for report, submit-plan, verdict, repro, fix, and activity call the existing core functions in the parent. The `factory` CLI and the plugin tools use `FACTORY_CHANNEL` and `FACTORY_CHANNEL_TOKEN` when set and write state directly otherwise. Tests: wrong token, wrong issue, wrong role, a closed run, and an honest report. Tamper detection stays as a backstop |
 | B | `factory doctor` sandbox check and real-host sandbox tests | A sandbox section in `check-host` with the bwrap version, a real probe, the kernel's user-namespace settings, and the effective mode. The opt-in `FACTORY_TEST_SANDBOX` tests for the bind list and the channel, the OpenCode 2.6.x runs under each mode with the fake model, and a CI job that installs `bubblewrap`, applies the AppArmor sysctl, and reports a skip, not a pass, when the probe fails |
 | C | Run `setup`-derived checks on agent code inside a sandbox | `integrate` and `test` execute code the agent wrote. Run them with the same bwrap bind list, a read-only worktree, no `$HOME`, and `network: "off"`, with the holdout path bound read-only. Needs a decision on `setup` outputs and caches |
-| D | Container sandbox mode | `sandbox: "container"` with Docker or Podman: the worktree bind, per-run store volume, `--network none` or a proxy network, `--cap-drop ALL`, `--read-only`, a pinned image setting, and file-ownership mapping. Starts after bwrap has shipped |
+| D | Container sandbox mode | `sandbox: "container"` with Docker or Podman: the worktree bind, per-run store volume, `--network none` or a proxy network, `--cap-drop ALL`, `--read-only`, a pinned image setting, and file-ownership mapping. Starts after bwrap has shipped. Built (of-gci.8); the proxy network is still of-gci.3 |
 
 ## 10. Summary of recommendations
 
@@ -307,7 +318,7 @@ The existing children, in order:
 | Scope | Wrap the whole `opencode run` process |
 | Modes | `none`, `bwrap` (Linux and WSL2, first), `container` (later); fall back to `none` with a warning, or refuse with `sandbox.required` |
 | Root and home | Read-only root, tmpfs over `/home`, `/mnt`, `/root`, `$HOME`; bind back by name |
-| Git directory | Writable except `factory/` (hidden), `hooks`, `config`, `info` (read-only) |
+| Git directory | Read-only, except `objects/`, the run's own worktree directory, and its branch's ref and reflog directories; `factory/` hidden, `hooks`, `config`, `info`, `packed-refs` read-only (of-gci.9) |
 | OpenCode store | A fresh per-run store; the config read-only; the cache as an overlay |
 | Network | Start with `full`; target `provider` through a Unix-socket CONNECT proxy and an in-sandbox forwarder; `setup` stays outside |
 | State channel | A per-run Unix-socket HTTP server in `runPhase`, bearer token, bound to the run's issue and role, used by the CLI and the plugin tools |
@@ -320,11 +331,94 @@ The existing children, in order:
 `sandbox: "bwrap"` with `network: "full"` is built: `src/core/sandbox.ts` (argv, probe, decision, store seed), `parseSandbox` in `src/core/config.ts`, the wrap and run-record fields in `runPhase`, the probe in `scripts/check-host.mjs`, and `scripts/factory-sandbox.test.mjs`. Differences from the design above:
 
 - **Credential seed.** Not `auth.json`: the credentials are in `opencode.db`, so the per-run store is seeded with `opencode auth export | opencode auth import --standalone` in memory (open question 2 answered). The store is `<common git dir>/factory/runs/<run>.data/`, mode 0700, bound over `<XDG_DATA_HOME or ~/.local/share>/opencode`. It is removed after a run that reported an outcome and kept after one that did not, so a kept store holds the credentials until deleted. `factory prune` does not exist yet.
-- **Bound paths.** Read-only: the config directory (`OPENCODE_CONFIG_DIR` or `<XDG_CONFIG_HOME>/opencode`), PATH entries and the Node and OpenCode binary directories that sit under a hidden path, the Factory package, the real target of `/etc/resolv.conf` when it points into `/mnt` (WSL2: `/mnt/wsl/resolv.conf`, so `/mnt/wsl` shows as an empty directory), and `sandbox.readOnly`. Overlay: the OpenCode cache. Read-write: the worktree, the common Git directory, the channel socket directory (same path as on the host), and `sandbox.readWrite`. Then `.git/factory` is a tmpfs, `.git/hooks`, `.git/config`, and `.git/info` are read-only, and the holdout and approver paths are hidden with a tmpfs (they are under the read-only root otherwise, so "not mounting" is not enough outside `$HOME`).
+- **Bound paths.** Read-only: the config directory (`OPENCODE_CONFIG_DIR` or `<XDG_CONFIG_HOME>/opencode`), PATH entries and the Node and OpenCode binary directories that sit under a hidden path, the Factory package, the real target of `/etc/resolv.conf` when it points into `/mnt` (WSL2: `/mnt/wsl/resolv.conf`, so `/mnt/wsl` shows as an empty directory), and `sandbox.readOnly`. Overlay: the OpenCode cache. Read-write: the worktree, the run's own parts of the common Git directory (see the bind table), the channel socket directory (same path as on the host), and `sandbox.readWrite`. Then `.git/factory` is a tmpfs, `.git/hooks`, `.git/config`, and `.git/info` are read-only, and the holdout and approver paths are hidden with a tmpfs (they are under the read-only root otherwise, so "not mounting" is not enough outside `$HOME`).
 - **Flags.** `--cap-drop ALL`, `--unshare-pid`, `--unshare-ipc`, `--unshare-uts`, `--unshare-cgroup-try`, `--new-session`, `--die-with-parent`, `--chdir <worktree>`. The environment is the already scrubbed run environment; `--clearenv` is not used.
 - **Config is read-only, so the plugin cannot install its assets inside the run.** Load the plugin once unsandboxed first (the real-host test does this). Without that, the run fails with `Agent not found: "factory-run-<phase>"`.
 - **Start failure.** The probe runs before the run: with `required` the run is refused before it locks anything; otherwise it falls back and logs why. If bwrap itself fails after the probe, its first `bwrap: ...` line becomes the run's error.
 - **Real-host result (2026-12-20, OpenCode 2.6.4, bwrap 0.11.1, WSL2).** The opt-in bwrap test and a real `factory run` of a triage phase under bwrap with the fake model both pass: the plugin loads from the read-only config, the report arrives through the channel, and the store is removed. `opencode auth list` inside the sandbox, with the real credentials, shows all four. Not yet tried: a model call with the real provider, five parallel runs, and `network: "provider"` or `"off"` (of-gci.3).
+
+## Built (of-gci.7)
+
+`test`, `integrate`, and `holdout` execute code the agent wrote, so with `mode: "bwrap"` they run under bwrap (`checkBwrapArgs` in `src/core/sandbox.ts`, the wrapper `sandboxedRun` in `src/core/check-sandbox.ts`). The wrapper takes any `runCommand`, so the merge queue, the ship watch, single-issue landing, and the repro and fix checks share it.
+
+The check argv, in bind order:
+
+- `--die-with-parent --new-session --unshare-pid --unshare-ipc --unshare-uts --unshare-cgroup-try --unshare-net --cap-drop ALL`
+- `--ro-bind / /`, `--dev /dev`, `--proc /proc`, a tmpfs `/tmp` and `/var/tmp`, tmpfs over `/home`, `/root`, `/mnt`, `/media`, `/run/user`, and `$HOME`.
+- Read-only: PATH entries under a hidden path, Node, and `sandbox.readOnly`.
+- For the holdout command only: `--ro-bind <holdout> <holdout>`.
+- The checkout: `--overlay-src <worktree> --tmp-overlay <worktree>`. The tree is read-only in effect: a test may write build output and caches, it reads its own writes back, and every write is discarded when the run ends. The overlay lives in memory, so a very large build output counts against RAM.
+- The common Git directory read-only (`--ro-bind`), with `.git/factory` a tmpfs. A check cannot write hooks, config, refs, or objects. Git commands that need the index lock fail inside a check.
+- The approver directory hidden, and the holdout hidden for `test` and `integrate`.
+
+No network: `--unshare-net`. Loopback works, so a test may start a local server. A test that needs a registry or a remote service fails inside the check. Set `sandbox.checks` to `false` for such a project.
+
+Which command is which: the holdout command is the one run with `FACTORY_HOLDOUT` in its environment (as before, never set for a phase run). `setup` is the configured `setup` argv. Everything else the wrapper sees is a check.
+
+**Decision on `setup`.** It stays on the host, with the network, as before. It has to reach the registry, write `node_modules` and package caches, and run lifecycle scripts, so a read-only no-network sandbox would break it, and a writable one with network would give a hostile `postinstall` the same reach as today with no gain. The agent controls `package.json` and so controls what `setup` runs; this stays a known gap. Mitigations that exist: `setup` runs before the agent code, and the checks that follow cannot read the host or reach the network. A later issue can run `setup` in a sandbox with the network and the checkout writable but home, `.git/factory`, and the holdout hidden.
+
+With `required: true`, a check is refused (exit `null`, the reason in its output) when bwrap cannot start. Otherwise it falls back to the host once, with a warning in the auto log. `sandbox.checks: false` switches the whole thing off.
+
+Observed with real bwrap: a worktree under `/tmp` works for `--overlay-src`, a write to a tracked file or to `node_modules` is visible to the process and gone from the host afterwards, a connection to a public address fails, the holdout is unreadable for a check and readable for the holdout command.
+
+## Built (of-gci.8)
+
+`sandbox: "container"` is built: `src/core/container.ts` (argv, probe, decision), `parseSandbox` in `src/core/config.ts`, a small dispatch in `runPhase`, the engine and image probe in `scripts/check-host.mjs`, and `scripts/factory-container.test.mjs`.
+
+```json
+{ "sandbox": { "mode": "container", "image": "registry.example/factory-run@sha256:...", "engine": "podman", "network": "full", "required": true } }
+```
+
+`image` is required. Pin it by digest. `engine` is `docker` or `podman`; when it is absent Podman is tried first, then Docker. `network` is `full` (the default, `--network bridge`, because the model provider needs it) or `none` (`--network none`). `none` breaks model calls until the allowlist proxy exists (of-gci.3); use it only with a local model on a mounted socket or for tests. `sandbox.readOnly` and `sandbox.readWrite` add mounts.
+
+The argv is `<engine> run --rm --init -i --cap-drop ALL --security-opt no-new-privileges --read-only --tmpfs /tmp --pids-limit 512 --network <bridge|none> --user <uid>:<gid> [--userns keep-id] -v ... -e ... -w <worktree> <image> <command>`.
+
+- **Mounts.** The worktree read-write at the same path. The common Git directory read-only, with `objects/`, the run's own `worktrees/<name>`, and the run's own branch ref and reflog directories read-write and every other entry in those directories read-only again (the of-gci.9 rules, built from the same inputs as `bwrap`). `.git/factory` is an empty tmpfs; `.git/hooks`, `.git/config`, and `.git/info` are read-only. The channel socket directory read-write at the same path. The per-run store at `/factory/data/opencode`, the OpenCode config read-only at `/factory/config/opencode`, and the Factory package read-only at its host path. Nothing at or above the holdout or the approver directory is ever mounted, and `$HOME` is never mounted.
+- **Environment.** Names only (`-e NAME`), taken from the scrubbed run environment, so a value never appears in the process list. `PATH`, `HOME`, `USER`, `TMPDIR`, and the `XDG_*` variables name host paths and are replaced: `HOME=/tmp/home`, `XDG_DATA_HOME=/factory/data`, `XDG_CONFIG_HOME=/factory/config`, `XDG_CACHE_HOME=/tmp/cache`, and `FACTORY_CLI=node "<package>/dist/cli/factory.js"`.
+- **Command.** An absolute program path becomes its bare name, so `opencode` and `node` come from the image's `PATH`.
+- **File ownership.** `--user <uid>:<gid>` of the Factory process. Podman adds `--userns keep-id`, so rootless Podman writes files as you. Rootful Docker writes them as that uid directly. SELinux hosts may need `:z` labels, which are not added.
+- **Probe.** `<engine> version`, then `<engine> image inspect <image>`. Nothing is pulled. With `required` a missing engine or image refuses the run before it locks anything; otherwise the run falls back to `none`, the log says `sandbox "container" was not used`, and the run record has `sandbox: "none"` and a `sandboxNote`. If the engine itself fails after the probe (exit 125), its first `<engine>: ...` log line becomes the run's error. `node scripts/check-host.mjs` prints the engine, its version, and whether the image is present.
+
+### The image
+
+The image must contain `node` (20 or later), `opencode`, `git`, and the tools the project's tests need. Factory does not build or publish one. The seed of the per-run store (`opencode auth export | import`) runs on the host, so the image needs no credentials. An example:
+
+```dockerfile
+FROM node:22-bookworm-slim
+RUN apt-get update && apt-get install -y --no-install-recommends git ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+# Install OpenCode where every user can run it. Pin the version you tested with.
+RUN npm install -g opencode-ai@2.6.4
+# The run is started with --user <uid>:<gid>, which has no passwd entry; HOME is set to /tmp/home.
+```
+
+Build it, note the digest, and put `repo@sha256:...` in `factory.json`. Load the plugin once outside the container first, as with `bwrap`, so the read-only config already holds its agents.
+
+### Differences from `bwrap`
+
+| | `bwrap` | `container` |
+|---|---|---|
+| Platform | Linux and WSL2 | Any host with Docker or Podman running |
+| Root filesystem | The host, read-only, with `/home` and similar hidden | The image, read-only |
+| Binaries | The host's `PATH` | The image's `PATH`; host tools are not visible |
+| Home | Empty tmpfs at the real path | `/tmp/home`; the host home does not exist |
+| Cache | Overlay of the host's OpenCode cache | Empty tmpfs |
+| Network | Host only (`full`) | `full` (bridge) or `none` |
+| Cost | One fork | An image, a daemon, and a slower start |
+
+Not yet tried here: a real engine run. The test host is WSL2 where `docker` is Docker Desktop's Windows client with no running daemon. On Docker Desktop, a Unix socket in a WSL path may not cross into the VM, so the channel may not reach the container; test with Podman or Docker Engine on Linux.
+
+## Built (of-gci.4)
+
+`limits` in `factory.json` caps one run: `{ "memoryMB": 4096, "cpus": 2, "pids": 512, "required": false }`. Every number is positive and a missing key is no limit. The code is `src/core/limits.ts` (probe, decision, argv), `parseLimits` in `src/core/config.ts`, `containerArgs` (`memoryMB`, `cpus`, `pidsLimit`), `runPhase`, and `sandboxedRun`.
+
+- **Container mode.** The engine does the work: `--memory <n>m`, `--cpus <n>`, `--pids-limit <n>`. A `pids` value replaces the fixed 512. The limiter below is not used.
+- **Everything else.** Bare runs (`sandbox: "none"`), runs under `bwrap`, and the sandboxed checks start under `systemd-run --user --scope --quiet -p MemoryMax=<n>M -p MemorySwapMax=0 -p CPUQuota=<cpus*100>% -p TasksMax=<pids> --`. With bwrap the wrapper is outside: `systemd-run ... -- bwrap ... -- <runner>`. `MemorySwapMax=0` makes the cap a kill instead of swapping.
+- **Probe.** Once per process, `systemd-run --user --scope --quiet true`. If it fails, `prlimit --nofile -- true`. `prlimit` can cap memory only, as `--as` (address space, so a Node runner may need a generous number), because `RLIMIT_NPROC` counts all of the user's processes and there is no CPU quota. With `prlimit`, `cpus` and `pids` are not limited and the log says so.
+- **Best effort.** If no limiter works, the run starts unlimited and the run log (and the check warning) says `limits were not applied (...)`. With `limits.required: true`, a run that cannot be fully limited is refused before it locks anything, with `limits are required but ...`.
+- **Checks.** `test`, `integrate`, and `holdout` get the same wrapper through `sandboxedRun`, with or without bwrap. `setup` does not (it needs the network and may be slow). One limit covers one command; a phase run's own `test` calls run inside its agent's scope.
+- **Slots.** `integrate` and `holdout` run agent-written code, so they take a run slot like a phase run (owner `<epic>/<issue> integrate`, `<issue> integrate` for a single issue). The merge queue tries once per pass; with every slot busy the merge waits for the next interval and loses nothing. A single issue's landing throws `RunSlotsBusyError`, as `factory run` does, and the issue stays in review. The base sync is skipped and tried again on the next pass. The repro and fix checks run from inside a phase run's tool call, so they are already under that run's slot.
+- **Real-host result (2026-12-20, WSL2, Linux 6.18).** `systemd-run --user --scope` works here with `cpu memory pids` delegated, and `MemoryMax=256M` killed a Node process that allocated 1.5 GiB (exit 137). `prlimit --as` also stopped it. The opt-in test (`FACTORY_TEST_LIMITS=1 node --test scripts/factory-slots.test.mjs`) runs a runaway runner with and without `memoryMB` and passes under `systemd-run`.
 
 ## Open questions
 
@@ -334,5 +428,11 @@ These need a real run before the matching issue can finish.
 2. ~~Where does this machine's OpenCode keep the provider credential?~~ Answered in of-gci.2: in `opencode.db`; a fresh store is seeded through `opencode auth export \| import`.
 3. Does OpenCode fetch anything at start (a catalog, a plugin package) that the sandbox would block? (`of-gci.2`, `of-gci.3`)
 4. Can the per-run session be imported into the user's own store for the console launcher? (backlog 8)
-5. Does `systemd-run --user --scope -p MemoryMax` enforce a limit on WSL2 (cgroup v2 delegation)? (`of-gci.4`)
+5. ~~Does `systemd-run --user --scope -p MemoryMax` enforce a limit on WSL2 (cgroup v2 delegation)?~~ Answered in of-gci.4: yes on this host (see "Built (of-gci.4)").
 6. Do GitHub's `ubuntu-latest` runners allow `bwrap` after the AppArmor sysctl? (new B)
+
+### Ref backstop (of-gci.9)
+
+`runPhase` snapshots refs/heads and refs/tags (name and object), the `packed-refs` hash, and the `worktrees/` names before a run (`src/core/refs.ts`). After the run it lists each ref that moved or vanished, except the run's own branch, the branches other active runs have checked out, and refs Factory moved itself (`.git/factory/ref-moves.jsonl`, written by `moveBranch`, `commitAll`, and the in-place base merge). Any hit makes the run `tampered`: the refs are put back with `git update-ref` and named in the event. A deleted worktree directory is reported, not restored. New refs are not flagged. It works with `sandbox: none`.
+
+Observed with real git 2.x in a linked worktree: `git add` and `git commit` write only objects, the worktree's `index`, `COMMIT_EDITMSG`, `ORIG_HEAD`, `HEAD`, and `logs/HEAD` under `worktrees/<name>/`, the branch's loose ref and its `.lock`, and its reflog. Git also tries `packed-refs.lock` for a pseudo-ref delete and prints `error: Unable to create '.../packed-refs.lock'`; the commit still succeeds (exit 0). The detached `git maintenance run --auto` fails the same way and harmlessly.

@@ -28,6 +28,14 @@ export interface ActivityText {
   values: Record<string, string>;
 }
 
+export const CHANNELS = ["terminal", "console", "auto"] as const;
+export type ActivityChannel = (typeof CHANNELS)[number];
+
+/** The channel a decision came through, when the data carries a known one. */
+export function channelOf(value: unknown): ActivityChannel | undefined {
+  return CHANNELS.find((channel) => channel === value);
+}
+
 export interface ActivityItem {
   /** Same fact, same key: a board move seen in `/events` and on the stream is one item. */
   key: string;
@@ -40,6 +48,8 @@ export interface ActivityItem {
   /** Where to go for more. */
   href: string;
   text: ActivityText;
+  /** For a decision: terminal, console, or auto. */
+  channel?: ActivityChannel | undefined;
 }
 
 const AUTOMATION_AGENTS = new Set(["factory-auto", "runner", "factory"]);
@@ -136,6 +146,7 @@ export function fromFactoryEvent(event: FactoryEvent): ActivityItem {
     issue: event.issue,
     href: issueHref(event.issue),
     text: moveText(event),
+    channel: channelOf(event.channel),
   };
 }
 
@@ -197,6 +208,7 @@ export function fromStreamEntry(entry: StreamEntry): ActivityItem | undefined {
         issue: data.report.issue,
         href: issueHref(data.report.issue),
         text: approvalText(data, decided),
+        channel: decided ? channelOf(data.channel) : undefined,
       };
     }
     case "run.started": {

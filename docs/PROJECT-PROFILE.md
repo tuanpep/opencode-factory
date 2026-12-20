@@ -75,7 +75,7 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 | 2. Ship stage | Slice 1 (0.11.0): a finished epic pushes its branch, opens a PR, and turns on GitHub auto-merge when the base requires checks. Slice 2 (0.14.0): under `autoApprove`, a failing check or a conflict on the PR becomes a fix child on the epic, which lands and re-pushes, at most `ship.fixAttempts` rounds. Before each push, and when GitHub reports the PR behind or conflicting, the latest base is merged into the epic branch in the integration worktree and gated on `integrate`; only a real conflict or a failing combined check needs a fix round. Slice 3 (0.16.0): under `autoApprove`, new unresolved review threads from collaborators become one fix child per pass, sharing `ship.fixAttempts`. Slice 4 (0.16.0): a single issue builds in its own worktree on `factory/<issue>` and ships on review approval through the same code and guards as an epic; its PR is read by `factory run` and the daemon, and the issue closes when it merges | Done |
 | 3. Host integration | OpenCode automations for the daemon, push notifications for approvals, OpenCode's worktree domain for epic builds | Planned |
 | 4. Metrics | Live run activity (done in 0.10.0). `factory stats` and `GET /api/v1/stats`: run counts by result, durations, cost, attempts, rework, lead time, and flow per phase and day (done in 0.15.0). The console Insights screen and the Now status bar read it (done in 0.15.0) | Done |
-| 5. Console actions | Console phase 2: approve and reject from the console, and an OpenCode bridge for the run transcript, permission replies, and interrupt. Approvals designed in `docs/CONSOLE-APPROVALS.md` (terminal code and session; passkey as fallback). The server side, `factory serve --approvals` with the approver session and decide endpoint, landed in 0.16.0; the console UI is not built | In progress |
+| 5. Console actions | Console phase 2: approve and reject from the console, and an OpenCode bridge for the run transcript, permission replies, and interrupt. Approvals designed in `docs/CONSOLE-APPROVALS.md` (terminal code and session; passkey as fallback). The server side, `factory serve --approvals` with the approver session and decide endpoint, landed in 0.16.0; the console UI (lock chip, unlock, confirm dialog, Approve and Reject on Now and Flow, channel on Activity and the issue timeline) is built and unreleased, and its Playwright test has not run yet | In progress |
 | 6. Console usage and launcher | Console phase 3: usage and cost views and an events view are built (Insights and Activity, 0.15.0). Next: a launcher that opens a run's session in OpenCode desktop | In progress |
 | 7. Console redesign | Six operator destinations (Now, Flow, Runs, Ship, Insights, Activity), a run trace, an epic wave diagram, notifications, and a Playwright smoke test. Design in `docs/CONSOLE-REDESIGN.md` | Done in 0.15.0 |
 | 8. Sandbox | An OS boundary around each phase run: bubblewrap on Linux first (optional `sandbox: "bwrap"`, 0.16.0), then provider-only network and resource limits. Design in `docs/SANDBOX.md` | In progress |
@@ -87,8 +87,8 @@ Ranked by value for cost. Size is S (under a day), M (a few days), or L (a week 
 | # | Item | Why | Size |
 |---|---|---|---|
 | 2 | Run the skill routing replays in `SKILL-ROUTING-REPLAYS.md` against a model | Routing text is checked only by string invariants | M |
-| 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly | M |
-| 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is read-only and is now the board. Decisions need `factory approve` at a terminal | L |
+| 6 | A bench run in CI on a schedule, with a token budget | The benchmark is the only check of model judgment, and nobody runs it regularly. Built (`bench.yml`, budget guard, baseline compare); done when one dispatch runs green and `bench/baseline.json` is committed | S |
+| 7 | Console phase 2: approvals and the OpenCode bridge (run transcript, permission reply, interrupt) | The console is the board and can decide approvals after an unlock (unreleased); the OpenCode bridge is not built | L |
 | 8 | Console phase 3: an OpenCode desktop launcher for a run's session | Cost and events now have screens; the session still opens only by copying `opencode --session` | S |
 
 ## Decision log
@@ -121,8 +121,8 @@ Recheck these at each release. A sudden change is a reason to look closer.
 
 | Signal | At 2026-12-20 | How to measure |
 |---|---|---|
-| Tests | 328 (322 pass, 6 opt-in skipped); console 274 in 45 files | `npm run check`, `npm run console:check` |
-| Source lines | 12,855 (core 10,656, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
+| Tests | 374 (363 pass, 11 opt-in skipped); console 313 in 49 files | `npm run check`, `npm run console:check` |
+| Source lines | 13,779 (core 11,580, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
 | Largest module | `web.ts`, 697 lines (`auto.ts` split into `auto/*`, 178 to 488 lines each) | same |
 | Runtime dependencies | 2 | `package.json` |
 | Shipped skills | 55 pstack, 3 thermos, 10 workflow | `ls */skills` |

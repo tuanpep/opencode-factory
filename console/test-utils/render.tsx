@@ -5,6 +5,7 @@ import { NextIntlClientProvider } from "next-intl";
 import { NuqsTestingAdapter } from "nuqs/adapters/testing";
 import type { ReactNode } from "react";
 
+import { ApproverProvider } from "@/lib/factory/approver-context";
 import { loadMessages } from "@/lib/i18n/messages";
 import { cssVariablesResolver, theme } from "@/theme";
 
@@ -42,7 +43,7 @@ export function render(
               searchParams={search}
               {...(onUrlUpdate ? { onUrlUpdate } : {})}
             >
-              {children}
+              <ApproverProvider>{children}</ApproverProvider>
             </NuqsTestingAdapter>
           </QueryClientProvider>
         </NextIntlClientProvider>

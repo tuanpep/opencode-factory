@@ -9,6 +9,7 @@ import { readFactoryConfig, type FactoryConfig } from './config.ts'
 import { git } from './git.ts'
 import { writeJson } from './json.ts'
 import { isTestFile } from './worktree.ts'
+import { sandboxedRun } from './check-sandbox.ts'
 import { spawnGroup } from './process.ts'
 import { appendFactoryEvent, factoryStatePath, recordStateWrite } from './state.ts'
 import { isRecord, type AppendEvent, type BeadsClient } from './types.ts'
@@ -145,7 +146,7 @@ export async function runRepro(directory: string, { session = 'cli', input, sign
     copyFileSync(source, target)
     const options = { cwd: worktree, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal }
     if (config.setup) setup = await runCommand(config.setup, options)
-    if (!setup || setup.exit === 0) run = await runCommand(fill(testCommand, testFile), options)
+    if (!setup || setup.exit === 0) run = await sandboxedRun(runCommand, config)(fill(testCommand, testFile), options)
   } finally {
     try {
       git(directory, ['worktree', 'remove', '--force', worktree])
@@ -229,7 +230,7 @@ async function reproveFix(directory: string, receipt: ReproReceipt, config: Fact
       const setup = await runCommand(config.setup, options)
       if (setup.exit !== 0) return undefined
     }
-    return runCommand(command, options)
+    return sandboxedRun(runCommand, config)(command, options)
   }
   try {
     overlay(changed.filter(isTest))
@@ -270,7 +271,7 @@ export async function runFix(directory: string, { session = 'cli', input, signal
   const diff = hash(
     [git(directory, ['--no-optional-locks', 'diff', 'HEAD', '--binary']), ...untracked.map((name) => `${name}\0${hash(readFileSync(join(directory, name)))}`)].join('\0'),
   )
-  const run = await runCommand(command, { cwd: directory, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal })
+  const run = await sandboxedRun(runCommand, config)(command, { cwd: directory, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal })
   let verdict: FixVerdict = run.timedOut || run.error || run.exit === null ? 'inconclusive' : run.exit === 0 ? 'fixed' : 'still-failing'
   let reproof: Reproof | undefined
   if (verdict === 'fixed') {

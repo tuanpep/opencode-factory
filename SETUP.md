@@ -133,6 +133,8 @@ npm run check
 
 `factory.json` can set `"sandbox": "bwrap"` to run each phase under bubblewrap, with an empty home, a read-only root, and no view of `.git/factory`. It needs the `bubblewrap` package and user namespaces. `node scripts/check-host.mjs` prints a `Sandbox:` line: ready, missing, or blocked, with the kernel settings that block it (on Ubuntu 24.04 and later, `kernel.apparmor_restrict_unprivileged_userns=1`). Load the plugin once outside the sandbox first, because it installs its agents into the config directory and the sandbox binds that directory read-only. On macOS and Windows the setting falls back to `none`. Set `{ "mode": "bwrap", "required": true }` to refuse a run instead of falling back. The network stays open in this release.
 
+On any host with Docker or Podman running, `"sandbox": { "mode": "container", "image": "registry/name@sha256:..." }` runs each phase in a container instead. You supply the image. It must hold `node` (20 or later), `opencode`, and `git`, plus whatever the project's tests need; `docs/SANDBOX.md` has an example Dockerfile. Pin it by digest, and make sure it is present locally (`docker image inspect <image>`), because Factory never pulls it. `engine` picks `docker` or `podman` (Podman first when it is not set). `node scripts/check-host.mjs` prints the engine, its version, and whether the image is present. Load the plugin once outside the container first, because the config directory is mounted read-only.
+
 ## 6. Init a repository
 
 From this clone, in the repository you want agents to work in:

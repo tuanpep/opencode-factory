@@ -6,25 +6,25 @@ Scoped to `console/` inside the opencode-factory monorepo. Paths below are relat
 
 ## Layout (`fe-next`)
 
-| Field                    | Value                                                                                                                  |
-| ------------------------ | ---------------------------------------------------------------------------------------------------------------------- |
-| Profile                  | `next-app`                                                                                                             |
-| App routes               | `app/`                                                                                                                 |
-| Feature modules          | `modules/<feature>/`                                                                                                   |
-| Feature UI               | `modules/<feature>/components/`                                                                                        |
-| Feature logic            | `modules/<feature>/lib/`                                                                                               |
-| Backend                  | `external-api` — `factory serve` `/api/v1` via `app/api/factory/` proxy                                                |
-| Feature writes           | Phase 1 read-only. When writes land, use `modules/<feature>/actions.ts` or the typed client in `lib/factory/client.ts` |
-| Shared presentational UI | `modules/ui/components/` (plain props only)                                                                            |
-| Feature-agnostic code    | `lib/` (factory client, i18n, query, env)                                                                              |
-| Copy                     | `messages/<locale>/<Namespace>.json` (registered in `lib/i18n/messages.ts`)                                            |
-| Unit tests               | colocated `*.test.ts(x)`; `test-utils/render.tsx` for screens                                                          |
-| E2E                      | `e2e/*.spec.ts`                                                                                                        |
-| Env module               | `app/env.ts`                                                                                                           |
-| Import alias             | `@/`                                                                                                                   |
-| Do not add               | `src/`, `pages/`, root `components/`, `middleware.ts` on Next.js 16+                                                   |
-| Product                  | Factory Console — read-only monitoring for `factory serve`                                                             |
-| Studio                   | `none` (no P8 agent workspace; list/detail admin screens only)                                                         |
+| Field                    | Value                                                                                              |
+| ------------------------ | -------------------------------------------------------------------------------------------------- |
+| Profile                  | `next-app`                                                                                         |
+| App routes               | `app/`                                                                                             |
+| Feature modules          | `modules/<feature>/`                                                                               |
+| Feature UI               | `modules/<feature>/components/`                                                                    |
+| Feature logic            | `modules/<feature>/lib/`                                                                           |
+| Backend                  | `external-api` — `factory serve` `/api/v1` via `app/api/factory/` proxy                            |
+| Feature writes           | Approvals only: `lib/factory/approver*.ts` and `modules/approvals/`. Other features stay read-only |
+| Shared presentational UI | `modules/ui/components/` (plain props only)                                                        |
+| Feature-agnostic code    | `lib/` (factory client, i18n, query, env)                                                          |
+| Copy                     | `messages/<locale>/<Namespace>.json` (registered in `lib/i18n/messages.ts`)                        |
+| Unit tests               | colocated `*.test.ts(x)`; `test-utils/render.tsx` for screens                                      |
+| E2E                      | `e2e/*.spec.ts`                                                                                    |
+| Env module               | `app/env.ts`                                                                                       |
+| Import alias             | `@/`                                                                                               |
+| Do not add               | `src/`, `pages/`, root `components/`, `middleware.ts` on Next.js 16+                               |
+| Product                  | Factory Console — monitoring for `factory serve`, with approvals decided after an unlock           |
+| Studio                   | `none` (no P8 agent workspace; list/detail admin screens only)                                     |
 
 ## Commands
 

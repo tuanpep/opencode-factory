@@ -17,7 +17,8 @@ import { AppProviders } from "./providers";
 
 export const metadata: Metadata = {
   title: { default: "Factory Console", template: "%s | Factory Console" },
-  description: "Read-only monitoring console for factory serve.",
+  description:
+    "Monitoring console for factory serve, with approvals decided after an unlock.",
 };
 
 export default function RootLayout({ children }: { children: ReactNode }) {

@@ -7,7 +7,7 @@ import { errorMessage } from '../types.js';
 import { addWorktree, changedFiles, checkedOutBranches, commitAll, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit } from '../worktree.js';
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.js';
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './guards.js';
-import { AUTO_AGENT, autoActor, commandNotFound, setupWarning, save, hold, autoReleaseCommand } from './epic-state.js';
+import { AUTO_AGENT, autoActor, commandNotFound, setupWarning, save, hold, autoReleaseCommand, takeSlot } from './epic-state.js';
 // ---- merge queue ------------------------------------------------------------------------------------------------
 // Commits the child's work, checks it against the guards, merges it into the epic tip in the integration worktree,
 // runs the integrate check, and moves the epic branch only if nobody else moved it meanwhile.
@@ -66,6 +66,20 @@ export async function mergeChild(rt, id) {
             return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run ${autoReleaseCommand(state.epic, id)} to merge it.`, 'approval');
         }
     }
+    // The integrate and holdout checks run agent-written code, so they take a run slot like a phase run. When every slot is
+    // busy, the merge waits for the next pass; nothing has changed yet, so nothing is lost.
+    const release = takeSlot(rt, id, 'integrate');
+    if (!release)
+        return 'waits';
+    try {
+        await land(rt, { id, state, child, approval, closed, tip, head, hard });
+    }
+    finally {
+        release();
+    }
+}
+// Merges the child into the integration worktree, runs the integrate and holdout checks, and moves the epic branch.
+async function land(rt, { id, state, child, approval, closed, tip, head, hard }) {
     resetIntegration(rt.toplevel, state.integration, tip);
     const merge = mergeInto(state.integration, head, `Merge ${id}: ${child.title}`);
     if (!merge.ok) {

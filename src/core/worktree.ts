@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, rmSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { tryGit } from './git.ts'
+import { noteRefMove } from './refs.ts'
 
 // Git plumbing for epic automation: one worktree per child, a reusable integration worktree per epic, and a
 // compare-and-swap move of the epic branch. Nothing here touches the main checkout's files or branch.
@@ -69,7 +70,9 @@ export function commitAll(worktree: string, message: string): string {
   const staged = !runGit(worktree, ['diff', '--cached', '--quiet']).ok
   if (merging) mustGit(worktree, ['commit', '--no-edit'])
   else if (staged) mustGit(worktree, ['commit', '-m', message])
-  return mustGit(worktree, ['rev-parse', 'HEAD']).trim()
+  const head = mustGit(worktree, ['rev-parse', 'HEAD']).trim()
+  noteRefMove(worktree)
+  return head
 }
 
 export interface ChangedFile {
@@ -114,7 +117,9 @@ export function mergeInto(path: string, head: string, message: string): MergeAtt
 
 /** Moves a branch only if it still points at `expected`. */
 export function moveBranch(cwd: string, branch: string, next: string, expected: string): boolean {
-  return runGit(cwd, ['update-ref', `refs/heads/${branch}`, next, expected]).ok
+  const moved = runGit(cwd, ['update-ref', `refs/heads/${branch}`, next, expected]).ok
+  if (moved) noteRefMove(cwd, `refs/heads/${branch}`)
+  return moved
 }
 
 // Path globs: `**` crosses folders, `*` and `?` stay inside one. A glob without a slash matches at any depth.

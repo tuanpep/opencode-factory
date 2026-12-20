@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, extname, join, resolve } from 'node:path'
+import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIssueID, readBeadsIssue } from './beads.ts'
 import { BOARD, phaseOf } from './board.ts'
@@ -17,7 +17,10 @@ import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
 import { phaseEnvironment } from './run-env.ts'
 import { approverDir } from './approver.ts'
 import { holdoutReach, resolveHoldoutPath } from './holdout.ts'
-import { bwrapArgs, decideSandbox, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand, type BwrapProbe } from './sandbox.ts'
+import { containerArgs, containerEnvNames, decideContainer, probeContainer, wrapContainer, CONTAINER_CONFIG_HOME, type ContainerProbe } from './container.ts'
+import { decideLimits, probeLimiter, wrapLimits, type LimiterProbe, type LimitsDecision } from './limits.ts'
+import { bwrapArgs, decideSandbox, prepareRefPaths, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand, type BwrapProbe } from './sandbox.ts'
+import { currentBranchRef, describeProblems, findMovedRefs, looseSiblings, ownGitDir, restoreRefs, snapshotRefs } from './refs.ts'
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.ts'
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.ts'
 import { sanitizeIssueText } from './untrusted.ts'
@@ -398,6 +401,10 @@ export interface RunnerInvocation extends Slots {
   activity?: { path: string; run: string }
   /** bwrap arguments: the runner command runs as `bwrap <args> -- <command>`. */
   sandboxArgs?: string[]
+  /** Container mode: turns the runner command into the engine's own argv (`docker run ... image command`). */
+  wrap?: (command: string[]) => string[]
+  /** `systemd-run` or `prlimit` arguments for `limits`; they go outside bwrap, or outside the bare command. */
+  limitPrefix?: string[]
 }
 
 export interface RunnerResult {
@@ -410,13 +417,13 @@ export interface RunnerResult {
   activity?: RunActivity
 }
 
-export async function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, ...slots }: RunnerInvocation): Promise<RunnerResult> {
+export async function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, limitPrefix, ...slots }: RunnerInvocation): Promise<RunnerResult> {
   const native = runner.host === 'opencode'
   const live = native && activity ? createActivityWriter(activity.path, activity.run) : undefined
   const onEvent = live ? (event: unknown) => live.update((current, now) => applyRunEvent(current, event, now)) : undefined
   const events = native ? createSessionLog(logPath, eventsPath ?? logPath.replace(/\.log$/, '.events.jsonl'), onSession, onEvent) : undefined
   const command = fill(runner.command, slots)
-  const { exit, timedOut, error } = await spawnGroup(sandboxArgs ? wrapCommand(sandboxArgs, command) : command, {
+  const { exit, timedOut, error } = await spawnGroup(wrapLimits(limitPrefix, wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command), {
     cwd: slots.directory,
     env,
     timeoutSeconds,
@@ -445,6 +452,10 @@ export interface RunPhaseOverrides {
   gitStatus?: (directory: string) => string
   /** Tests replace the bwrap probe. */
   sandboxProbe?: () => BwrapProbe
+  /** Tests replace the container engine and image probe. */
+  containerProbe?: (config: FactoryConfig['sandbox']) => ContainerProbe
+  /** Tests replace the limiter probe (systemd-run or prlimit). */
+  limiterProbe?: () => LimiterProbe
   /** Tests replace the per-run store seed; it returns a warning, or undefined when the credentials were copied. */
   seedStore?: typeof seedStore
 }
@@ -511,7 +522,11 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     if (reach) throw new Error(`${issueID} cannot run: ${reach} The building agent could read the holdout tests. Nothing started.`)
   }
   const sandbox = decideSandbox(config.sandbox, overrides.sandboxProbe ?? probeBwrap)
-  if (sandbox.refuse) throw new Error(`${issueID} cannot run: ${sandbox.refuse} Nothing started.`)
+  const container = decideContainer(config.sandbox, overrides.containerProbe ?? ((sandboxConfig) => probeContainer({ engine: sandboxConfig.engine, image: sandboxConfig.image ?? '' })))
+  // The container engine takes the numbers itself; every other run is wrapped by systemd-run or prlimit.
+  const limits: LimitsDecision = container.mode === 'container' ? { limiter: 'none' } : decideLimits(config.limits, overrides.limiterProbe ?? probeLimiter)
+  const refused = sandbox.refuse ?? container.refuse ?? limits.refuse
+  if (refused) throw new Error(`${issueID} cannot run: ${refused} Nothing started.`)
   // A run of this issue whose Factory process died is recorded (and its runner stopped) before a new one starts.
   recoverOrphanRuns(directory, { now })
   const unlock = lockIssue(directory, issueID)
@@ -563,10 +578,14 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand(),
       ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
     }
+    if (limits.warning) appendFileSync(logPath, `factory: ${limits.warning}\n`)
     let sandboxArgs: string[] | undefined
+    let wrap: RunnerInvocation['wrap']
+    const ownBranch = currentBranchRef(workdir)
     let store: string | undefined
     if (config.sandbox.mode === 'bwrap' && sandbox.mode === 'none') appendFileSync(logPath, `factory: sandbox "bwrap" was not used (${sandbox.reason}); this run is not isolated.\n`)
-    if (sandbox.mode === 'bwrap') {
+    if (config.sandbox.mode === 'container' && container.mode === 'none') appendFileSync(logPath, `factory: sandbox "container" was not used (${container.reason}); this run is not isolated.\n`)
+    if (sandbox.mode === 'bwrap' || container.mode === 'container') {
       const home = runEnv.HOME || homedir()
       const xdg = (name: string, fallback: string) => runEnv[name] || join(home, fallback)
       const opencode = runner.host === 'opencode'
@@ -582,8 +601,36 @@ export async function runPhase(directory: string, issueID: string, { overrides =
           holdout = resolveHoldoutPath(config.holdout, runGit(directory, ['rev-parse', '--show-toplevel'], { timeout: 10000 }).trim() || directory)
         } catch {}
       }
-      sandboxArgs = bwrapArgs({
-        worktree: resolve(workdir), gitCommonDir: dirname(factoryStatePath(directory, '')), home,
+      const gitCommonDir = dirname(factoryStatePath(directory, ''))
+      // The run's own Git directory and branch are the only parts of the common directory it can write (of-gci.9).
+      const ownDir = ownGitDir(workdir)
+      const gitDir = ownDir && safeReal(ownDir) !== safeReal(gitCommonDir) ? join(gitCommonDir, 'worktrees', basename(ownDir)) : gitCommonDir
+      try {
+        prepareRefPaths(gitCommonDir, ownBranch)
+        looseSiblings(directory, ownBranch)
+      } catch (error) {
+        appendFileSync(logPath, `factory: could not prepare the branch's ref directories (${errorMessage(error)}).\n`)
+      }
+      if (container.engine) {
+        const names = containerEnvNames(runEnv)
+        const args = containerArgs({
+          engine: container.engine, image: config.sandbox.image as string, network: config.sandbox.network === 'none' ? 'none' : 'full',
+          worktree: resolve(workdir), gitCommonDir, gitDir, branch: ownBranch,
+          ...(channel && process.platform !== 'win32' ? { channelDir: dirname(channel.socketPath) } : {}),
+          ...(store ? { store } : {}),
+          configDir: runEnv.OPENCODE_CONFIG_DIR || join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode'),
+          holdout, approverDir: approverDir(env), envNames: names,
+          // The Factory package is read-only inside the image; its Node is the image's.
+          readOnly: [PACKAGE_ROOT, ...config.sandbox.readOnly], readWrite: config.sandbox.readWrite,
+          ...(config.limits.pids !== undefined ? { pidsLimit: config.limits.pids } : {}),
+          ...(config.limits.memoryMB !== undefined ? { memoryMB: config.limits.memoryMB } : {}),
+          ...(config.limits.cpus !== undefined ? { cpus: config.limits.cpus } : {}),
+          fixedEnv: { FACTORY_CLI: `node "${CLI_PATH}"`, ...(runEnv.OPENCODE_CONFIG_DIR ? { OPENCODE_CONFIG_DIR: `${CONTAINER_CONFIG_HOME}/opencode` } : {}) },
+        })
+        const engine = container.engine
+        wrap = (command) => wrapContainer(engine, args, command)
+      } else sandboxArgs = bwrapArgs({
+        worktree: resolve(workdir), gitCommonDir, gitDir, branch: ownBranch, home,
         ...(channel && process.platform !== 'win32' ? { channelDir: dirname(channel.socketPath) } : {}),
         ...(store ? { store, dataDir } : {}),
         configDir: runEnv.OPENCODE_CONFIG_DIR || join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode'),
@@ -594,26 +641,38 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       })
     }
     const before = snapshotFactoryState(directory)
+    const refsBefore = snapshotRefs(directory)
     const result = await (overrides.spawn ?? spawnRunner)(runner, {
       prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
       eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
       ...(sandboxArgs ? { sandboxArgs } : {}),
+      ...(wrap ? { wrap } : {}),
+      ...(limits.prefix ? { limitPrefix: limits.prefix } : {}),
     })
-    const sandboxFields: Pick<RunRecord, 'sandbox' | 'sandboxNote'> = config.sandbox.mode === 'bwrap' ? { sandbox: sandbox.mode, ...(sandbox.reason ? { sandboxNote: sandbox.reason } : {}) } : {}
+    const used: RunRecord['sandbox'] = container.mode === 'container' ? 'container' : 'none'
+    const why = config.sandbox.mode === 'container' ? container.reason : sandbox.reason
+    const sandboxFields: Pick<RunRecord, 'sandbox' | 'sandboxNote'> = config.sandbox.mode === 'bwrap' || config.sandbox.mode === 'container'
+      ? { sandbox: config.sandbox.mode === 'bwrap' ? sandbox.mode : used, ...(why ? { sandboxNote: why } : {}) } : {}
     // bwrap's own failure (no namespace, a bind that cannot be made) is a sandbox error, not a passing one.
-    const startError = sandboxArgs && result.exit !== 0 && !result.timedOut ? readBwrapError(logPath) : undefined
+    const startError = (sandboxArgs || wrap) && result.exit !== 0 && !result.timedOut ? readBwrapError(logPath, container.engine) : undefined
     if (startError && !result.error) result.error = `sandbox failed to start: ${startError}`
     // Closing flushes the host activity the channel kept, which is read just below.
     await channel?.close()
     // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
     const tampered = await findTampering(directory, before)
+    // Nor may it move a branch other than its own, which would defeat the merge queue: see refs.ts.
+    const refProblems = refsBefore ? findMovedRefs(directory, refsBefore, { own: ownBranch, excuse: otherRunBranches(directory, id) }) : undefined
+    if (refProblems && (refProblems.moved.length > 0 || refProblems.worktrees.length > 0)) {
+      const failed = restoreRefs(directory, refProblems.moved)
+      tampered.push(...describeProblems(refProblems).map((line) => `git: ${line}${failed.some((ref) => line.startsWith(`${ref} `)) ? ' NOT RESTORED' : ''}`))
+    }
     const hostActivity = readActivityFile(factoryStatePath(directory, HOST_ACTIVITY_FILE(id)))
     const usage = runUsage(result.activity, hostActivity)
     // The session's own error, such as OpenCode failing to write its database, says more than the exit code.
     const sessionError = result.activity?.error ?? hostActivity?.error
     if (tampered.length > 0) {
       restoreApprovals(directory, before)
-      const reason = `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored and approvals.json was restored; a person must look at ${issueID}.`
+      const reason = `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored, approvals.json was restored, and moved branches were put back; a person must look at ${issueID}.`
       const run: RunRecord = {
         id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(), exit: result.exit, timedOut: result.timedOut,
         error: reason, result: 'tampered', log: logPath, ...sandboxFields, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
@@ -655,10 +714,30 @@ export async function runPhase(directory: string, issueID: string, { overrides =
   }
 }
 
-// The first line bwrap itself wrote to the log (`bwrap: ...`), if any.
-function readBwrapError(logPath: string): string | undefined {
+const safeReal = (path: string): string => {
   try {
-    return readFileSync(logPath, 'utf8').split('\n').find((line) => line.startsWith('bwrap: '))?.slice(7).trim()
+    return realpathSync(path)
+  } catch {
+    return resolve(path)
+  }
+}
+
+// The branches other active runs have checked out: those runs commit to them while this one works.
+function otherRunBranches(directory: string, id: string): string[] {
+  const branches: string[] = []
+  for (const run of readActiveRuns(directory)) {
+    if (run.id === id) continue
+    const branch = currentBranchRef(run.workdir)
+    if (branch) branches.push(branch)
+  }
+  return branches
+}
+
+// The first line bwrap itself wrote to the log (`bwrap: ...`), if any.
+function readBwrapError(logPath: string, engine?: string): string | undefined {
+  const prefix = engine ? `${engine}: ` : 'bwrap: '
+  try {
+    return readFileSync(logPath, 'utf8').split('\n').find((line) => line.startsWith(prefix))?.slice(prefix.length).trim()
   } catch {
     return undefined
   }

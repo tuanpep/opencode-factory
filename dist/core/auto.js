@@ -10,6 +10,7 @@ import { realFiles } from './intake.js';
 import { CLI_PATH, cliRuntime, runPhase } from './runner.js';
 import { shipDone } from './ship.js';
 import { runCommand } from './stations.js';
+import { sandboxedRun } from './check-sandbox.js';
 import { appendFactoryEvent, factoryStatePath } from './state.js';
 import { errorMessage } from './types.js';
 import { resolveHoldout } from './holdout.js';
@@ -148,7 +149,7 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
         config,
         beads: deps.beads ?? realAutoBeads,
         runPhase: deps.runPhase ?? runPhase,
-        runCommand: deps.runCommand ?? runCommand,
+        runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: deps.log ?? console.log }),
         now: deps.now ?? (() => new Date()),
         log: deps.log ?? console.log,
         running: new Map(),

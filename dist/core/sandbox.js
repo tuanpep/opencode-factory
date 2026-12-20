@@ -1,10 +1,18 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { insidePath } from './holdout.js';
-export const NO_SANDBOX = { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [] };
+export const NO_SANDBOX = { mode: 'none', required: false, network: 'full', readOnly: [], readWrite: [], checks: true };
 /** Directories under which nothing is visible unless bound back by name. */
 export const HIDDEN_DIRECTORIES = ['/home', '/root', '/mnt', '/media', '/run/user'];
+const listOnDisk = (path) => {
+    try {
+        return readdirSync(path);
+    }
+    catch {
+        return [];
+    }
+};
 const isDirectoryOnDisk = (path) => {
     try {
         return statSync(path).isDirectory();
@@ -14,11 +22,67 @@ const isDirectoryOnDisk = (path) => {
     }
 };
 /**
+ * The Git directory binds. A run must be able to commit on its own branch and nothing more: moving another branch,
+ * rewriting packed-refs, or deleting another worktree's metadata would defeat the merge queue (of-gci.9).
+ *
+ *  - Linked worktree: the common directory is read-only. Read-write: `objects/` (content-addressed, so safe), the
+ *    worktree's own directory (HEAD, index, logs, locks), and the two directories that hold the branch's loose ref and
+ *    its reflog. Git makes `<ref>.lock` next to the ref, so the parent directory has to be writable. Every other entry
+ *    already in those parents is bound read-only again on top, which also stops a rename over it.
+ *  - Main checkout (the common directory is its Git directory): the directory stays read-write, because HEAD, index,
+ *    and locks sit at its top. `refs`, `logs`, `packed-refs`, and `worktrees` are read-only on top, then the branch's
+ *    two parents are writable again, and `logs/HEAD` (HEAD's reflog) for a commit.
+ *
+ * A new loose ref beside the run's branch (a loose ref beats packed-refs) cannot be stopped by a bind. The ref snapshot
+ * in refs.ts catches it after the run and puts it back.
+ */
+function gitBinds(args, { gitCommonDir, gitDir, branch, list }) {
+    const own = branch?.startsWith('refs/') ? branch : undefined;
+    const rw = (path) => args.push('--bind', path, path);
+    const ro = (path) => args.push('--ro-bind', path, path);
+    if (gitDir !== gitCommonDir) {
+        ro(gitCommonDir);
+        rw(join(gitCommonDir, 'objects'));
+        rw(gitDir);
+    }
+    else {
+        rw(gitCommonDir);
+        for (const name of ['refs', 'logs', 'packed-refs', 'worktrees'])
+            args.push('--ro-bind-try', join(gitCommonDir, name), join(gitCommonDir, name));
+        args.push('--bind-try', join(gitCommonDir, 'logs', 'HEAD'), join(gitCommonDir, 'logs', 'HEAD'));
+    }
+    if (!own)
+        return;
+    const parts = own.split('/');
+    const leaf = parts.at(-1);
+    for (const parent of [join(gitCommonDir, ...parts.slice(0, -1)), join(gitCommonDir, 'logs', ...parts.slice(0, -1))]) {
+        rw(parent);
+        for (const name of list(parent))
+            if (name !== leaf && !name.endsWith('.lock'))
+                ro(join(parent, name));
+    }
+}
+/** Creates what the binds above name, so bwrap can bind it: the branch's ref and reflog directories, HEAD's reflog, and `factory/`. */
+export function prepareRefPaths(gitCommonDir, branch) {
+    // The hidden `factory/` directory is a mount point, so it must exist in a read-only common directory.
+    mkdirSync(join(gitCommonDir, 'factory'), { recursive: true });
+    mkdirSync(join(gitCommonDir, 'logs'), { recursive: true });
+    const head = join(gitCommonDir, 'logs', 'HEAD');
+    if (!existsSync(head))
+        writeFileSync(head, '');
+    if (!branch?.startsWith('refs/'))
+        return;
+    const parts = branch.split('/').slice(0, -1);
+    mkdirSync(join(gitCommonDir, ...parts), { recursive: true });
+    mkdirSync(join(gitCommonDir, 'logs', ...parts), { recursive: true });
+}
+/**
  * The bwrap arguments, without the program name and without the `--` and the runner. Bind order matters: tmpfs
  * first, then read-only binds, then read-write binds, then the paths hidden or made read-only again on top.
  */
 export function bwrapArgs(options) {
-    const { worktree, gitCommonDir, home, channelDir, store, dataDir, configDir, cacheDir, tmp = '/tmp', holdout, approverDir, readOnly = [], readWrite = [], hide = HIDDEN_DIRECTORIES, exists = existsSync, isDirectory = isDirectoryOnDisk } = options;
+    const { worktree, gitCommonDir, home, channelDir, store, dataDir, configDir, cacheDir, tmp = '/tmp', holdout, approverDir, readOnly = [], readWrite = [], hide = HIDDEN_DIRECTORIES, exists = existsSync, isDirectory = isDirectoryOnDisk, list = listOnDisk } = options;
+    const gitDir = options.gitDir ?? gitCommonDir;
     const args = ['--die-with-parent', '--new-session', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', '--cap-drop', 'ALL'];
     args.push('--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', tmp);
     if (tmp !== '/var/tmp' && exists('/var/tmp'))
@@ -40,7 +104,7 @@ export function bwrapArgs(options) {
     if (store && dataDir)
         args.push('--bind', store, dataDir);
     bind('--bind', worktree);
-    bind('--bind', gitCommonDir);
+    gitBinds(args, { gitCommonDir, gitDir, branch: options.branch, list });
     bind('--bind', channelDir);
     for (const path of readWrite)
         bind('--bind-try', path);
@@ -57,6 +121,44 @@ export function bwrapArgs(options) {
             args.push('--ro-bind', '/dev/null', secret);
     }
     args.push('--chdir', worktree);
+    return args;
+}
+/**
+ * The bwrap arguments for a check (`test`, `integrate`, `holdout`) that runs agent-written code (of-gci.7). It is
+ * `bwrapArgs` turned inward: the same hidden paths (an empty home, `.git/factory`, the approver directory, /mnt), the
+ * checkout read-only with a throwaway overlay (`--overlay-src` and `--tmp-overlay`, so a test may write build output
+ * and the writes are discarded), the common Git directory read-only, and no network. The holdout is bound read-only
+ * for the holdout command and hidden for the others.
+ */
+export function checkBwrapArgs(options) {
+    const { worktree, gitCommonDir, home, tmp = '/tmp', holdout, holdoutRun = false, approverDir, readOnly = [], hide = HIDDEN_DIRECTORIES, exists = existsSync, isDirectory = isDirectoryOnDisk } = options;
+    const args = ['--die-with-parent', '--new-session', '--unshare-pid', '--unshare-ipc', '--unshare-uts', '--unshare-cgroup-try', '--unshare-net', '--cap-drop', 'ALL'];
+    args.push('--ro-bind', '/', '/', '--dev', '/dev', '--proc', '/proc', '--tmpfs', tmp);
+    if (tmp !== '/var/tmp' && exists('/var/tmp'))
+        args.push('--tmpfs', '/var/tmp');
+    for (const path of hide)
+        if (exists(path))
+            args.push('--tmpfs', path);
+    if (home && home !== '/')
+        args.push('--tmpfs', home);
+    for (const path of readOnly)
+        if (isAbsolute(path))
+            args.push('--ro-bind-try', path, path);
+    if (holdoutRun && holdout && exists(holdout))
+        args.push('--ro-bind', holdout, holdout);
+    args.push('--overlay-src', worktree, '--tmp-overlay', worktree);
+    args.push('--ro-bind', gitCommonDir, gitCommonDir);
+    args.push('--tmpfs', join(gitCommonDir, 'factory'));
+    const secrets = holdoutRun ? [approverDir] : [holdout, approverDir];
+    for (const secret of secrets) {
+        if (!secret || !exists(secret))
+            continue;
+        if (isDirectory(secret))
+            args.push('--tmpfs', secret);
+        else
+            args.push('--ro-bind', '/dev/null', secret);
+    }
+    args.push('--chdir', options.chdir ?? worktree);
     return args;
 }
 /** The argv that runs `command` under bwrap with the given arguments. */

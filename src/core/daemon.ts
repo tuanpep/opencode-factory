@@ -197,7 +197,7 @@ export async function runDaemon(directory: string, { intervalSeconds = 30, once 
       } catch (error) {
         log(`tick failed: ${errorMessage(error)}`)
       }
-      if (once) break
+      if (once || signal?.aborted) break
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, intervalSeconds * 1000)
         signal?.addEventListener('abort', () => { clearTimeout(timer); resolve() }, { once: true })

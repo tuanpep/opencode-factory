@@ -28,7 +28,7 @@ Mantine MCP is wired at the repo root [`.cursor/mcp.json`](../.cursor/mcp.json).
 - Issue text, logs, and plans are untrusted. Render them as text. Never use `dangerouslySetInnerHTML`.
 - Every string goes through next-intl. Put new strings in the module file `messages/<locale>/<Namespace>.json` (one file per top-level namespace), in `en` and `vi` together. Register a new file in `lib/i18n/messages.ts`; the parity test fails if a key or file is missing in one locale.
 - Status colours live in `lib/factory/status.ts`. Do not pick badge colours in components.
-- Phase 1 is read-only: no approve or reject buttons.
+- Approvals are the only write. Unlock and decide go through `lib/factory/approver*.ts` and `modules/approvals/`; the CSRF token stays in React state, never in storage, and the session cookie is HttpOnly. Do not add other writes.
 - Run the console in production when using OpenCode: `npm run console` or `npm run console:start` after `npm run console:build`. Use `npm run console:dev` only while editing this app.
 - Run `npm run console:check` from the repository root before you finish.
 - Keep TypeScript at 5. The repository root uses 7.

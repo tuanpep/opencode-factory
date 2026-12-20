@@ -1,0 +1,126 @@
+name: Bench
+
+# Runs the real task benchmark against one fixed model, with a hard budget, and compares the score with the baseline
+# in bench/baseline.json. It spends tokens, so it never runs on pull requests or in forks. Setup: README, "Scheduled benchmark".
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model as provider/model. Overrides the BENCH_MODEL variable.
+        required: false
+        type: string
+      budget_usd:
+        description: Budget in US dollars. Overrides the BENCH_BUDGET_USD variable.
+        required: false
+        type: string
+  schedule:
+    - cron: '17 5 * * 1'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bench
+  cancel-in-progress: false
+
+jobs:
+  bench:
+    if: github.repository == 'tuanpep/opencode-factory'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      OPENCODE_VERSION: 2.6.4
+      BENCH_MODEL: ${{ inputs.model || vars.BENCH_MODEL }}
+      BENCH_BUDGET_USD: ${{ inputs.budget_usd || vars.BENCH_BUDGET_USD || '2' }}
+      BENCH_BUDGET_TOKENS: ${{ vars.BENCH_BUDGET_TOKENS || '2000000' }}
+      BENCH_PROVIDER_ENV: ${{ vars.BENCH_PROVIDER_ENV || 'ANTHROPIC_API_KEY' }}
+      HAS_KEY: ${{ secrets.BENCH_PROVIDER_API_KEY != '' }}
+    steps:
+      - name: Check the setup
+        id: gate
+        run: |
+          missing=""
+          [ -n "$BENCH_MODEL" ] || missing="$missing the BENCH_MODEL variable (or the model input)"
+          [ "$HAS_KEY" = "true" ] || missing="$missing the BENCH_PROVIDER_API_KEY secret"
+          if [ -n "$missing" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Benchmark skipped"
+              echo
+              echo "Not set:$missing. Nothing ran and nothing was spent. See README, Scheduled benchmark."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice title=Benchmark skipped::Not set:$missing"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.run == 'true'
+      - uses: actions/setup-node@v4
+        if: steps.gate.outputs.run == 'true'
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies and OpenCode
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          npm ci
+          npm install -g "@opencode/cli@${OPENCODE_VERSION}"
+          opencode --version
+      - name: Write an isolated OpenCode config
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          home="$RUNNER_TEMP/bench-home"
+          mkdir -p "$home/config"
+          node -e '
+            const [config, root, model] = process.argv.slice(1)
+            require("node:fs").writeFileSync(config + "/opencode.json", JSON.stringify({
+              $schema: "https://opencode.ai/config.json", plugins: [root], model, small_model: model, autoupdate: false, share: "disabled",
+            }, null, 2))
+          ' "$home/config" "$GITHUB_WORKSPACE" "$BENCH_MODEL"
+          {
+            echo "HOME=$home"
+            echo "XDG_CONFIG_HOME=$home/xdg-config"
+            echo "XDG_DATA_HOME=$home/xdg-data"
+            echo "XDG_STATE_HOME=$home/xdg-state"
+            echo "XDG_CACHE_HOME=$home/xdg-cache"
+            echo "OPENCODE_CONFIG_DIR=$home/config"
+          } >> "$GITHUB_ENV"
+      - name: Run the benchmark
+        if: steps.gate.outputs.run == 'true'
+        id: bench
+        env:
+          BENCH_PROVIDER_API_KEY: ${{ secrets.BENCH_PROVIDER_API_KEY }}
+        run: |
+          # The key reaches only this step, under the variable name OpenCode reads for the provider.
+          printf '%s' "$BENCH_PROVIDER_ENV" | grep -Eq '^[A-Z][A-Z0-9_]*$' || { echo "::error::BENCH_PROVIDER_ENV is not a variable name"; exit 1; }
+          export "$BENCH_PROVIDER_ENV=$BENCH_PROVIDER_API_KEY"
+          unset BENCH_PROVIDER_API_KEY
+          set +e
+          node bench/run.mjs --model "$BENCH_MODEL" --budget-usd "$BENCH_BUDGET_USD" --budget-tokens "$BENCH_BUDGET_TOKENS" --timeout 600 --out "$RUNNER_TEMP/bench-results"
+          echo "code=$?" >> "$GITHUB_OUTPUT"
+          exit 0
+      - name: Compare with the baseline
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          if [ ! -f "$RUNNER_TEMP/bench-results/results.json" ]; then
+            echo "::error::The benchmark wrote no results.json (run exit code ${{ steps.bench.outputs.code }})."
+            exit 1
+          fi
+          set +e
+          node bench/compare.mjs "$RUNNER_TEMP/bench-results/results.json"
+          status=$?
+          cat "$RUNNER_TEMP/bench-results/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          exit $status
+      - name: Upload results
+        if: always() && steps.gate.outputs.run == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-results
+          path: |
+            ${{ runner.temp }}/bench-results/results.json
+            ${{ runner.temp }}/bench-results/summary.md
+            ${{ runner.temp }}/bench-results/comparison.json
+            ${{ runner.temp }}/bench-results/baseline.candidate.json
+            ${{ runner.temp }}/bench-results/report.md
+          if-no-files-found: ignore
+          retention-days: 30

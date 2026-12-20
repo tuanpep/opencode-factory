@@ -1,0 +1,87 @@
+{
+  "chip": {
+    "locked": "Approvals locked",
+    "unlocked": "Unlocked {minutes} min",
+    "detached": "Approvals unlocked",
+    "off": "Approvals off"
+  },
+  "chipLabel": "Approvals",
+  "unlock": {
+    "title": "Unlock approvals",
+    "code": "Code from the factory serve terminal",
+    "placeholder": "8 characters",
+    "submit": "Unlock",
+    "remaining": "{remaining, plural, one {# attempt left} other {# attempts left}}",
+    "wait": "Try again in {seconds} s."
+  },
+  "off": {
+    "title": "Approvals are off",
+    "hint": "Start factory serve at an interactive terminal:",
+    "fallback": "factory serve is not accepting approvals."
+  },
+  "session": {
+    "title": "Approvals unlocked",
+    "until": "The session ends after 15 idle minutes, about {minutes} min from now.",
+    "lock": "Lock now"
+  },
+  "detached": {
+    "title": "Session open in another tab",
+    "body": "This tab lost its key when the page reloaded. End the session, then unlock with the new code.",
+    "end": "End session"
+  },
+  "buttons": {
+    "approve": "Approve",
+    "reject": "Reject",
+    "group": "Decide {issue}",
+    "unlockFirst": "Unlock approvals first",
+    "runActive": "Run active, waits"
+  },
+  "decide": {
+    "titleApprove": "Approve {issue}",
+    "titleReject": "Reject {issue}",
+    "move": "{phase} to {to}",
+    "typeLabel": "Type {issue} to confirm",
+    "mismatch": "Type {issue} exactly.",
+    "note": "Note (optional)",
+    "noteTooLong": "The note is at most 1000 characters.",
+    "confirmApprove": "Approve",
+    "confirmReject": "Reject",
+    "cancel": "Cancel",
+    "close": "Close",
+    "channel": "Recorded as a console decision.",
+    "approved": "Approved from the console.",
+    "rejected": "Rejected from the console.",
+    "unlockAgain": "Unlock again"
+  },
+  "channel": {
+    "terminal": "Terminal",
+    "console": "Console",
+    "auto": "Auto",
+    "label": "Decided by: {channel}"
+  },
+  "error": {
+    "not_local": "Approvals work from the machine running factory serve only. Open the console there.",
+    "approvals_disabled": "Approvals are off. Start factory serve --approvals at an interactive terminal.",
+    "bad_request": "The request was not valid. Reload the page and try again.",
+    "bad_origin": "The request came from an origin factory serve does not accept. Open the console on its own address.",
+    "no_session": "Approvals are locked. Unlock them with the code on the factory serve terminal.",
+    "session_expired": "The approval session ended. Unlock again with the code on the factory serve terminal.",
+    "bad_csrf": "The session no longer matches this page. Unlock again.",
+    "issue_mismatch": "The typed issue ID does not match this approval.",
+    "no_approval": "This approval no longer exists.",
+    "already_decided": "This approval was already decided.",
+    "run_active": "A run for this issue is active. Decide after it ends.",
+    "rate_limited": "Too many requests. Try again in {seconds} s.",
+    "apply_failed": "The decision could not be applied. Check the factory serve terminal.",
+    "bad_code": "Wrong code.",
+    "code_expired": "The code expired. A new one is on the factory serve terminal.",
+    "locked_out": "Too many wrong codes. Try again in {seconds} s.",
+    "idempotency_mismatch": "That retry does not match the earlier decision. Close this dialog and decide again.",
+    "not_allowed": "The console refused that request.",
+    "no_token": "The console has no token for factory serve.",
+    "unreachable": "factory serve is not reachable.",
+    "unauthorized": "factory serve refused the console's token.",
+    "network": "The console server did not answer. Try again; the same decision is retried safely.",
+    "unknown": "Something went wrong."
+  }
+}

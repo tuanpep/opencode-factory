@@ -31,6 +31,7 @@ export const SEED_LIMIT = 200;
 
 export function ActivityList({ items }: { items: readonly ActivityItem[] }) {
   const t = useTranslations("Activity");
+  const approver = useTranslations("Approver");
   if (items.length === 0) return <Empty>{t("none")}</Empty>;
   return (
     <ListPanel>
@@ -62,6 +63,13 @@ export function ActivityList({ items }: { items: readonly ActivityItem[] }) {
                 <VariantBadge variant="brand">
                   {t(`actor_${item.actor}`)}
                 </VariantBadge>
+                {item.channel && (
+                  <VariantBadge variant="neutral">
+                    {approver(`channel.label`, {
+                      channel: approver(`channel.${item.channel}`),
+                    })}
+                  </VariantBadge>
+                )}
                 {item.issue && <IdLink href={item.href}>{item.issue}</IdLink>}
               </Group>
             </Stack>

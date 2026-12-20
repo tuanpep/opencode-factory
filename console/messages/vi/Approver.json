@@ -1,0 +1,87 @@
+{
+  "chip": {
+    "locked": "Duyệt đang khóa",
+    "unlocked": "Đã mở khóa {minutes} phút",
+    "detached": "Duyệt đã mở khóa",
+    "off": "Duyệt đang tắt"
+  },
+  "chipLabel": "Duyệt",
+  "unlock": {
+    "title": "Mở khóa duyệt",
+    "code": "Mã từ terminal của factory serve",
+    "placeholder": "8 ký tự",
+    "submit": "Mở khóa",
+    "remaining": "{remaining, plural, other {Còn # lần thử}}",
+    "wait": "Thử lại sau {seconds} giây."
+  },
+  "off": {
+    "title": "Duyệt đang tắt",
+    "hint": "Chạy factory serve tại một terminal tương tác:",
+    "fallback": "factory serve không nhận duyệt."
+  },
+  "session": {
+    "title": "Duyệt đã mở khóa",
+    "until": "Phiên kết thúc sau 15 phút không dùng, khoảng {minutes} phút nữa.",
+    "lock": "Khóa ngay"
+  },
+  "detached": {
+    "title": "Phiên đang mở ở tab khác",
+    "body": "Tab này mất khóa khi tải lại trang. Hãy kết thúc phiên rồi mở khóa bằng mã mới.",
+    "end": "Kết thúc phiên"
+  },
+  "buttons": {
+    "approve": "Duyệt",
+    "reject": "Từ chối",
+    "group": "Quyết định {issue}",
+    "unlockFirst": "Hãy mở khóa duyệt trước",
+    "runActive": "Đang chạy, chờ"
+  },
+  "decide": {
+    "titleApprove": "Duyệt {issue}",
+    "titleReject": "Từ chối {issue}",
+    "move": "{phase} sang {to}",
+    "typeLabel": "Gõ {issue} để xác nhận",
+    "mismatch": "Gõ đúng {issue}.",
+    "note": "Ghi chú (tùy chọn)",
+    "noteTooLong": "Ghi chú tối đa 1000 ký tự.",
+    "confirmApprove": "Duyệt",
+    "confirmReject": "Từ chối",
+    "cancel": "Hủy",
+    "close": "Đóng",
+    "channel": "Được ghi là quyết định từ console.",
+    "approved": "Đã duyệt từ console.",
+    "rejected": "Đã từ chối từ console.",
+    "unlockAgain": "Mở khóa lại"
+  },
+  "channel": {
+    "terminal": "Terminal",
+    "console": "Console",
+    "auto": "Tự động",
+    "label": "Quyết định qua: {channel}"
+  },
+  "error": {
+    "not_local": "Chỉ duyệt được trên máy đang chạy factory serve. Hãy mở console ở đó.",
+    "approvals_disabled": "Duyệt đang tắt. Chạy factory serve --approvals tại một terminal tương tác.",
+    "bad_request": "Yêu cầu không hợp lệ. Hãy tải lại trang và thử lại.",
+    "bad_origin": "Yêu cầu đến từ một origin mà factory serve không nhận. Hãy mở console bằng địa chỉ của nó.",
+    "no_session": "Duyệt đang khóa. Hãy mở khóa bằng mã trên terminal của factory serve.",
+    "session_expired": "Phiên duyệt đã kết thúc. Hãy mở khóa lại bằng mã trên terminal của factory serve.",
+    "bad_csrf": "Phiên không còn khớp với trang này. Hãy mở khóa lại.",
+    "issue_mismatch": "ID issue đã gõ không khớp với yêu cầu duyệt này.",
+    "no_approval": "Yêu cầu duyệt này không còn tồn tại.",
+    "already_decided": "Yêu cầu duyệt này đã được quyết định.",
+    "run_active": "Đang có lượt chạy cho issue này. Hãy quyết định sau khi nó kết thúc.",
+    "rate_limited": "Quá nhiều yêu cầu. Thử lại sau {seconds} giây.",
+    "apply_failed": "Không áp dụng được quyết định. Hãy xem terminal của factory serve.",
+    "bad_code": "Sai mã.",
+    "code_expired": "Mã đã hết hạn. Mã mới có trên terminal của factory serve.",
+    "locked_out": "Sai mã quá nhiều lần. Thử lại sau {seconds} giây.",
+    "idempotency_mismatch": "Lần thử lại này không khớp quyết định trước. Hãy đóng hộp thoại và quyết định lại.",
+    "not_allowed": "Console từ chối yêu cầu đó.",
+    "no_token": "Console không có token cho factory serve.",
+    "unreachable": "Không kết nối được factory serve.",
+    "unauthorized": "factory serve từ chối token của console.",
+    "network": "Máy chủ console không trả lời. Hãy thử lại; quyết định này được thử lại an toàn.",
+    "unknown": "Đã xảy ra lỗi."
+  }
+}

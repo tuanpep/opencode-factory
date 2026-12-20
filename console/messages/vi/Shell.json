@@ -2,6 +2,6 @@
   "soon": "Chưa xây dựng.",
   "lastEvent": "Sự kiện cuối",
   "noEvents": "Chưa có sự kiện",
-  "readOnly": "Chỉ đọc. Duyệt bằng factory approve trong terminal.",
+  "readOnly": "Quyết định tại đây sau khi mở khóa duyệt, hoặc bằng factory approve trong terminal.",
   "chords": "Đi tới: g rồi"
 }

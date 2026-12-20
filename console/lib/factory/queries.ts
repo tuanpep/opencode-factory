@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import type {
   ActiveRunsResponse,
+  ApproverResponse,
   BoardResponse,
   CapacityResponse,
   EpicResponse,
@@ -106,6 +107,17 @@ export function useCapacity() {
     queryFn: ({ signal }) =>
       getJson<CapacityResponse>(apiPath("capacity"), signal),
     ...options,
+  });
+}
+
+/** Whether approvals are on and whether this person has unlocked them. Never carries the code or the session secret. */
+export function useApproverInfo() {
+  return useQuery({
+    queryKey: keys.approver(),
+    queryFn: ({ signal }) =>
+      getJson<ApproverResponse>(apiPath("approver"), signal),
+    ...options,
+    refetchInterval: 15_000,
   });
 }
 

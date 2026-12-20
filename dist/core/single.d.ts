@@ -1,6 +1,7 @@
 import { type FactoryConfig, type ShipConfig } from './config.ts';
 import { type Gh, type GitNet, type ShipState } from './ship.ts';
 import { runCommand } from './stations.ts';
+import { type RunSlots } from './slots.ts';
 import { type BeadsClient, type BeadsIssue, type Clock } from './types.ts';
 import { type SingleState } from './single-state.ts';
 export interface SingleDeps {
@@ -8,6 +9,8 @@ export interface SingleDeps {
     gh?: Gh;
     gitNet?: GitNet;
     runCommand?: typeof runCommand;
+    /** The machine's run slots; tests pass their own pool. */
+    slots?: RunSlots;
     beads?: Pick<BeadsClient, 'show' | 'close'>;
     now?: Clock;
     log?: (line: string) => void;
