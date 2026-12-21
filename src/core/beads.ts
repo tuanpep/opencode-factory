@@ -206,6 +206,13 @@ export async function readBeadsIssuesAsync(directory: string, keys: string[]): P
   return found
 }
 
+/** Every issue, closed ones included, in one read without blocking the event loop. */
+export async function listBeadsIssuesAsync(directory: string): Promise<BeadsIssue[]> {
+  const data = await runBeadsRead(directory, ['list', '--all', '--limit', '0', '--brief', '--json', '--readonly', '--sandbox'])
+  if (!Array.isArray(data)) throw new Error('Beads returned an invalid issue list.')
+  return data as BeadsIssue[]
+}
+
 /** An epic's children, closed ones included, without blocking the event loop. */
 export async function listBeadsChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]> {
   const data = await runBeadsRead(directory, ['children', epic, '--json', '--readonly', '--sandbox'])

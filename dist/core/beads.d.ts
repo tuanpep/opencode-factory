@@ -40,6 +40,8 @@ export declare function readBeadsIssueAsync(directory: string, key: string): Pro
  * An unknown ID is left out of the map.
  */
 export declare function readBeadsIssuesAsync(directory: string, keys: string[]): Promise<Map<string, BeadsIssue>>;
+/** Every issue, closed ones included, in one read without blocking the event loop. */
+export declare function listBeadsIssuesAsync(directory: string): Promise<BeadsIssue[]>;
 /** An epic's children, closed ones included, without blocking the event loop. */
 export declare function listBeadsChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]>;
 /** The epic's ready descendants, without blocking the event loop. */

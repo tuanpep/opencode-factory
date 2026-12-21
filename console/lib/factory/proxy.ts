@@ -40,6 +40,7 @@ const ROUTES: Route[] = [
   { parts: ["health"], params: {} },
   { parts: ["board"], params: {} },
   { parts: ["epics"], params: {} },
+  { parts: ["open-epics"], params: {} },
   { parts: ["epics", issue], params: {} },
   { parts: ["epics", issue, "log"], params: {}, stream: true },
   { parts: ["issues", issue], params: {} },

@@ -107,7 +107,9 @@ export function StatusBadge({
     <Glyph
       size={14}
       aria-hidden
-      className={style.pulse ? "status-pulse" : undefined}
+      className={
+        style.spin ? "status-spin" : style.pulse ? "status-pulse" : undefined
+      }
     />
   );
   const faded = FADED_STATUS.has(status);

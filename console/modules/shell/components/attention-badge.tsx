@@ -164,6 +164,7 @@ function CountBadge({ link = true }: { link?: boolean }) {
     size: "sm" as const,
     "aria-label": t("count", { count }),
     "data-testid": "attention-count",
+    style: { flexShrink: 0 },
   };
   return link ? (
     <Badge component={Link} href="/" {...shared}>

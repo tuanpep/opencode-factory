@@ -40,7 +40,11 @@ function Panel() {
       <span data-testid="count">{events.length}</span>
       <span data-testid="last">{lastEventAt ?? "none"}</span>
       <QueryBoundary query={query as unknown as UseQueryResult<string>}>
-        {(data) => <p>{data}</p>}
+        {() => (
+          <QueryBoundary query={query as unknown as UseQueryResult<string>}>
+            {() => <p>panel body</p>}
+          </QueryBoundary>
+        )}
       </QueryBoundary>
     </>
   );
@@ -78,6 +82,8 @@ test("marks a panel stale once the stream is down for 30 seconds, and clears it 
   act(() => {
     vi.advanceTimersByTime(2_000);
   });
+  // Nested boundaries keep one marker for the panel, not one per query.
+  expect(screen.getAllByTestId("stale-marker")).toHaveLength(1);
   expect(screen.getByTestId("stale-marker")).toHaveTextContent(
     "Stale: live updates are down",
   );

@@ -13,9 +13,6 @@ import { Empty } from "@/modules/ui/components/query-boundary";
 import { filterCards, laneStats, swimlanes, type Phase } from "../lib/lanes";
 import { FlowCard } from "./flow-card";
 
-/** A lane's minimum width. */
-const COLUMN_WIDTH = 232;
-
 function Lane({
   phase,
   cards,
@@ -24,7 +21,6 @@ function Lane({
   filtering,
   showAge,
   oldest = false,
-  fill = false,
 }: {
   phase: Phase;
   cards: readonly Card[];
@@ -34,8 +30,6 @@ function Lane({
   showAge: boolean;
   /** This lane holds the longest-waiting card of the whole board. */
   oldest?: boolean;
-  /** Fill the board's height and scroll the cards inside the lane. */
-  fill?: boolean;
 }) {
   const t = useTranslations("Flow");
   const status = useTranslations("Status");
@@ -43,25 +37,20 @@ function Lane({
   return (
     <Box
       p="xs"
-      miw={COLUMN_WIDTH}
       bg="var(--antd-color-bg-inset)"
       style={{
-        // Lanes share the full width on large screens and scroll sideways below the minimum.
-        flex: `1 1 ${COLUMN_WIDTH}px`,
+        minWidth: 0,
+        minHeight: 0,
+        display: "flex",
+        flexDirection: "column",
         borderRadius: "var(--mantine-radius-md)",
-        ...(fill && {
-          display: "flex",
-          flexDirection: "column",
-          maxHeight: "100%",
-          minHeight: 0,
-        }),
       }}
       role="group"
       aria-label={status(phase)}
       data-lane={phase}
     >
-      <Stack gap="xs" {...(fill && { flex: 1, mih: 0 })}>
-        <Group gap={6} wrap="nowrap" px={4} style={{ flexShrink: 0 }}>
+      <Stack gap="xs" flex={1} mih={0}>
+        <Group gap={6} wrap="wrap" px={4} style={{ flexShrink: 0 }}>
           <Title order={3} size="xs" fw={600}>
             {status(phase)}
           </Title>
@@ -72,6 +61,7 @@ function Lane({
               ml="auto"
               c={oldest ? variantText("warning") : "dimmed"}
               fw={oldest ? 600 : undefined}
+              style={{ whiteSpace: "nowrap" }}
               data-testid="oldest-age"
               data-oldest={oldest || undefined}
             >
@@ -89,15 +79,13 @@ function Lane({
             m={0}
             style={{
               listStyle: "none",
-              ...(fill && {
-                flex: 1,
-                minHeight: 0,
-                overflowY: "auto",
-                overscrollBehavior: "contain",
-              }),
+              flex: 1,
+              minHeight: 0,
+              overflowY: "auto",
+              overscrollBehavior: "contain",
             }}
-            tabIndex={fill ? 0 : undefined}
-            aria-label={fill ? status(phase) : undefined}
+            tabIndex={0}
+            aria-label={status(phase)}
           >
             {cards.map((card) => (
               <FlowCard
@@ -157,26 +145,19 @@ export function FlowLanes({
 
   if (!groupByEpic) {
     return (
-      <Box
-        flex={1}
-        mih={0}
-        style={{ overflowX: "auto", overflowY: "hidden", paddingBottom: 6 }}
-      >
-        <Group gap="sm" align="flex-start" wrap="nowrap" h="100%">
-          {phases.map((phase) => (
-            <Lane
-              key={phase}
-              fill
-              phase={phase}
-              cards={filtered[phase] ?? []}
-              now={now}
-              running={running}
-              filtering={filtering}
-              showAge
-              oldest={phase === oldestPhase}
-            />
-          ))}
-        </Group>
+      <Box className="flow-lanes">
+        {phases.map((phase) => (
+          <Lane
+            key={phase}
+            phase={phase}
+            cards={filtered[phase] ?? []}
+            now={now}
+            running={running}
+            filtering={filtering}
+            showAge
+            oldest={phase === oldestPhase}
+          />
+        ))}
       </Box>
     );
   }
@@ -184,14 +165,16 @@ export function FlowLanes({
   const lanes = swimlanes(filtered, epics, phases);
   if (lanes.length === 0) return <Empty>{t("emptyNoMatch")}</Empty>;
   return (
-    <Stack gap="md">
+    <Stack gap="md" flex={1} mih={0}>
       {lanes.map((lane) => (
         <Stack
           key={lane.epic || "none"}
           gap="xs"
+          flex={1}
+          mih={0}
           data-swimlane={lane.epic || "none"}
         >
-          <Group gap="sm" wrap="wrap">
+          <Group gap="sm" wrap="wrap" style={{ flexShrink: 0 }}>
             {lane.epic ? (
               <IdLink href={`/epics/${lane.epic}`}>{lane.epic}</IdLink>
             ) : (
@@ -199,23 +182,25 @@ export function FlowLanes({
                 {t("noEpic")}
               </Text>
             )}
-            {lane.title && <Text size="sm">{lane.title}</Text>}
+            {lane.title && (
+              <Text size="sm" lineClamp={1} title={lane.title}>
+                {lane.title}
+              </Text>
+            )}
             <Count value={lane.total} />
           </Group>
-          <Box style={{ overflowX: "auto", paddingBottom: 6 }}>
-            <Group gap="sm" align="flex-start" wrap="nowrap">
-              {phases.map((phase) => (
-                <Lane
-                  key={phase}
-                  phase={phase}
-                  cards={lane.columns[phase] ?? []}
-                  now={now}
-                  running={running}
-                  filtering={filtering}
-                  showAge={false}
-                />
-              ))}
-            </Group>
+          <Box className="flow-lanes">
+            {phases.map((phase) => (
+              <Lane
+                key={phase}
+                phase={phase}
+                cards={lane.columns[phase] ?? []}
+                now={now}
+                running={running}
+                filtering={filtering}
+                showAge={false}
+              />
+            ))}
           </Box>
         </Stack>
       ))}

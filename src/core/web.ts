@@ -11,7 +11,7 @@ import { decideApproval } from './board.ts'
 import { isIssueID } from './beads.ts'
 import type { FactoryConfig } from './config.ts'
 import { collectBoard, type Board } from './daemon.ts'
-import { cachedBeads, collectCapacity, collectEpic, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.ts'
+import { cachedBeads, collectCapacity, collectEpic, collectIssue, collectOpenEpics, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.ts'
 import { readActiveRuns, readRuns } from './runner.ts'
 import { parseSince, readStats } from './stats.ts'
 import { readRunTrace } from './trace.ts'
@@ -279,6 +279,9 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
           if (parts.length !== 1) break
           if (openStreams() >= MAX_STREAMS) return fail(503, 'Too many open streams.')
           return v1Stream(request, response, url)
+        case 'open-epics':
+          if (parts.length !== 1) break
+          return json(200, await collectOpenEpics(directory, deps))
         case 'epics': {
           if (parts.length === 1) return json(200, epicSummaries(directory))
           const id = idOf(parts[1])

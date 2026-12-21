@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- Factory Console: Flow lists the open epics, including ones still waiting for `factory auto`, with their state (queued, running, stopped, or waiting), open and total child counts, and a link to each epic's wave view. It reads the new read-only `GET /api/v1/open-epics` route, which reads the Beads epics in one list call and joins them with the epic automation states.
+
+### Changed
+
+- Factory Console: a running status spins its loader glyph in a badge, while live dots and active timeline bars pulse. Active run status uses one vocabulary on Now, Runs, run detail, and epic nodes, so a blocked run reads `Permission wait` and a retrying run reads `Transient failure` everywhere.
+- Factory Console: live updates refresh an open epic page on phase moves, approvals, run lifecycle, permission, and retry events, and refresh the Flow board when a run ends. Nested panels show one stale marker, and the Now status bar marks itself stale while the stream is down.
+- Factory Console: while a child run (including a pull request fix child) is active, Needs you no longer flags its epic as stopped or its pull request as failed, the Now Epic panel drops the stopped badge, and the status bar counts the epic as running rather than stopped.
+- Factory Console: long issue and epic titles clamp to two lines in cards and headers (one line in compact lists), and Flow scrolls inside each lane and the open-epics list instead of the page or a wrapping container.
+
 ## 0.17.1
 
 ### Fixed

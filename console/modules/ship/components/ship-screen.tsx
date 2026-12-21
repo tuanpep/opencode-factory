@@ -49,11 +49,18 @@ export function ShipCard({ row }: { row: ShipRow }) {
       data-epic={row.epic}
     >
       <Stack gap="sm">
-        <Group gap="sm" wrap="wrap" justify="space-between">
-          <Group gap="sm" wrap="wrap">
+        <Group gap="sm" wrap="wrap" justify="space-between" align="flex-start">
+          <Stack gap={2} style={{ minWidth: 0 }}>
             <IdLink href={`/epics/${row.epic}`}>{row.epic}</IdLink>
-            <Text size="sm">{row.title}</Text>
-          </Group>
+            <Text
+              size="sm"
+              lineClamp={2}
+              title={row.title}
+              style={{ overflowWrap: "anywhere" }}
+            >
+              {row.title}
+            </Text>
+          </Stack>
           <Group gap="xs" wrap="wrap">
             <StatusBadge status={shipStatus(ship)} />
             <Badge variant="light" color="gray" data-testid="ship-status">

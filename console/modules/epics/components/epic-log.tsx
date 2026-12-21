@@ -15,7 +15,12 @@ export function EpicLog({ epic }: { epic: string }) {
       <Text size="sm" c="dimmed" role="status">
         {t(`log_${state}`)}
       </Text>
-      <ScrollArea type="auto" offsetScrollbars mah={320}>
+      <ScrollArea
+        type="auto"
+        offsetScrollbars
+        overscrollBehavior="contain"
+        mah={320}
+      >
         <Paper
           component="pre"
           p="md"

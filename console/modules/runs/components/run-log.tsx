@@ -61,6 +61,7 @@ export function RunLog({ run, fill }: { run: string; fill?: boolean }) {
       <ScrollArea
         type="auto"
         offsetScrollbars
+        overscrollBehavior="contain"
         flex={fill ? 1 : undefined}
         mih={fill ? 160 : undefined}
         mah={fill ? undefined : 520}

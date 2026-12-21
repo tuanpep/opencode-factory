@@ -4,12 +4,24 @@
   }
 }
 
+@keyframes factory-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .status-pulse {
   animation: factory-pulse 1.6s ease-in-out infinite;
 }
 
+.status-spin {
+  animation: factory-spin 1s linear infinite;
+  transform-origin: center;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .status-pulse {
+  .status-pulse,
+  .status-spin {
     animation: none;
   }
 }

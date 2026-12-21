@@ -180,6 +180,55 @@ const depsOf = (issue: BeadsIssue): string[] =>
     .filter((dep: { type?: unknown; depends_on_id?: unknown }) => dep?.type === 'blocks' && typeof dep.depends_on_id === 'string')
     .map((dep: { depends_on_id: string }) => dep.depends_on_id)
 
+export interface OpenEpic {
+  id: string
+  title: string
+  priority: number
+  status: string
+  /** Open (not closed) child issues. */
+  openChildren: number
+  totalChildren: number
+  /** True once `factory auto` has a state file for the epic. */
+  started: boolean
+  running: boolean
+  stopped: boolean
+}
+
+/** Open Beads epics, with child counts and whether Factory has started them. Uses one `bd list` read. */
+export async function collectOpenEpics(directory: string, deps: MonitorDeps = {}): Promise<OpenEpic[]> {
+  const beads = deps.beads ?? realAutoBeads
+  if (!beads.list) throw new Error('Beads list is unavailable.')
+  const issues = await beads.list(directory)
+  const summaries = new Map(epicSummaries(directory).map((summary) => [summary.state.epic, summary]))
+  const counts = new Map<string, { open: number; total: number }>()
+  for (const issue of issues) {
+    const parent = typeof issue.parent === 'string' ? issue.parent : undefined
+    if (!parent || issue.issue_type === 'epic') continue
+    const count = counts.get(parent) ?? { open: 0, total: 0 }
+    count.total += 1
+    if (issue.status !== 'closed') count.open += 1
+    counts.set(parent, count)
+  }
+  return issues
+    .filter((issue) => issue.issue_type === 'epic' && issue.status !== 'closed')
+    .map((issue) => {
+      const summary = summaries.get(issue.id)
+      const count = counts.get(issue.id) ?? { open: 0, total: 0 }
+      return {
+        id: issue.id,
+        title: issue.title ?? summary?.state.title ?? '',
+        priority: typeof issue.priority === 'number' ? issue.priority : 2,
+        status: issue.status ?? 'open',
+        openChildren: count.open,
+        totalChildren: count.total,
+        started: summary !== undefined,
+        running: summary?.running ?? false,
+        stopped: summary?.stopped ?? false,
+      }
+    })
+    .sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id))
+}
+
 export async function collectEpic(directory: string, epic: string, deps: MonitorDeps = {}): Promise<EpicView> {
   const beads = deps.beads ?? realAutoBeads
   const state = readAutoState(directory, epic)
@@ -403,6 +452,7 @@ export function cachedBeads(base: AutoBeads, ttlMs = 3000, now: () => number = D
     swarm: read('swarm', base.swarm.bind(base)),
     ready: read('ready', base.ready.bind(base)),
     ...(base.showMany ? { showMany: read('showMany', base.showMany.bind(base)) } : {}),
+    ...(base.list ? { list: read('list', base.list.bind(base)) } : {}),
     isReady: base.isReady.bind(base),
     claim: write(base.claim.bind(base)),
     claimAs: write(base.claimAs.bind(base)),

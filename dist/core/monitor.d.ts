@@ -66,6 +66,21 @@ export interface EpicView {
     shippingPending: boolean;
     problems: string[];
 }
+export interface OpenEpic {
+    id: string;
+    title: string;
+    priority: number;
+    status: string;
+    /** Open (not closed) child issues. */
+    openChildren: number;
+    totalChildren: number;
+    /** True once `factory auto` has a state file for the epic. */
+    started: boolean;
+    running: boolean;
+    stopped: boolean;
+}
+/** Open Beads epics, with child counts and whether Factory has started them. Uses one `bd list` read. */
+export declare function collectOpenEpics(directory: string, deps?: MonitorDeps): Promise<OpenEpic[]>;
 export declare function collectEpic(directory: string, epic: string, deps?: MonitorDeps): Promise<EpicView>;
 export interface IssueView {
     id: string;

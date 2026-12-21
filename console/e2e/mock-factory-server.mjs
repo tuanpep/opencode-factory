@@ -174,6 +174,30 @@ const epicSummary = {
   planned: 2,
   stopped: true,
 };
+const openEpics = [
+  {
+    id: "bd-100",
+    title: "Console epic",
+    priority: 2,
+    status: "open",
+    openChildren: 1,
+    totalChildren: 2,
+    started: true,
+    running: false,
+    stopped: true,
+  },
+  {
+    id: "bd-200",
+    title: "Queued epic",
+    priority: 1,
+    status: "open",
+    openChildren: 2,
+    totalChildren: 3,
+    started: false,
+    running: false,
+    stopped: false,
+  },
+];
 const epicView = {
   epic: "bd-100",
   title: "Console epic",
@@ -487,6 +511,7 @@ const server = createServer((request, response) => {
       stats(url.searchParams.get("by") === "day" ? "day" : "phase"),
     );
   if (a === "events") return json(response, events);
+  if (a === "open-epics") return json(response, openEpics);
   if (a === "epics" && !b) return json(response, [epicSummary]);
   if (a === "epics" && b === "bd-100" && c === "log")
     return sse(response, ["wave 1 started\n"]);

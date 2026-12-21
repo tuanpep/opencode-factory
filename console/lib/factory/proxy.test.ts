@@ -28,6 +28,9 @@ describe("resolveUpstream", () => {
     ).toBe(true);
     expect(resolveUpstream(["stream"], q())?.stream).toBe(true);
     expect(resolveUpstream(["capacity"], q())?.path).toBe("/api/v1/capacity");
+    expect(resolveUpstream(["open-epics"], q())?.path).toBe(
+      "/api/v1/open-epics",
+    );
     expect(resolveUpstream(["stats"], q("since=7d&by=day"))).toMatchObject({
       path: "/api/v1/stats",
       search: "?since=7d&by=day",

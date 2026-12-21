@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { claimBeadsIssueAs, createBeadsChild, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync, type NewChild, type SwarmPlan } from '../beads.ts'
+import { claimBeadsIssueAs, createBeadsChild, listBeadsChildrenAsync, listBeadsIssuesAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync, type NewChild, type SwarmPlan } from '../beads.ts'
 import { type FactoryConfig, type ShipConfig } from '../config.ts'
 import { describeRunSlots, type RunSlots } from '../slots.ts'
 import { isAbsolute } from '../git.ts'
@@ -95,6 +95,8 @@ export interface AutoBeads extends BeadsClient {
   swarm(directory: string, epic: string): MaybePromise<SwarmPlan>
   /** Many issues in one read, for the board. Optional: without it, callers fall back to show per issue. */
   showMany?(directory: string, keys: string[]): MaybePromise<Map<string, BeadsIssue>>
+  /** Every issue, closed included, for the open-epic queue. */
+  list?(directory: string): MaybePromise<BeadsIssue[]>
   reopen(directory: string, key: string, reason: string): MaybePromise<void>
   /** Creates a task under the epic and returns its id: the child a ship fix round builds. Without it, rounds wait for a person. */
   create?(directory: string, input: NewChild): MaybePromise<string>
@@ -102,7 +104,7 @@ export interface AutoBeads extends BeadsClient {
 
 // Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
 export const realAutoBeads: AutoBeads = {
-  ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, create: createBeadsChild,
+  ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, list: listBeadsIssuesAsync, create: createBeadsChild,
 }
 
 export type Log = (line: string) => void

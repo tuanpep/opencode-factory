@@ -24,6 +24,7 @@ import { FLOW_GROUPS, flowSearchParams } from "../lib/search-params";
 import type { Phase } from "../lib/lanes";
 import { CumulativeFlow } from "./cumulative-flow";
 import { FlowLanes } from "./flow-lanes";
+import { OpenEpics } from "./open-epics";
 
 export function FlowScreen() {
   const t = useTranslations("Flow");
@@ -55,8 +56,8 @@ export function FlowScreen() {
   return (
     <PageLayout
       title={t("title")}
-      // By phase, the page stays put and each lane scrolls its own cards. Epic swimlanes stack, so the page scrolls.
-      body={params.group === "epic" ? "scroll" : "fixed"}
+      // The lane board scrolls inside its own area; the page header and filters stay put.
+      body="fixed"
       sub={
         open !== undefined ? (
           <span>{t("openCount", { count: open })}</span>
@@ -126,6 +127,7 @@ export function FlowScreen() {
                 </List>
               </Alert>
             )}
+            <OpenEpics />
             <FlowLanes
               columns={data.columns}
               phases={phases}

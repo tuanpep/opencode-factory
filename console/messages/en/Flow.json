@@ -16,6 +16,11 @@
   "attempts": "{count, plural, one {# attempt} other {# attempts}}",
   "running": "Agent working",
   "problems": "Some issues could not be read",
+  "openEpics": {
+    "title": "Open epics",
+    "empty": "No open epics.",
+    "children": "{open} open of {total, plural, one {# child} other {# children}}"
+  },
   "cfd": {
     "title": "Cumulative flow",
     "empty": "No flow recorded in this range."

@@ -16,6 +16,11 @@
   "attempts": "{count} lần thử",
   "running": "Agent đang làm",
   "problems": "Không đọc được một số issue",
+  "openEpics": {
+    "title": "Epic đang mở",
+    "empty": "Không có epic đang mở.",
+    "children": "{open}/{total} issue con đang mở"
+  },
   "cfd": {
     "title": "Luồng tích lũy",
     "empty": "Không có dữ liệu luồng trong khoảng này."

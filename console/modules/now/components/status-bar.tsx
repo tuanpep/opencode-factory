@@ -3,10 +3,15 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { CapacityResponse } from "opencode-factory/api";
 
-import { ErrorNotice, Loading } from "@/modules/ui/components/query-boundary";
+import { useStale } from "@/lib/factory/live";
+import {
+  ErrorNotice,
+  Loading,
+  StaleMarker,
+} from "@/modules/ui/components/query-boundary";
 
 import type { Today } from "../lib/today";
-import { CapacityStrip } from "./capacity-strip";
+import { CapacityStrip, type EpicCounts } from "./capacity-strip";
 import { TodayRow } from "./today-row";
 
 /**
@@ -17,17 +22,22 @@ export function StatusBar({
   capacity,
   stats,
   today,
+  epics,
 }: {
   capacity: UseQueryResult<CapacityResponse>;
   stats: UseQueryResult<unknown>;
   today: Today | undefined;
+  epics?: EpicCounts | undefined;
 }) {
+  const stale = useStale();
   const failed = [capacity, stats].filter((query) => query.isError);
   const loading =
     (!capacity.isError && !capacity.data) || (!stats.isError && !today);
   return (
     <div className="panel status-bar" data-testid="status-bar">
-      {capacity.data && <CapacityStrip capacity={capacity.data} />}
+      {capacity.data && (
+        <CapacityStrip capacity={capacity.data} epics={epics} />
+      )}
       {today && <TodayRow today={today} />}
       {loading && <Loading inline />}
       {failed.length > 0 && (
@@ -38,6 +48,11 @@ export function StatusBar({
             for (const query of failed) void query.refetch();
           }}
         />
+      )}
+      {stale && (
+        <div className="status-seg">
+          <StaleMarker />
+        </div>
       )}
     </div>
   );

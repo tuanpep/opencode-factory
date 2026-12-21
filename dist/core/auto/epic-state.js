@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { claimBeadsIssueAs, createBeadsChild, listBeadsChildrenAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync } from '../beads.js';
+import { claimBeadsIssueAs, createBeadsChild, listBeadsChildrenAsync, listBeadsIssuesAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync } from '../beads.js';
 import {} from '../config.js';
 import { describeRunSlots } from '../slots.js';
 import { isAbsolute } from '../git.js';
@@ -12,7 +12,7 @@ import { factoryStatePath } from '../state.js';
 import { errorCode } from '../types.js';
 // Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
 export const realAutoBeads = {
-    ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, create: createBeadsChild,
+    ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, list: listBeadsIssuesAsync, create: createBeadsChild,
 };
 export const AUTO_AGENT = 'factory-auto';
 /** Failed scheduler passes in a row, with nothing running, before the run gives up and waits for a person. */

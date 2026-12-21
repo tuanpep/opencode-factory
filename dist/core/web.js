@@ -10,7 +10,7 @@ import { autoLogPath, autoRunning, readAutoStates, realAutoBeads } from './auto.
 import { decideApproval } from './board.js';
 import { isIssueID } from './beads.js';
 import { collectBoard } from './daemon.js';
-import { cachedBeads, collectCapacity, collectEpic, collectIssue, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
+import { cachedBeads, collectCapacity, collectEpic, collectIssue, collectOpenEpics, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { readActiveRuns, readRuns } from './runner.js';
 import { parseSince, readStats } from './stats.js';
 import { readRunTrace } from './trace.js';
@@ -248,6 +248,10 @@ export function createApiServer(directory, { port = 4477, portAttempts = 1, host
                     if (openStreams() >= MAX_STREAMS)
                         return fail(503, 'Too many open streams.');
                     return v1Stream(request, response, url);
+                case 'open-epics':
+                    if (parts.length !== 1)
+                        break;
+                    return json(200, await collectOpenEpics(directory, deps));
                 case 'epics': {
                     if (parts.length === 1)
                         return json(200, epicSummaries(directory));

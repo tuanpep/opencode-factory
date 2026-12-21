@@ -178,6 +178,52 @@ describe("rankAttention", () => {
     });
   });
 
+  it("does not flag a stopped epic while one of its children is running", () => {
+    const summary = epic("e1", {
+      stopped: true,
+      children: [child("bd-2"), child("bd-3")],
+    });
+    expect(
+      rankAttention({
+        runs: [run({ id: "r1", issue: "bd-2" })],
+        epics: [summary],
+      }),
+    ).toEqual([]);
+    // A run from another epic leaves the stopped epic flagged.
+    const [item] = rankAttention({
+      runs: [run({ id: "r2", issue: "other" })],
+      epics: [summary],
+    });
+    expect(item?.kind).toBe("epic-stopped");
+  });
+
+  it("does not flag a pull request whose fix child is running", () => {
+    const conflict = {
+      status: "fixing" as const,
+      checks: "failing" as const,
+      failing: [{ name: "build" }],
+      conflict: true,
+      fixIssue: "bd-303.9",
+    };
+    expect(rankAttention({ epics: [epic("e1", { ship: conflict })] })).toEqual(
+      [],
+    );
+    // Also while the ship state still names the open conflict and the fix run is active.
+    const open = { ...conflict, status: "open" as const };
+    expect(
+      rankAttention({
+        runs: [run({ id: "r1", issue: "bd-303.9" })],
+        epics: [
+          epic("e1", {
+            ship: open,
+            stopped: true,
+            children: [child("bd-303.9")],
+          }),
+        ],
+      }),
+    ).toEqual([]);
+  });
+
   it("orders pending approvals oldest first and ignores decided ones", () => {
     const decided = { ...approval("a0", "bd-9", ago(500)), status: "approved" };
     const items = rankAttention({

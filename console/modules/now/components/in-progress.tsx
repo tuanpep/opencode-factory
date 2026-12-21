@@ -80,15 +80,27 @@ function EpicBlock({ progress }: { progress: EpicProgress }) {
       data-testid="progress-epic"
       data-epic={progress.epic}
     >
-      <Group justify="space-between" wrap="nowrap" gap="xs">
-        <Group gap="xs" wrap="nowrap" style={{ minWidth: 0 }}>
-          <IdLink href={`/epics/${progress.epic}`}>{progress.epic}</IdLink>
-          <Text size="sm" className="truncate" title={progress.title}>
+      <Group justify="space-between" wrap="nowrap" gap="xs" align="flex-start">
+        <Stack gap={2} style={{ minWidth: 0 }}>
+          <Group gap="xs" wrap="wrap">
+            <IdLink href={`/epics/${progress.epic}`}>{progress.epic}</IdLink>
+            {progress.stopped && <StatusBadge status="stopped" />}
+          </Group>
+          <Text
+            size="sm"
+            title={progress.title}
+            lineClamp={2}
+            style={{ overflowWrap: "anywhere" }}
+          >
             {progress.title}
           </Text>
-          {progress.stopped && <StatusBadge status="stopped" />}
-        </Group>
-        <Text size="xs" fw={600} className="tnum" style={{ flexShrink: 0 }}>
+        </Stack>
+        <Text
+          size="xs"
+          fw={600}
+          className="tnum"
+          style={{ flexShrink: 0, whiteSpace: "nowrap" }}
+        >
           {t("landed", { landed: progress.landed, total: progress.total })}
         </Text>
       </Group>

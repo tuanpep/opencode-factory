@@ -146,7 +146,7 @@ const diffLineStyle: Record<string, { bg?: string; c?: string; fw?: number }> =
 
 function DiffBlock({ text }: { text: string }) {
   return (
-    <ScrollArea mah={720}>
+    <ScrollArea overscrollBehavior="contain" mah={720}>
       <Paper
         withBorder
         p={0}
@@ -182,7 +182,7 @@ function PlanContent({ text }: { text: string | undefined }) {
   const t = useTranslations("Issue");
   if (!text) return <Empty>{t("none")}</Empty>;
   return (
-    <ScrollArea mah={520}>
+    <ScrollArea overscrollBehavior="contain" mah={520}>
       <Code block tabIndex={0}>
         {text}
       </Code>
@@ -208,6 +208,7 @@ export function IssueDetails({ view }: { view: IssueView }) {
   return (
     <PageLayout
       breadcrumbs={<DetailBreadcrumbs section="issues" id={view.id} />}
+      titleLines={2}
       title={
         <>
           <Text span ff="monospace" fz="0.85em" fw={600}>

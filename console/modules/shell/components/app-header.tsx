@@ -60,7 +60,7 @@ export function PaletteTrigger() {
       <Button
         variant="default"
         size="compact-sm"
-        visibleFrom="sm"
+        visibleFrom="md"
         c="dimmed"
         fw={400}
         leftSection={<IconSearch size={14} />}
@@ -71,7 +71,7 @@ export function PaletteTrigger() {
       </Button>
       <ActionIcon
         variant="default"
-        hiddenFrom="sm"
+        hiddenFrom="md"
         aria-label={t("jump")}
         onClick={() => openCommandPalette()}
       >

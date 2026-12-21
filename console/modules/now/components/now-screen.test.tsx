@@ -204,6 +204,52 @@ test("marks a run slow past p90 in the running table", async () => {
   expect(row).toHaveAttribute("data-pace", "slow");
 });
 
+test("an active fix child clears stopped and ship attention", async () => {
+  const run = activeRuns[0] as RunHealth;
+  const [summary] = epics;
+  if (!summary) throw new Error("fixture");
+  const fix = {
+    ...(summary.state.children["bd-101"] as NonNullable<
+      (typeof summary.state.children)[string]
+    >),
+    issue: "bd-3",
+    hold: undefined,
+    holdKind: undefined,
+  };
+  const owning = {
+    ...summary,
+    stopped: true,
+    state: {
+      ...summary.state,
+      planned: ["bd-3"],
+      children: { "bd-3": fix },
+      ship: {
+        status: "fixing",
+        checks: "failing",
+        failing: [{ name: "build" }],
+        conflict: true,
+        fixIssue: "bd-3",
+      },
+    },
+  };
+  mockFactory({
+    ...empty,
+    "runs/active": [{ ...run, stuck: undefined }],
+    epics: [owning],
+    "stats?since=7d&by=phase": statsByPhase,
+    [`runs/${run.id}/trace`]: trace,
+  });
+  render(<NowScreen />);
+  expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
+  expect(screen.queryByText(/stopped/i)).toBeNull();
+  expect(screen.queryByText("Failed")).toBeNull();
+  const card = await screen.findByTestId("progress-epic");
+  expect(within(card).queryByText("Stopped")).toBeNull();
+  expect(document.querySelector('[data-capacity="epics"]')).toHaveTextContent(
+    "1 running of 1",
+  );
+});
+
 test("says once that an older factory serve lacks capacity and stats, and shows the rest", async () => {
   const inner = mockFactory(empty);
   // factory serve answers a bare "Not found." for an API path it does not have.

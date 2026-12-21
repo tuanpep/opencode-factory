@@ -109,6 +109,43 @@ export function epicSummaries(directory) {
 const depsOf = (issue) => (Array.isArray(issue.dependencies) ? issue.dependencies : [])
     .filter((dep) => dep?.type === 'blocks' && typeof dep.depends_on_id === 'string')
     .map((dep) => dep.depends_on_id);
+/** Open Beads epics, with child counts and whether Factory has started them. Uses one `bd list` read. */
+export async function collectOpenEpics(directory, deps = {}) {
+    const beads = deps.beads ?? realAutoBeads;
+    if (!beads.list)
+        throw new Error('Beads list is unavailable.');
+    const issues = await beads.list(directory);
+    const summaries = new Map(epicSummaries(directory).map((summary) => [summary.state.epic, summary]));
+    const counts = new Map();
+    for (const issue of issues) {
+        const parent = typeof issue.parent === 'string' ? issue.parent : undefined;
+        if (!parent || issue.issue_type === 'epic')
+            continue;
+        const count = counts.get(parent) ?? { open: 0, total: 0 };
+        count.total += 1;
+        if (issue.status !== 'closed')
+            count.open += 1;
+        counts.set(parent, count);
+    }
+    return issues
+        .filter((issue) => issue.issue_type === 'epic' && issue.status !== 'closed')
+        .map((issue) => {
+        const summary = summaries.get(issue.id);
+        const count = counts.get(issue.id) ?? { open: 0, total: 0 };
+        return {
+            id: issue.id,
+            title: issue.title ?? summary?.state.title ?? '',
+            priority: typeof issue.priority === 'number' ? issue.priority : 2,
+            status: issue.status ?? 'open',
+            openChildren: count.open,
+            totalChildren: count.total,
+            started: summary !== undefined,
+            running: summary?.running ?? false,
+            stopped: summary?.stopped ?? false,
+        };
+    })
+        .sort((a, b) => a.priority - b.priority || a.id.localeCompare(b.id));
+}
 export async function collectEpic(directory, epic, deps = {}) {
     const beads = deps.beads ?? realAutoBeads;
     const state = readAutoState(directory, epic);
@@ -321,6 +358,7 @@ export function cachedBeads(base, ttlMs = 3000, now = Date.now) {
         swarm: read('swarm', base.swarm.bind(base)),
         ready: read('ready', base.ready.bind(base)),
         ...(base.showMany ? { showMany: read('showMany', base.showMany.bind(base)) } : {}),
+        ...(base.list ? { list: read('list', base.list.bind(base)) } : {}),
         isReady: base.isReady.bind(base),
         claim: write(base.claim.bind(base)),
         claimAs: write(base.claimAs.bind(base)),

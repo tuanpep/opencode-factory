@@ -31,13 +31,14 @@ export const COUNT_BADGE_COLOR = "gray";
 
 /**
  * Color and shape of each Factory status. The shape (icon) carries the meaning
- * for people who cannot tell the colors apart; `running` also pulses.
+ * for people who cannot tell the colors apart; `running` spins in a badge and
+ * pulses as a dot or bar.
  */
 export const STATUS_STYLE: Record<
   FactoryStatus,
-  { color: string; icon: StatusIcon; pulse?: boolean }
+  { color: string; icon: StatusIcon; pulse?: boolean; spin?: boolean }
 > = {
-  running: { color: "blue", icon: "loader", pulse: true },
+  running: { color: "blue", icon: "loader", pulse: true, spin: true },
   awaiting: { color: "orange", icon: "user-question" },
   held: { color: "orange", icon: "pause" },
   "held-retrying": { color: "gray", icon: "refresh" },

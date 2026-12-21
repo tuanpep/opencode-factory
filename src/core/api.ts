@@ -1,7 +1,7 @@
 import type { RunActivity } from './activity.ts'
 import type { AutoState, ChildState } from './auto.ts'
 import type { Board, Card } from './daemon.ts'
-import type { Capacity, CapacityHolder, EpicSummary, EpicView, IssueView, RunHealth } from './monitor.ts'
+import type { Capacity, CapacityHolder, EpicSummary, EpicView, IssueView, OpenEpic, RunHealth } from './monitor.ts'
 import type { ActiveRun } from './runner.ts'
 import type { ShipState } from './ship.ts'
 import type { Gate, GateWait, RunCounts, Stats, StatsBy, StatsGroup } from './stats.ts'
@@ -13,7 +13,7 @@ import type { Approval, FactoryEvent, RunRecord } from './types.ts'
 
 export const API_VERSION = 1
 
-export type { Gate, GateWait, RunCounts, StatsBy, StatsGroup, CapacityHolder, ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, RunActivity, RunHealth, RunRecord, ShipState, SpanKind, SpanStatus, TraceSpan }
+export type { Gate, GateWait, RunCounts, StatsBy, StatsGroup, CapacityHolder, ActiveRun, Approval, AutoState, Board, Card, ChildState, EpicSummary, EpicView, FactoryEvent, IssueView, OpenEpic, RunActivity, RunHealth, RunRecord, ShipState, SpanKind, SpanStatus, TraceSpan }
 
 /** GET /api/v1/health */
 export interface HealthResponse {
@@ -79,6 +79,8 @@ export type ActiveRunsResponse = RunHealth[]
 /** Newest first. */
 export type RunsResponse = RunRecord[]
 export type EpicsResponse = EpicSummary[]
+/** GET /api/v1/open-epics: open Beads epics with child counts and whether Factory has started them. */
+export type OpenEpicsResponse = OpenEpic[]
 export type EpicResponse = EpicView
 export type IssueResponse = IssueView
 /** GET /api/v1/runs/{id}/trace: the run's model steps and tool calls as spans, oldest first, capped at `MAX_SPANS`. */

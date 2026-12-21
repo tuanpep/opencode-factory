@@ -6,10 +6,24 @@ import type { CapacityResponse } from "opencode-factory/api";
 
 import { CAPACITY_COLOR, variantText } from "@/theme/status";
 
+export interface EpicCounts {
+  running: number;
+  stopped: number;
+  total: number;
+}
+
 /** Segments of the status bar: run slots used of the limit, epics running, and whether the daemon is alive. */
-export function CapacityStrip({ capacity }: { capacity: CapacityResponse }) {
+export function CapacityStrip({
+  capacity,
+  epics: given,
+}: {
+  capacity: CapacityResponse;
+  /** Counts derived with active runs in mind; falls back to the API's raw totals. */
+  epics?: EpicCounts;
+}) {
   const t = useTranslations("Now");
-  const { slots, epics, daemon } = capacity;
+  const { slots, daemon } = capacity;
+  const epics = given ?? capacity.epics;
   const full = slots.limit > 0 && slots.used >= slots.limit;
   return (
     <>

@@ -18,7 +18,8 @@ import {
   useRuns,
   useStats,
 } from "@/lib/factory/queries";
-import { activityStatus, toolStatusKey } from "@/lib/factory/run-activity";
+import { runHealthStatus } from "@/lib/factory/status";
+import { toolStatusKey } from "@/lib/factory/run-activity";
 import { CopyButton } from "@/modules/ui/components/copy-button";
 import { DetailPanel } from "@/modules/ui/components/detail-panel";
 import { Fact, FactGrid, FactStrip } from "@/modules/ui/components/fact-grid";
@@ -78,25 +79,26 @@ export function RunDetails({
             {id}
           </Text>
           <StatusBadge
-            status={active ? activityStatus(active) : record?.result}
+            status={active ? runHealthStatus(active) : record?.result}
           />
         </Group>
       }
       sub={
         issue ? (
-          <>
+          <Stack gap={2}>
             <IdLink href={`/issues/${issue}`}>{issue}</IdLink>
             {title && (
               <Text
                 size="sm"
                 c="var(--mantine-color-text)"
-                className="truncate"
-                maw={420}
+                lineClamp={2}
+                title={title}
+                style={{ overflowWrap: "anywhere" }}
               >
                 {title}
               </Text>
             )}
-          </>
+          </Stack>
         ) : undefined
       }
       titleAside={

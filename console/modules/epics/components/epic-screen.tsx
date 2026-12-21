@@ -34,6 +34,7 @@ export function EpicDetails({ view }: { view: EpicView }) {
   return (
     <PageLayout
       breadcrumbs={<DetailBreadcrumbs section="epics" id={view.epic} />}
+      titleLines={2}
       title={
         <>
           <Text span ff="monospace" fz="0.85em" fw={600}>

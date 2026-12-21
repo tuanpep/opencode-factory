@@ -47,7 +47,7 @@ export function FlowCard({
         py={6}
         style={{ minWidth: 0 }}
       >
-        <Group gap={6} wrap="nowrap">
+        <Group gap={6} wrap="wrap" align="center">
           {running && (
             <span data-testid="running-pulse" title={t("running")}>
               <StatusDot status="running" />
@@ -58,6 +58,7 @@ export function FlowCard({
             fz="xs"
             fw={600}
             c="var(--mantine-color-anchor)"
+            style={{ whiteSpace: "nowrap" }}
           >
             {card.id}
           </Text>
@@ -80,13 +81,19 @@ export function FlowCard({
               className="tnum"
               ml="auto"
               title={t("phaseAge", { time: formatDuration(age) })}
+              style={{ whiteSpace: "nowrap" }}
               data-testid="phase-age"
             >
               {formatDuration(age)}
             </Text>
           )}
         </Group>
-        <Text size="sm" lineClamp={2} style={{ overflowWrap: "anywhere" }}>
+        <Text
+          size="sm"
+          lineClamp={2}
+          title={card.title}
+          style={{ overflowWrap: "anywhere" }}
+        >
           {card.title}
         </Text>
       </Box>

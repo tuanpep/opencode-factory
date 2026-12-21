@@ -5,6 +5,8 @@ import type {
   RunHealth,
 } from "opencode-factory/api";
 
+import { epicHasActiveRun } from "./epic";
+
 /**
  * What needs a person, in the order to look at it. One pure function: the Now
  * screen, the tab badge, and notifications all read it. Runs may carry the
@@ -120,12 +122,15 @@ function holdKind(child: ChildState): AttentionKind {
 function epicItems(
   epics: readonly EpicSummary[],
   autoApprove: boolean,
+  runs: readonly RunHealth[],
 ): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const summary of epics) {
     const { state } = summary;
     const epic = state.epic;
-    if (summary.stopped) {
+    // A child run in flight means work is happening even when no auto process holds the epic.
+    const active = epicHasActiveRun(summary, runs);
+    if (summary.stopped && !active) {
       items.push({
         id: `epic-stopped:${epic}`,
         kind: "epic-stopped",
@@ -151,9 +156,14 @@ function epicItems(
       items.push(item);
     }
     const ship = state.ship;
+    const fixing =
+      ship?.status === "fixing" ||
+      (ship?.fixIssue !== undefined &&
+        runs.some((run) => run.issue === ship.fixIssue));
     if (
       ship &&
       !autoApprove &&
+      !fixing &&
       ship.status !== "merged" &&
       ship.status !== "closed" &&
       (ship.checks === "failing" || ship.conflict || ship.baseCheck)
@@ -187,7 +197,11 @@ function epicItems(
 export function rankAttention(input: AttentionInput): AttentionItem[] {
   const items = [
     ...runItems(input.runs ?? []),
-    ...epicItems(input.epics ?? [], input.autoApprove ?? false),
+    ...epicItems(
+      input.epics ?? [],
+      input.autoApprove ?? false,
+      input.runs ?? [],
+    ),
     ...approvalItems(input.board?.approvals ?? []),
   ];
   return items.sort(

@@ -13,7 +13,7 @@ import {
 import { IconAlertCircle } from "@tabler/icons-react";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { useTranslations } from "next-intl";
-import type { ReactNode } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 
 import { FactoryError } from "@/lib/factory/client";
 import { useStale } from "@/lib/factory/live";
@@ -197,13 +197,18 @@ export function QueryBoundary<T>({
   return <StaleAware>{children(query.data)}</StaleAware>;
 }
 
+const StaleShown = createContext(false);
+
 function StaleAware({ children }: { children: ReactNode }) {
   const stale = useStale();
-  if (!stale) return <>{children}</>;
+  const shown = useContext(StaleShown);
+  if (!stale || shown) return <>{children}</>;
   return (
-    <Stack gap="xs" flex={1} mih={0}>
-      <StaleMarker />
-      {children}
-    </Stack>
+    <StaleShown.Provider value={true}>
+      <Stack gap="xs" flex={1} mih={0}>
+        <StaleMarker />
+        {children}
+      </Stack>
+    </StaleShown.Provider>
   );
 }

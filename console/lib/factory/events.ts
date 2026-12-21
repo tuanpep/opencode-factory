@@ -55,6 +55,8 @@ export function planEvent<K extends ApiEventName>(
         keys.board(),
         keys.issues(target),
         keys.epics(),
+        keys.openEpics(),
+        keys.epic(),
         keys.stats(),
       );
       break;
@@ -66,15 +68,20 @@ export function planEvent<K extends ApiEventName>(
         keys.activeRuns(),
         keys.runsAll(),
         keys.issues(issue),
+        keys.epic(),
       );
       // Slots are taken and freed by these two; a stuck run holds its slot.
       if (event !== "run.stuck") plan.invalidate.push(keys.capacity());
-      if (event === "run.ended") plan.invalidate.push(keys.stats());
+      if (event === "run.ended") {
+        plan.invalidate.push(keys.board(), keys.stats());
+      }
       break;
     case "run.permission":
     case "run.retry":
-      // Patched in place (see `patchRunState`); the trace gains a span, so refetch it.
+      // Patched in place (see `patchRunState`); the trace gains a span, so refetch it. The epic detail shows
+      // its children's live run state, which changes when a run waits or retries.
       plan.invalidate.push(
+        keys.epic(),
         keys.trace(typeof payload.run === "string" ? payload.run : undefined),
       );
       break;
@@ -83,13 +90,14 @@ export function planEvent<K extends ApiEventName>(
       break;
     case "epic.ship": {
       const epic = typeof payload.epic === "string" ? payload.epic : undefined;
-      plan.invalidate.push(keys.epics(), keys.epic(epic));
+      plan.invalidate.push(keys.epics(), keys.openEpics(), keys.epic(epic));
       break;
     }
     case "epic.child": {
       const epic = typeof payload.epic === "string" ? payload.epic : undefined;
       plan.invalidate.push(
         keys.epics(),
+        keys.openEpics(),
         keys.epic(epic),
         keys.board(),
         keys.issues(issue),

@@ -115,6 +115,13 @@ describe("status vocabulary", () => {
     );
   });
 
+  it("spins only the running loader glyph, while its dot still pulses", () => {
+    for (const status of FACTORY_STATUSES) {
+      expect(Boolean(STATUS_STYLE[status].spin)).toBe(status === "running");
+    }
+    expect(STATUS_STYLE.running.pulse).toBe(true);
+  });
+
   it("gives no two live-attention statuses the same color and icon", () => {
     const shapes = FACTORY_STATUSES.map((s) => STATUS_STYLE[s].icon);
     expect(new Set(shapes).size).toBe(shapes.length);

@@ -24,6 +24,7 @@ export const keys = {
       ? [ROOT, "stats"]
       : [ROOT, "stats", { since, by: by ?? "phase" }],
   epics: (): QueryKey => [ROOT, "epics"],
+  openEpics: (): QueryKey => [ROOT, "open-epics"],
   epic: (id?: string): QueryKey => (id ? [ROOT, "epic", id] : [ROOT, "epic"]),
   issues: (id?: string): QueryKey =>
     id ? [ROOT, "issue", id] : [ROOT, "issue"],

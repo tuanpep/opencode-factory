@@ -7,6 +7,7 @@ import type {
   EpicResponse,
   EpicsResponse,
   IssueResponse,
+  OpenEpicsResponse,
   RunRecord,
   RunsResponse,
   StatsResponse,
@@ -170,6 +171,31 @@ export const epics: EpicsResponse = [
     started: 1,
     planned: 2,
     stopped: true,
+  },
+];
+
+export const openEpics: OpenEpicsResponse = [
+  {
+    id: "bd-100",
+    title: "Console epic",
+    priority: 2,
+    status: "open",
+    openChildren: 1,
+    totalChildren: 2,
+    started: true,
+    running: false,
+    stopped: true,
+  },
+  {
+    id: "bd-200",
+    title: "Queued epic",
+    priority: 1,
+    status: "open",
+    openChildren: 2,
+    totalChildren: 3,
+    started: false,
+    running: false,
+    stopped: false,
   },
 ];
 

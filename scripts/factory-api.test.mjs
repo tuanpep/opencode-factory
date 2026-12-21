@@ -20,6 +20,13 @@ const beads = {
     if (id === 'nope-1') throw new Error('no issue')
     return issueRecord(id)
   },
+  list: async () => [
+    { id: 'epic-1', title: 'Epic', status: 'open', priority: 2, issue_type: 'epic' },
+    { id: 'epic-2', title: 'Waiting epic', status: 'open', priority: 1, issue_type: 'epic' },
+    { id: 'app-3', title: 'Open child', status: 'open', issue_type: 'task', parent: 'epic-2' },
+    { id: 'app-4', title: 'Closed child', status: 'closed', issue_type: 'task', parent: 'epic-2' },
+    { id: 'epic-3', title: 'Closed epic', status: 'closed', priority: 2, issue_type: 'epic' },
+  ],
   children: async () => [],
   swarm: async () => ({ ready_fronts: [] }),
   ready: async () => [],
@@ -207,6 +214,16 @@ test('each v1 read route answers with its shape', async () => {
     assert.equal((await read('/api/v1/stats')).json.by, 'phase')
     assert.equal((await read('/api/v1/stats?by=week')).status, 400)
     assert.equal((await read('/api/v1/stats?since=never')).status, 400)
+
+    const openEpics = await read('/api/v1/open-epics')
+    assert.equal(openEpics.status, 200)
+    assert.deepEqual(openEpics.json.map((epic) => epic.id), ['epic-2', 'epic-1'])
+    assert.deepEqual(openEpics.json[0], {
+      id: 'epic-2', title: 'Waiting epic', priority: 1, status: 'open', openChildren: 1, totalChildren: 2,
+      started: false, running: false, stopped: false,
+    })
+    assert.equal(openEpics.json[1].started, true)
+    assert.equal((await read('/api/v1/open-epics/extra')).status, 404)
 
     const epics = (await read('/api/v1/epics')).json
     assert.equal(epics.length, 1)

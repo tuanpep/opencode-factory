@@ -14,6 +14,7 @@ export function PageLayout({
   headerActions,
   actionRow,
   title,
+  titleLines,
   sub,
   titleAside,
   belowTitle,
@@ -25,6 +26,8 @@ export function PageLayout({
   /** Collection toolbar: filters and list actions below tabs. */
   actionRow?: ReactNode;
   title?: ReactNode;
+  /** Maximum lines for a long page title before it ellipsizes. */
+  titleLines?: number;
   sub?: ReactNode;
   /** Shown on the right of the title row (KPIs, primary actions). */
   titleAside?: ReactNode;
@@ -82,7 +85,11 @@ export function PageLayout({
           gap="sm"
           style={{ minHeight: 32 }}
         >
-          {title !== undefined && <Title order={1}>{title}</Title>}
+          {title !== undefined && (
+            <Title order={1} lineClamp={titleLines}>
+              {title}
+            </Title>
+          )}
           {sub && (
             <Group gap="xs" c="dimmed" wrap="wrap" fz="xs">
               {sub}

@@ -20,7 +20,7 @@ export function RecentRunsTable({ runs }: { runs: RunRecord[] }) {
   const t = useTranslations("Runs");
   if (runs.length === 0) return <Empty flush>{t("noneRecent")}</Empty>;
   return (
-    <TableFrame minWidth={820}>
+    <TableFrame>
       <Table.Thead>
         <Table.Tr>
           <Table.Th>{t("run")}</Table.Th>
@@ -38,7 +38,7 @@ export function RecentRunsTable({ runs }: { runs: RunRecord[] }) {
       <Table.Tbody>
         {runs.map((run) => (
           <Table.Tr key={run.id}>
-            <Table.Td>
+            <Table.Td data-label={t("run")}>
               <IdLink
                 href={`/runs/${run.id}`}
                 title={formatTime(run.startedAt)}
@@ -46,23 +46,31 @@ export function RecentRunsTable({ runs }: { runs: RunRecord[] }) {
                 {run.id}
               </IdLink>
             </Table.Td>
-            <Table.Td>
+            <Table.Td data-label={t("issue")}>
               <IdLink href={`/issues/${run.issue}`}>{run.issue}</IdLink>
             </Table.Td>
-            <Table.Td>
+            <Table.Td data-label={t("phase")}>
               <StatusBadge status={run.phase} />
             </Table.Td>
-            <Table.Td>
+            <Table.Td data-label={t("result")}>
               <StatusBadge status={run.result} />
             </Table.Td>
-            <Table.Td>{run.outcome ?? "-"}</Table.Td>
-            <Table.Td>
+            <Table.Td data-label={t("outcome")}>{run.outcome ?? "-"}</Table.Td>
+            <Table.Td data-label={t("duration")}>
               {formatDuration(secondsBetween(run.startedAt, run.endedAt))}
             </Table.Td>
-            <Table.Td>{run.usage?.steps ?? "-"}</Table.Td>
-            <Table.Td>{run.usage?.tools ?? "-"}</Table.Td>
-            <Table.Td>{formatTokens(run.usage?.tokens)}</Table.Td>
-            <Table.Td>{formatCost(run.usage?.cost)}</Table.Td>
+            <Table.Td data-label={t("steps")}>
+              {run.usage?.steps ?? "-"}
+            </Table.Td>
+            <Table.Td data-label={t("tools")}>
+              {run.usage?.tools ?? "-"}
+            </Table.Td>
+            <Table.Td data-label={t("tokens")}>
+              {formatTokens(run.usage?.tokens)}
+            </Table.Td>
+            <Table.Td data-label={t("cost")}>
+              {formatCost(run.usage?.cost)}
+            </Table.Td>
           </Table.Tr>
         ))}
       </Table.Tbody>

@@ -1,16 +1,10 @@
-import { Table } from "@mantine/core";
+import { Box, Table } from "@mantine/core";
 import type { ReactNode } from "react";
 
-/** A dense table that scrolls sideways on narrow screens. The surrounding panel draws the border. */
-export function TableFrame({
-  minWidth,
-  children,
-}: {
-  minWidth: number;
-  children: ReactNode;
-}) {
+/** A dense table that stacks each row into a vertical block on narrow screens. The panel draws the border. */
+export function TableFrame({ children }: { children: ReactNode }) {
   return (
-    <Table.ScrollContainer minWidth={minWidth} type="native">
+    <Box className="responsive-table">
       <Table
         highlightOnHover
         fz="xs"
@@ -19,6 +13,6 @@ export function TableFrame({
       >
         {children}
       </Table>
-    </Table.ScrollContainer>
+    </Box>
   );
 }

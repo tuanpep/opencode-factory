@@ -5,6 +5,7 @@ import { useTranslations } from "next-intl";
 import { useMemo } from "react";
 
 import { rankAttention } from "@/lib/factory/attention";
+import { epicHasActiveRun } from "@/lib/factory/epic";
 import {
   useActiveRuns,
   useBoard,
@@ -42,9 +43,23 @@ export function NowScreen() {
     [board.data, active.data, epics.data],
   );
   const progressEpics = useMemo(
-    () => epicsInProgress(epics.data ?? []),
-    [epics.data],
+    () => epicsInProgress(epics.data ?? [], active.data),
+    [epics.data, active.data],
   );
+  const epicCounts = useMemo(() => {
+    const list = epics.data;
+    if (!list) return undefined;
+    const runs = active.data;
+    return {
+      running: list.filter(
+        (summary) => summary.running || epicHasActiveRun(summary, runs),
+      ).length,
+      stopped: list.filter(
+        (summary) => summary.stopped && !epicHasActiveRun(summary, runs),
+      ).length,
+      total: list.length,
+    };
+  }, [epics.data, active.data]);
   const progressRuns = useMemo(
     () => runsInProgress(active.data ?? [], phaseStats.data, epics.data),
     [active.data, phaseStats.data, epics.data],
@@ -66,7 +81,12 @@ export function NowScreen() {
   return (
     <PageLayout title={t("title")}>
       <Stack gap="sm">
-        <StatusBar capacity={capacity} stats={stats} today={today} />
+        <StatusBar
+          capacity={capacity}
+          stats={stats}
+          today={today}
+          epics={epicCounts}
+        />
 
         <Box className="now-grid">
           <Stack gap="sm" style={{ minWidth: 0 }}>

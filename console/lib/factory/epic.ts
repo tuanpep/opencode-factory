@@ -1,6 +1,27 @@
-import type { ChildState, EpicSummary, EpicView } from "opencode-factory/api";
+import type {
+  ChildState,
+  EpicSummary,
+  EpicView,
+  RunHealth,
+} from "opencode-factory/api";
 
 import { childStatus, runHealthStatus } from "./status";
+
+/** True while one of the epic's children (or its pull request fix child) has an active run. */
+export function epicHasActiveRun(
+  summary: EpicSummary,
+  runs: readonly RunHealth[] | undefined,
+): boolean {
+  if (!runs || runs.length === 0) return false;
+  const { state } = summary;
+  const fixIssue = state.ship?.fixIssue;
+  return runs.some(
+    (run) =>
+      run.issue in state.children ||
+      state.planned?.includes(run.issue) === true ||
+      (fixIssue !== undefined && run.issue === fixIssue),
+  );
+}
 
 /** Status word for an epic list row. */
 export function epicStatus(summary: EpicSummary): string {

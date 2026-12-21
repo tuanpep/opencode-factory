@@ -4,6 +4,7 @@ import type {
   StatsResponse,
 } from "opencode-factory/api";
 
+import { epicHasActiveRun } from "@/lib/factory/epic";
 import { PHASE_COLUMNS } from "@/lib/factory/status";
 
 type EpicSummary = EpicsResponse[number];
@@ -23,7 +24,10 @@ export interface EpicProgress {
   stopped: boolean;
 }
 
-export function epicProgress(summary: EpicSummary): EpicProgress {
+export function epicProgress(
+  summary: EpicSummary,
+  runs?: readonly RunHealth[],
+): EpicProgress {
   const children = Object.values(summary.state.children ?? {});
   let landed = 0;
   let held = 0;
@@ -47,15 +51,19 @@ export function epicProgress(summary: EpicSummary): EpicProgress {
     waiting,
     total: landed + building + held + dropped + waiting,
     running: summary.running,
-    stopped: summary.stopped,
+    // A running child means the epic is active even while no auto process holds the epic lock.
+    stopped: summary.stopped && !epicHasActiveRun(summary, runs),
   };
 }
 
 /** Epics that still have work: auto state says running. Finished epics live on Flow and Ship. */
-export function epicsInProgress(list: readonly EpicSummary[]): EpicProgress[] {
+export function epicsInProgress(
+  list: readonly EpicSummary[],
+  runs?: readonly RunHealth[],
+): EpicProgress[] {
   return list
     .filter((summary) => summary.state.status === "running")
-    .map(epicProgress)
+    .map((summary) => epicProgress(summary, runs))
     .sort((a, b) => a.epic.localeCompare(b.epic));
 }
 

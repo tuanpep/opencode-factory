@@ -32,6 +32,9 @@ describe("planEvent", () => {
     expect(plan.all).toBe(false);
     expect(plan.invalidate).toContainEqual(keys.board());
     expect(plan.invalidate).toContainEqual(keys.issues("bd-1"));
+    // An open epic detail shows its children's phases and approvals.
+    expect(plan.invalidate).toContainEqual(keys.epic());
+    expect(plan.invalidate).toContainEqual(keys.openEpics());
   });
 
   it("uses the approval's issue for approval events", () => {
@@ -39,6 +42,7 @@ describe("planEvent", () => {
       const plan = planEvent(name, approval);
       expect(plan.invalidate).toContainEqual(keys.board());
       expect(plan.invalidate).toContainEqual(keys.issues("bd-2"));
+      expect(plan.invalidate).toContainEqual(keys.epic());
     }
   });
 
@@ -48,7 +52,15 @@ describe("planEvent", () => {
       expect(plan.invalidate).toContainEqual(keys.activeRuns());
       expect(plan.invalidate).toContainEqual(keys.runsAll());
       expect(plan.invalidate).toContainEqual(keys.issues("bd-3"));
+      expect(plan.invalidate).toContainEqual(keys.epic());
     }
+    // The last run and failed attempts on a Flow card move when a run ends.
+    expect(
+      planEvent("run.ended", { issue: "bd-3", run: "r" } as never).invalidate,
+    ).toContainEqual(keys.board());
+    expect(
+      planEvent("run.started", { issue: "bd-3", run: "r" } as never).invalidate,
+    ).not.toContainEqual(keys.board());
   });
 
   it("refetches capacity when a run starts or ends, not when it is stuck", () => {
@@ -61,11 +73,12 @@ describe("planEvent", () => {
     ).not.toContainEqual(keys.capacity());
   });
 
-  it("refetches the trace of the run for permission and retry events", () => {
-    for (const name of ["run.permission", "run.retry"] as const)
-      expect(
-        planEvent(name, { run: "r1", issue: "bd-3" } as never).invalidate,
-      ).toContainEqual(keys.trace("r1"));
+  it("refetches the trace of the run and any epic detail for permission and retry events", () => {
+    for (const name of ["run.permission", "run.retry"] as const) {
+      const plan = planEvent(name, { run: "r1", issue: "bd-3" } as never);
+      expect(plan.invalidate).toContainEqual(keys.trace("r1"));
+      expect(plan.invalidate).toContainEqual(keys.epic());
+    }
   });
 
   it("patches run activity instead of refetching", () => {
@@ -81,6 +94,7 @@ describe("planEvent", () => {
       issue: "bd-101",
     } as never);
     expect(plan.invalidate).toContainEqual(keys.epics());
+    expect(plan.invalidate).toContainEqual(keys.openEpics());
     expect(plan.invalidate).toContainEqual(keys.epic("bd-100"));
   });
 

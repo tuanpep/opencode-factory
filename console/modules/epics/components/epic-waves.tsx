@@ -52,7 +52,12 @@ function Node({ row, fixing }: { row: EpicRow; fixing: string | undefined }) {
           <IdLink href={`/issues/${row.id}`}>{row.id}</IdLink>
           <StatusBadge status={status} />
         </Group>
-        <Text size="xs" lineClamp={2}>
+        <Text
+          size="xs"
+          lineClamp={2}
+          title={row.title}
+          style={{ overflowWrap: "anywhere" }}
+        >
           {row.title}
         </Text>
         <Group gap="xs" wrap="wrap">

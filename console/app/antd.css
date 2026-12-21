@@ -342,3 +342,131 @@ body {
     }
   }
 }
+
+/* Flow: lanes share the width in rows, stacking on smaller screens instead of scrolling sideways. */
+.flow-lanes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-auto-rows: minmax(0, 1fr);
+  gap: var(--mantine-spacing-sm);
+  align-items: stretch;
+  flex: 1;
+  min-height: 0;
+
+  @media (width >= 36em) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  @media (width >= 48em) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (width >= 75em) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+
+/* Tables: each row becomes a vertical fact block on narrow or scaled screens. */
+@media (width < 62em) {
+  .responsive-table {
+    & table,
+    & tbody,
+    & tr,
+    & td {
+      display: block;
+      width: 100%;
+    }
+
+    & thead {
+      display: none;
+    }
+
+    & tbody {
+      display: flex;
+      flex-direction: column;
+      gap: var(--mantine-spacing-xs);
+    }
+
+    & tr,
+    & tr[data-with-row-border] {
+      padding: 4px var(--mantine-spacing-sm);
+      border: 1px solid var(--antd-color-border-secondary);
+      border-radius: var(--mantine-radius-md);
+      background: var(--antd-color-bg-container);
+    }
+
+    & td {
+      position: relative;
+      padding: 4px 0 4px 112px;
+      border: 0;
+      text-align: left;
+      white-space: normal;
+      overflow-wrap: anywhere;
+    }
+
+    & td::before {
+      content: attr(data-label);
+      position: absolute;
+      inset-inline-start: 0;
+      top: 4px;
+      width: 104px;
+      color: var(--mantine-color-dimmed);
+      font-size: var(--mantine-font-size-xs);
+      line-height: var(--mantine-line-height-sm);
+    }
+
+    & td .truncate {
+      overflow: visible;
+      text-overflow: clip;
+      white-space: normal;
+    }
+  }
+}
+
+/* Header: below the desktop breakpoint the tabs take their own row, so none are clipped. */
+.console-tab {
+  flex: 0 0 auto;
+}
+
+@media (width < 62em) {
+  .console-header {
+    flex-wrap: wrap;
+    gap: 2px var(--mantine-spacing-md);
+    padding-block: 4px;
+  }
+
+  .console-header .console-tabs {
+    order: 10;
+    flex: 1 0 100%;
+    flex-wrap: wrap;
+    align-self: auto;
+    overflow-x: visible;
+  }
+}
+
+/* Attention queue rows keep the action buttons beside the row until they no longer fit. */
+.attention-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+.attention-link {
+  flex: 1 1 16em;
+  min-width: 0;
+  padding: 6px var(--mantine-spacing-md);
+}
+
+.attention-actions {
+  padding-right: var(--mantine-spacing-md);
+}
+
+@media (width < 36em) {
+  .attention-link {
+    flex-basis: 100%;
+  }
+
+  .attention-actions {
+    padding: 0 var(--mantine-spacing-md) 6px;
+  }
+}

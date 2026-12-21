@@ -57,23 +57,17 @@ export function AttentionQueue({
         return (
           <li
             key={item.id}
-            style={{
-              display: "flex",
-              alignItems: "center",
-              ...(index > 0
+            className="attention-row"
+            style={
+              index > 0
                 ? { borderTop: "1px solid var(--antd-color-border-secondary)" }
-                : {}),
-            }}
+                : undefined
+            }
           >
             <Link
               href={item.href}
-              className="row-link"
+              className="row-link attention-link"
               data-attention={item.kind}
-              style={{
-                padding: "6px var(--mantine-spacing-md)",
-                flex: 1,
-                minWidth: 0,
-              }}
             >
               <Group gap="sm" wrap="nowrap">
                 <StatusDot status={KIND_STATUS[item.kind]} />
@@ -83,21 +77,32 @@ export function AttentionQueue({
                     fz="sm"
                     fw={600}
                     c="var(--mantine-color-anchor)"
+                    style={{ whiteSpace: "nowrap" }}
                   >
                     {id}
                   </Text>
                 )}
-                <Text size="sm" className="truncate" title={reason} flex={1}>
+                <Text
+                  size="sm"
+                  flex={1}
+                  title={reason}
+                  style={{ overflowWrap: "anywhere", minWidth: 0 }}
+                >
                   {reason}
                 </Text>
                 <StatusBadge status={KIND_STATUS[item.kind]} />
                 {item.since && (
-                  <RelativeTime iso={item.since} size="xs" c="dimmed" />
+                  <RelativeTime
+                    iso={item.since}
+                    size="xs"
+                    c="dimmed"
+                    style={{ whiteSpace: "nowrap" }}
+                  />
                 )}
               </Group>
             </Link>
             {approval && (
-              <div style={{ paddingRight: "var(--mantine-spacing-md)" }}>
+              <div className="attention-actions">
                 <DecideButtons
                   approval={approval}
                   runActive={runs.some((run) => run.issue === item.issue)}

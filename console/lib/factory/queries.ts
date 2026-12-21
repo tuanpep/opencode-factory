@@ -12,6 +12,7 @@ import type {
   EventsResponse,
   HealthResponse,
   IssueResponse,
+  OpenEpicsResponse,
   RunsResponse,
   RunTraceResponse,
   StatsResponse,
@@ -67,6 +68,16 @@ export function useEpics() {
   return useQuery({
     queryKey: keys.epics(),
     queryFn: ({ signal }) => getJson<EpicsResponse>(apiPath("epics"), signal),
+    ...options,
+  });
+}
+
+/** Open Beads epics, including ones Factory has not started yet. */
+export function useOpenEpics() {
+  return useQuery({
+    queryKey: keys.openEpics(),
+    queryFn: ({ signal }) =>
+      getJson<OpenEpicsResponse>(apiPath("open-epics"), signal),
     ...options,
   });
 }

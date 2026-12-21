@@ -4,6 +4,7 @@ import { afterEach, expect, test } from "vitest";
 import { render } from "@/test-utils/render";
 
 import { StatusBadge } from "./status-badge";
+import { StatusDot } from "./status-dot";
 
 afterEach(cleanup);
 
@@ -16,10 +17,18 @@ test("a status renders its icon and label", () => {
   ).not.toBeNull();
 });
 
-test("running pulses and others do not", () => {
+test("running spins in a badge and others do not", () => {
   const { container, rerender } = render(<StatusBadge status="running" />);
-  expect(container.querySelector(".status-pulse")).not.toBeNull();
+  expect(container.querySelector(".status-spin")).not.toBeNull();
+  expect(container.querySelector(".status-pulse")).toBeNull();
   rerender(<StatusBadge status="failed" />);
+  expect(container.querySelector(".status-spin")).toBeNull();
+});
+
+test("a running dot pulses, and a non-live dot does not", () => {
+  const { container, rerender } = render(<StatusDot status="running" />);
+  expect(container.querySelector(".status-pulse")).not.toBeNull();
+  rerender(<StatusDot status="failed" />);
   expect(container.querySelector(".status-pulse")).toBeNull();
 });
 

@@ -97,6 +97,8 @@ export interface AutoBeads extends BeadsClient {
     swarm(directory: string, epic: string): MaybePromise<SwarmPlan>;
     /** Many issues in one read, for the board. Optional: without it, callers fall back to show per issue. */
     showMany?(directory: string, keys: string[]): MaybePromise<Map<string, BeadsIssue>>;
+    /** Every issue, closed included, for the open-epic queue. */
+    list?(directory: string): MaybePromise<BeadsIssue[]>;
     reopen(directory: string, key: string, reason: string): MaybePromise<void>;
     /** Creates a task under the epic and returns its id: the child a ship fix round builds. Without it, rounds wait for a person. */
     create?(directory: string, input: NewChild): MaybePromise<string>;

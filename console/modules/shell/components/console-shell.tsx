@@ -13,7 +13,10 @@ import { ShellFooter } from "./shell-footer";
 import { useGoShortcuts } from "./go-shortcuts";
 
 const HEADER_HEIGHT = 44;
+const HEADER_HEIGHT_COMPACT = 76;
+const HEADER_HEIGHT_NARROW = 88;
 const FOOTER_HEIGHT = 28;
+const FOOTER_HEIGHT_NARROW = 48;
 
 export function ConsoleShell({ children }: { children: ReactNode }) {
   const t = useTranslations("App");
@@ -49,8 +52,16 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         {t("skipToContent")}
       </Anchor>
       <AppShell
-        header={{ height: HEADER_HEIGHT }}
-        footer={{ height: FOOTER_HEIGHT }}
+        header={{
+          height: {
+            base: HEADER_HEIGHT_NARROW,
+            xs: HEADER_HEIGHT_COMPACT,
+            md: HEADER_HEIGHT,
+          },
+        }}
+        footer={{
+          height: { base: FOOTER_HEIGHT_NARROW, sm: FOOTER_HEIGHT },
+        }}
         padding={0}
         styles={{
           root: { height: "100dvh" },
@@ -58,14 +69,21 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
             display: "flex",
             flexDirection: "column",
             minHeight: 0,
-            height: `calc(100dvh - ${HEADER_HEIGHT + FOOTER_HEIGHT}px)`,
+            height:
+              "calc(100dvh - var(--app-shell-header-height) - var(--app-shell-footer-height))",
             background: "var(--antd-color-bg-layout)",
             overflow: "hidden",
           },
         }}
       >
         <AppShell.Header withBorder>
-          <Group h="100%" px="md" gap="md" wrap="nowrap">
+          <Group
+            className="console-header"
+            h="100%"
+            px="md"
+            gap="md"
+            wrap="nowrap"
+          >
             <BrandLink />
             <AppNav />
             <Box flex={1} />

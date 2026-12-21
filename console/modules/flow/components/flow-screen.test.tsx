@@ -1,7 +1,13 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
-import { activeRuns, board, capacity, epics } from "@/test-utils/fixtures";
+import {
+  activeRuns,
+  board,
+  capacity,
+  epics,
+  openEpics,
+} from "@/test-utils/fixtures";
 import { mockFactory } from "@/test-utils/mock-factory";
 import { render } from "@/test-utils/render";
 
@@ -24,7 +30,13 @@ const aged = {
     ),
   },
 };
-const routes = { board: aged, epics, "runs/active": activeRuns, capacity };
+const routes = {
+  board: aged,
+  epics,
+  "open-epics": openEpics,
+  "runs/active": activeRuns,
+  capacity,
+};
 
 test("shows a lane per phase with counts, the oldest card's age, and card ages", async () => {
   mockFactory(routes);
@@ -83,6 +95,28 @@ test("groups cards into one swimlane per epic", async () => {
   expect(
     within(swimlanes[0] as HTMLElement).getAllByTestId("flow-card"),
   ).toHaveLength(1);
+});
+
+test("lists open epics, including ones Factory has not started", async () => {
+  mockFactory(routes);
+  render(<FlowScreen />);
+  const panel = await screen.findByTestId("open-epics");
+  expect(within(panel).getByText("Open epics")).toBeInTheDocument();
+  expect(within(panel).getByText("2")).toBeInTheDocument();
+  const queued = panel.querySelector(
+    '[data-open-epic="bd-200"]',
+  ) as HTMLElement;
+  expect(within(queued).getByText("Queued")).toBeInTheDocument();
+  expect(within(queued).getByText("2 open of 3 children")).toBeInTheDocument();
+  expect(within(queued).getByRole("link", { name: "bd-200" })).toHaveAttribute(
+    "href",
+    "/epics/bd-200",
+  );
+  const started = panel.querySelector(
+    '[data-open-epic="bd-100"]',
+  ) as HTMLElement;
+  expect(within(started).getByText("Stopped")).toBeInTheDocument();
+  expect(within(started).getByText("1 open of 2 children")).toBeInTheDocument();
 });
 
 test("the group control switches to swimlanes", async () => {

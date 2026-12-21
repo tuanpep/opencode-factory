@@ -205,6 +205,13 @@ export async function readBeadsIssuesAsync(directory, keys) {
     }
     return found;
 }
+/** Every issue, closed ones included, in one read without blocking the event loop. */
+export async function listBeadsIssuesAsync(directory) {
+    const data = await runBeadsRead(directory, ['list', '--all', '--limit', '0', '--brief', '--json', '--readonly', '--sandbox']);
+    if (!Array.isArray(data))
+        throw new Error('Beads returned an invalid issue list.');
+    return data;
+}
 /** An epic's children, closed ones included, without blocking the event loop. */
 export async function listBeadsChildrenAsync(directory, epic) {
     const data = await runBeadsRead(directory, ['children', epic, '--json', '--readonly', '--sandbox']);

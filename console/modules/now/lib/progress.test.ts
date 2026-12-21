@@ -71,6 +71,13 @@ describe("epicProgress", () => {
     });
   });
 
+  test("an active child run keeps a stopped epic from reading stopped", () => {
+    const summary = withChildren({ "bd-3": {} }, ["bd-3"]);
+    const active = activeRuns[0] as RunHealth;
+    expect(epicProgress(summary)).toMatchObject({ stopped: true });
+    expect(epicProgress(summary, [active])).toMatchObject({ stopped: false });
+  });
+
   test("leaves finished epics out", () => {
     const finished = {
       ...base,
