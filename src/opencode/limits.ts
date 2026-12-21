@@ -9,10 +9,10 @@ export const limits = Object.freeze({ total: 4, agents: agentLimits })
 const limitedAgents = new Set(['factory'])
 
 interface ParentState {
-  /** `subagent` calls in flight, by call ID. */
-  running: Map<string, string>
+  /** `subagent` calls and station starts in flight, by call ID or reservation. */
+  running: Map<string | symbol, string>
   /** Child sessions not yet known to be idle, by session ID. */
-  children: Map<string, string>
+  children: Map<string, { agent: string; pending?: Set<string> }>
 }
 
 const states = new WeakMap<HostContext, Map<string, ParentState>>()
@@ -45,20 +45,22 @@ function finished(session: HostSession | undefined): boolean {
 
 async function prune(ctx: HostContext, parent: ParentState): Promise<void> {
   await Promise.all(
-    [...parent.children.keys()].map(async (childID) => {
+    [...parent.children].map(async ([childID, generation]) => {
+      if (generation.pending?.size) return
       let session: HostSession | undefined
       try {
         session = await ctx.session.get({ sessionID: childID })
-      } catch {
-        session = undefined
+      } catch (error) {
+        // A service or transport failure is not evidence that the child is gone.
+        if (!isRecord(error) || error._tag !== 'SessionNotFoundError' || error.sessionID !== childID) return
       }
-      if (finished(session)) parent.children.delete(childID)
+      if (finished(session) && parent.children.get(childID) === generation) parent.children.delete(childID)
     }),
   )
 }
 
 function counts(parent: ParentState) {
-  const agents = [...parent.running.values(), ...parent.children.values()]
+  const agents = [...parent.running.values(), ...[...parent.children.values()].map(({ agent }) => agent)]
   const byAgent: Record<string, number> = {}
   for (const agent of agents) byAgent[agent] = (byAgent[agent] ?? 0) + 1
   return { total: agents.length, byAgent }
@@ -75,16 +77,16 @@ function check(parent: ParentState, agent: string): void {
   }
 }
 
-// Throws when one more child session for `agent` would pass a limit. Used before stations create sessions.
-export async function assertChildCapacity(ctx: HostContext, parentID: string, agent: string): Promise<void> {
+// Reserve before yielding to session creation. Settlement either tracks the started child or frees the slot.
+export async function reserveChildCapacity(ctx: HostContext, parentID: string, agent: string): Promise<(childID?: string) => void> {
   const parent = parentState(ctx, parentID)
   await prune(ctx, parent)
   check(parent, agent)
-}
-
-// Counts a child session created outside the `subagent` tool, such as a triage station.
-export function trackChildSession(ctx: HostContext, parentID: string, childID: unknown, agent: string): void {
-  if (typeof childID === 'string' && childID) parentState(ctx, parentID).children.set(childID, agent)
+  const reservation = Symbol(agent)
+  parent.running.set(reservation, agent)
+  return (childID) => {
+    if (parent.running.delete(reservation) && childID) parent.children.set(childID, { agent })
+  }
 }
 
 interface ToolResult {
@@ -116,7 +118,15 @@ export async function registerFactoryLimits(ctx: HostContext): Promise<void> {
     const parent = parentState(ctx, event.sessionID)
     await prune(ctx, parent)
     // Continuing a child that is already counted does not add a session.
-    if (typeof input.sessionID === 'string' && parent.children.has(input.sessionID)) return
+    if (typeof input.sessionID === 'string') {
+      const tracked = parent.children.get(input.sessionID)
+      if (tracked) {
+        const pending = tracked.pending ?? new Set<string>()
+        pending.add(event.id)
+        parent.children.set(input.sessionID, { agent: tracked.agent, pending })
+        return
+      }
+    }
     check(parent, agent)
     parent.running.set(event.id, agent)
   })
@@ -124,9 +134,13 @@ export async function registerFactoryLimits(ctx: HostContext): Promise<void> {
     if (event.tool !== 'subagent' || !limitedAgents.has(event.agent)) return
     const parent = parentsFor(ctx).get(event.sessionID)
     if (!parent) return
+    for (const child of parent.children.values()) {
+      if (child.pending?.delete(event.id)) return
+    }
     const agent = parent.running.get(event.id)
     if (agent === undefined || !parent.running.delete(event.id)) return
     if (event.status !== 'completed') return
-    trackChildSession(ctx, event.sessionID, childSessionID(event.result), agent)
+    const childID = childSessionID(event.result)
+    if (childID) parent.children.set(childID, { agent })
   })
 }

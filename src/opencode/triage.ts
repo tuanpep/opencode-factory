@@ -1,5 +1,5 @@
 import { hasAttachments, type HostContext, type PermissionRule } from './host.ts'
-import { assertChildCapacity, trackChildSession } from './limits.ts'
+import { reserveChildCapacity } from './limits.ts'
 import { addFactoryTool, authorizeFactory } from './tool.ts'
 
 const id = 'factory-triage'
@@ -34,17 +34,21 @@ export function isFactoryPacketPath(packet: unknown): packet is string {
 export async function openFactoryTriage(ctx: HostContext, { sessionID, packet }: { sessionID: string; packet: unknown }): Promise<string> {
   if (!isFactoryPacketPath(packet)) throw new Error(usage)
   assertFactoryTriageAgent(ctx)
-  await assertChildCapacity(ctx, sessionID, id)
-  const parent = await ctx.session.get({ sessionID })
-  const triage = await ctx.session.create({
-    parentID: sessionID, agent: id, model: parent.model, permissions, title: `Factory triage: ${packet}`,
-  })
-  trackChildSession(ctx, sessionID, triage.id, id)
-  await ctx.session.prompt({
-    sessionID: triage.id,
-    text: `Load the factory-triage skill; stop if it cannot load. Triage only this local packet: ${packet}`,
-  })
-  return triage.id
+  const settle = await reserveChildCapacity(ctx, sessionID, id)
+  try {
+    const parent = await ctx.session.get({ sessionID })
+    const triage = await ctx.session.create({
+      parentID: sessionID, agent: id, model: parent.model, permissions, title: `Factory triage: ${packet}`,
+    })
+    settle(triage.id)
+    await ctx.session.prompt({
+      sessionID: triage.id,
+      text: `Load the factory-triage skill; stop if it cannot load. Triage only this local packet: ${packet}`,
+    })
+    return triage.id
+  } finally {
+    settle()
+  }
 }
 
 export async function runFactoryTriage(ctx: HostContext, { sessionID, packet, attachments = false }: { sessionID: string; packet: unknown; attachments?: boolean }): Promise<string> {

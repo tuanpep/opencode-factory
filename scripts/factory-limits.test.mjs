@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { assertChildCapacity, childSessionID, registerFactoryLimits, trackChildSession } from '../dist/opencode/limits.js'
+import { childSessionID, registerFactoryLimits } from '../dist/opencode/limits.js'
+import { openFactoryTriage } from '../dist/opencode/triage.js'
 
 async function setup() {
   const hooks = {}
@@ -9,7 +10,6 @@ async function setup() {
     tool: { hook: async (name, callback) => { hooks[name] = callback } },
     session: {
       get: async ({ sessionID }) => {
-        if (!sessions.has(sessionID)) throw new Error('missing')
         return sessions.get(sessionID)
       },
     },
@@ -86,7 +86,13 @@ test('continuing a counted child does not take a new slot', async () => {
     started.push(c)
   }
   await assert.rejects(call('code').before(), /limit 4/)
-  await call('code', { sessionID: 'child-2' }).before()
+  const resume = call('code', { sessionID: 'child-2' })
+  await resume.before()
+  sessions.set('child-2', { time: { idle: 1 } })
+  await assert.rejects(call('code').before(), /limit 4/)
+  sessions.set('child-2', { time: { busy: 2, idle: 1 } })
+  await finish(resume.event)
+  await assert.rejects(call('code').before(), /limit 4/)
 })
 
 test('a resumed child counts again although its last idle time is still set', async () => {
@@ -117,10 +123,15 @@ test('limits apply only to factory and only to the subagent tool', async () => {
 test('stations count against the same limit', async () => {
   const { ctx, sessions, call } = await setup()
   for (let i = 0; i < 3; i++) await call('code').before()
-  await assertChildCapacity(ctx, 'parent', 'factory-triage')
-  sessions.set('triage', { time: {} })
-  trackChildSession(ctx, 'parent', 'triage', 'factory-triage')
-  await assert.rejects(assertChildCapacity(ctx, 'parent', 'factory-triage'), /limit 4/)
+  sessions.set('parent', {})
+  ctx.session.create = async () => {
+    sessions.set('triage', { time: {} })
+    return { id: 'triage' }
+  }
+  ctx.session.prompt = async () => {}
+  const start = () => openFactoryTriage(ctx, { sessionID: 'parent', packet: 'a.md' })
+  await start()
+  await assert.rejects(start(), /limit 4/)
   await assert.rejects(call('code').before(), /limit 4/)
   sessions.delete('triage')
   await call('code').before()
@@ -131,4 +142,81 @@ test('child session id comes from metadata or the background notice', () => {
   assert.equal(childSessionID({ content: 'subagent is working in the background (sessionID: ses_2)' }), 'ses_2')
   assert.equal(childSessionID({ content: [{ type: 'text', text: 'sessionID: ses_3' }] }), 'ses_3')
   assert.equal(childSessionID({ content: 'no id' }), undefined)
+})
+
+test('concurrent triage starts reserve the last slot and release it if creation fails', async () => {
+  const { ctx, sessions, call } = await setup()
+  for (let i = 0; i < 3; i++) await call('code').before()
+  sessions.set('parent', {})
+  let creates = 0
+  let rejectCreate
+  const creating = new Promise((_, reject) => { rejectCreate = reject })
+  ctx.session.create = () => { creates++; return creating }
+  ctx.session.prompt = async () => {}
+  const start = (packet) => openFactoryTriage(ctx, { sessionID: 'parent', packet })
+  const starts = Promise.allSettled([start('a.md'), start('b.md')])
+  await new Promise((resolve) => setImmediate(resolve))
+  rejectCreate(new Error('create failed'))
+  const results = await starts
+  assert.equal(creates, 1)
+  assert.deepEqual(results.map((result) => result.reason.message).sort(), [
+    'Factory already has 4 active child sessions (limit 4). Wait for a result before starting another.', 'create failed',
+  ])
+  ctx.session.create = async () => {
+    sessions.set('triage', { time: {} })
+    return { id: 'triage' }
+  }
+  ctx.session.prompt = async () => { throw new Error('prompt failed') }
+  await assert.rejects(start('c.md'), /prompt failed/)
+  await assert.rejects(start('d.md'), /limit 4/)
+  sessions.set('triage', { time: { idle: 1 } })
+  ctx.session.prompt = async () => {}
+  assert.equal(await start('c.md'), 'triage')
+  await assert.rejects(call('code').before(), /limit 4/)
+})
+
+test('a stale idle lookup cannot prune a newly resumed child with the same ID', async () => {
+  const { ctx, sessions, call, finish } = await setup()
+  const first = call('code')
+  await first.before()
+  await finish(first.event, { metadata: { sessionID: 'child' } })
+  let stale
+  const idle = { time: { idle: 2 } }
+  const get = ctx.session.get
+  let pause = true
+  ctx.session.get = ({ sessionID }) => {
+    if (sessionID === 'child' && pause) {
+      pause = false
+      return new Promise((resolve) => { stale = () => resolve(idle) })
+    }
+    return get({ sessionID })
+  }
+  sessions.set('child', idle)
+  const concurrent = call('code').before()
+  const resume = call('code', { sessionID: 'child' })
+  await resume.before()
+  sessions.set('child', { time: { busy: 3, idle: 2 } })
+  await finish(resume.event, { metadata: { sessionID: 'child' } })
+  stale()
+  await concurrent
+  await call('code').before()
+  await call('code').before()
+  await assert.rejects(call('code').before(), /limit 4/)
+})
+
+test('a thrown session lookup retains the tracked slot, but confirmed absence frees it', async () => {
+  const { ctx, sessions, call, finish } = await setup()
+  const c = call('code')
+  await c.before()
+  await finish(c.event, { metadata: { sessionID: 'child' } })
+  sessions.set('child', { time: {} })
+  for (let i = 0; i < 3; i++) await call('code').before()
+  const get = ctx.session.get
+  ctx.session.get = async () => { throw new Error('service unavailable') }
+  await assert.rejects(call('code').before(), /limit 4/)
+  ctx.session.get = async ({ sessionID }) => {
+    if (sessionID === 'child') throw Object.assign(new Error('not found'), { _tag: 'SessionNotFoundError', sessionID })
+    return get({ sessionID })
+  }
+  await call('code').before()
 })

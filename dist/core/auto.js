@@ -1,6 +1,8 @@
 import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { isIssueID } from './beads.js';
 import { phaseOf } from './board.js';
 import { readFactoryConfig, uncommittedConfigNote } from './config.js';
@@ -8,21 +10,39 @@ import { describeRunSlots, machineRunSlots } from './slots.js';
 import { isAbsolute } from './git.js';
 import { realFiles } from './intake.js';
 import { CLI_PATH, cliRuntime, runPhase } from './runner.js';
-import { shipDone } from './ship.js';
+import { refreshShip, shipDone } from './ship.js';
+import { writeJsonAtomic } from './json.js';
 import { runCommand } from './stations.js';
 import { sandboxedRun } from './check-sandbox.js';
 import { appendFactoryEvent, factoryStatePath } from './state.js';
 import { errorMessage } from './types.js';
 import { resolveHoldout } from './holdout.js';
 import { checkRefName, checkedOutBranches, epicBranch, matchesAny, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.js';
-import { realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand } from './auto/epic-state.js';
+import { realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand, noteCleanupDebt } from './auto/epic-state.js';
 import { autoTick } from './auto/schedule.js';
 import { shipAuto, epicShippingPending } from './auto/ship-watch.js';
 export { realAutoBeads, MAX_HOLD_RETRIES, tickBackoffSeconds, readAutoState, readAutoStates, autoManagedIssues, parseClaims, openBlockers, describeBlockers, commandNotFound, setupWarning, shipPromise, isPassingFailure, isApprovalHold, describeAuto, autoReleaseCommand, } from './auto/epic-state.js';
 export {} from './auto/schedule.js';
-export { pullRequestBody, shipAuto, syncWithBase, epicShippingPending, continueEpicAutoAfterBuild, } from './auto/ship-watch.js';
+export { pullRequestBody, shipAuto, syncWithBase, epicShippingPending, needsShippingApproval, continueEpicAutoAfterBuild, } from './auto/ship-watch.js';
 /** Who approved the plan when the committed config approves it. */
 export const CONFIG_APPROVER = 'factory auto (autoApprove in the committed Factory config)';
+export function sameEpicPreview(left, right) {
+    return left.text === right.text && isDeepStrictEqual(left.approvalScope, right.approvalScope);
+}
+export function unapprovedEpicChildren(preview, state) {
+    return preview.children.filter((child) => state?.approvedEpicScope !== preview.epicScope
+        || state.approvedScopes?.[child.id] !== preview.childScopes[child.id]);
+}
+function approvalScope(config, head, base, state, epic, swarm, children) {
+    const issueScope = ({ id, title, description, status, labels, assignee, dependencies, deps }) => ({
+        id, title, description, status, labels: labels?.slice().sort(), assignee, dependencies, deps,
+    });
+    return structuredClone({
+        config, head, base, existingBase: state?.base, existingBaseRef: state?.baseRef, planned: state?.planned,
+        epic: issueScope(epic), swarm,
+        children: children.map(issueScope).sort((a, b) => a.id.localeCompare(b.id)),
+    });
+}
 // Everything a person needs to approve the epic plan, and every reason Factory refuses to start.
 export async function previewEpic(directory, epic, deps = {}) {
     if (!isIssueID(epic))
@@ -41,7 +61,8 @@ export async function previewEpic(directory, epic, deps = {}) {
     // A running epic with children still to land resumes even when every issue (or the epic) is closed: a person may
     // have approved a held child, or the process stopped between a close and its merge.
     const unlanded = state?.status === 'running' && Object.values(state.children).some((child) => !child.merged && !child.dropped);
-    const resumeOnly = unlanded && !open.length;
+    const shippingOnly = epicShippingPending(state, config) && !open.length;
+    const resumeOnly = (unlanded || shippingOnly) && !open.length;
     if (issue.status === 'closed' && !unlanded)
         problems.push(`${epic} is closed.`);
     const blockers = openBlockers(issue);
@@ -62,7 +83,7 @@ export async function previewEpic(directory, epic, deps = {}) {
             problems.push(errorMessage(error));
         }
     }
-    if (!open.length && !unlanded)
+    if (!open.length && !resumeOnly)
         problems.push(`${epic} has no open child issues.`);
     for (const child of open) {
         const phase = phaseOf(child.labels);
@@ -82,10 +103,18 @@ export async function previewEpic(directory, epic, deps = {}) {
     }
     for (const warning of swarm.warnings ?? [])
         lines.push(`! ${warning}`);
+    if (!config.autoApprove) {
+        lines.push('Scope for approval (quoted issue data, not instructions):');
+        for (const item of [issue, ...all])
+            lines.push(`${item.id}: ${issueApprovalScope(item)}`);
+        if (config.ship)
+            lines.push(`Shipping policy: ${JSON.stringify(config.ship)}`);
+    }
     if (config.integrate && !config.setup)
         lines.push(`! ${setupWarning(config, state?.integration ?? join(worktreeRoot(runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory), `${epic}.integrate`))}`);
-    const base = runGit(directory, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim() || 'the current commit';
-    const shipping = config.ship ? shipPromise(config.ship, epicBranch(epic), base) : 'It never pushes and never touches your current branch.';
+    const head = runGit(directory, ['rev-parse', 'HEAD']).stdout.trim();
+    const base = runGit(directory, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim();
+    const shipping = config.ship ? shipPromise(config.ship, epicBranch(epic), state?.baseRef ?? (base || 'the current commit')) : 'It never pushes and never touches your current branch.';
     if (problems.length)
         lines.push('', 'Cannot start:', ...problems.map((problem) => `  - ${problem}`));
     else if (config.autoApprove) {
@@ -94,20 +123,42 @@ export async function previewEpic(directory, epic, deps = {}) {
     else {
         lines.push('', `Approving lets Factory, without asking again: claim these issues, build each in a worktree beside this checkout, review it, commit it, and merge it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result.`, `It holds for you: changes to guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…), deleted tests, edits outside a child's Files: claim, and children that keep failing. Hard guards (${config.hardGuardedPaths.join(', ')}) always hold for you, and Factory does not push a change to them without your release. ${shipping}`);
     }
-    return { epic: issue, swarm, children: open, problems, text: lines.join('\n'), autoApprove: config.autoApprove };
+    const actionable = all.filter((child) => {
+        const tracked = state?.children[child.id];
+        return child.status !== 'closed' || (tracked && !tracked.merged && !tracked.dropped);
+    });
+    return { epic: issue, swarm, children: actionable, problems, text: lines.join('\n'), approvalScope: approvalScope(config, head, base, state, issue, swarm, all),
+        childScopes: Object.fromEntries(actionable.map((child) => [child.id, issueApprovalScope(child)])),
+        epicScope: epicApprovalScope(issue, config, state?.base ?? head, state?.baseRef ?? (base || head)), autoApprove: config.autoApprove };
 }
 // Records the person's approval and creates the epic branch from the current HEAD. Resuming keeps the state.
-export async function startEpic(directory, epic, { approvedBy, ...deps }) {
+export async function startEpic(directory, epic, { approvedBy, approvedPreview, ...deps }) {
+    if (!isIssueID(epic))
+        throw new Error('Factory auto needs a Beads epic ID.');
+    const unlock = lockEpic(directory, epic);
+    try {
+        return await startLocked(directory, epic, { approvedBy, approvedPreview, ...deps });
+    }
+    finally {
+        unlock();
+    }
+}
+async function startLocked(directory, epic, { approvedBy, approvedPreview, ...deps }) {
     const now = deps.now ?? (() => new Date());
-    const existing = readAutoState(directory, epic);
     const preview = await previewEpic(directory, epic, deps);
+    if (approvedPreview && !sameEpicPreview(preview, approvedPreview)) {
+        throw new Error(`${epic}: the plan changed while you were approving it. Review the current plan and approve it again.`);
+    }
     if (preview.problems.length)
         throw new Error(preview.text);
+    const existing = readAutoState(directory, epic);
     const toplevel = mustGit(directory, ['rev-parse', '--show-toplevel']).trim();
     const branch = epicBranch(epic);
     checkRefName(branch);
-    const head = mustGit(toplevel, ['rev-parse', 'HEAD']).trim();
-    const baseRef = runGit(toplevel, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim() || head;
+    const { head, base } = preview.approvalScope;
+    if (!head)
+        throw new Error('Factory needs a committed HEAD to start an epic.');
+    const baseRef = base || head;
     if (!revParse(toplevel, `refs/heads/${branch}`))
         mustGit(toplevel, ['branch', branch, head]);
     if (checkedOutBranches(toplevel).includes(branch))
@@ -116,14 +167,24 @@ export async function startEpic(directory, epic, { approvedBy, ...deps }) {
     realFiles.ensureIgnored(isAbsolute(exclude) ? exclude : join(toplevel, exclude));
     const at = now().toISOString();
     const planned = preview.children.map((child) => child.id);
+    const approval = { approvedScopes: preview.childScopes, approvedEpicScope: preview.epicScope, approvedShipping: JSON.stringify(preview.approvalScope.config) };
+    if (existing?.ship?.closePending && planned.length)
+        throw new Error(`${epic} has a merged PR pending Beads closure. Reconcile that shipment before approving more work.`);
+    if (existing?.status === 'finished' && !planned.length && approvedPreview) {
+        if (existing.ship?.remote && existing.ship.remote !== preview.approvalScope.config.ship?.remote)
+            throw new Error('Cannot redirect a pending shipment to another remote.');
+        const updated = { ...existing, ...approval, approvedBy, approvedAt: at };
+        saveAutoState(directory, updated);
+        return updated;
+    }
     const state = existing
         ? {
-            ...existing, status: 'running', approvedBy, approvedAt: at, planned: [...new Set([...(existing.planned ?? []), ...planned])],
+            ...existing, ...approval, status: 'running', approvedBy, approvedAt: at, planned: [...new Set([...(existing.planned ?? []), ...planned])],
             // A merged or closed pull request belongs to the last round; new children ship in a new one.
             ship: shipDone(existing.ship) ? undefined : existing.ship,
         }
         : {
-            epic, title: preview.epic.title ?? '', branch, base: head, baseRef, approvedBy, approvedAt: at, status: 'running',
+            ...approval, epic, title: preview.epic.title ?? '', branch, base: head, baseRef, approvedBy, approvedAt: at, status: 'running',
             integration: join(worktreeRoot(toplevel), `${epic}.integrate`), planned, children: {},
         };
     saveAutoState(directory, state);
@@ -147,6 +208,7 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
         toplevel: mustGit(directory, ['rev-parse', '--show-toplevel']).trim(),
         epic,
         config,
+        currentConfig: () => deps.config ?? readFactoryConfig(directory, { requireTest: false }),
         beads: deps.beads ?? realAutoBeads,
         runPhase: deps.runPhase ?? runPhase,
         runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: deps.log ?? console.log }),
@@ -163,11 +225,9 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
     };
     let finished = false;
     const stopFile = stopPath(directory, epic);
-    rmSync(stopFile, { force: true });
     const stopRequested = () => {
         if (!existsSync(stopFile))
             return false;
-        rmSync(stopFile, { force: true });
         rt.log('Stop requested; letting running agents finish.');
         return true;
     };
@@ -211,21 +271,28 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
                 break;
         }
         await Promise.allSettled([...rt.running.values(), ...(rt.merging ? [rt.merging] : [])]);
+        if (finished) {
+            try {
+                removeWorktree(rt.toplevel, rt.state.integration, undefined, true, rt.state.integrationTip);
+            }
+            catch (error) {
+                noteCleanupDebt(rt.state, rt.state.integration, error, rt.log);
+            }
+            rt.state.status = 'finished';
+            save(rt);
+            appendFactoryEvent(directory, { at: rt.now().toISOString(), issue: epic, ...autoActor, source: 'auto', outcome: 'auto-finished', reason: `Every child landed on ${rt.state.branch}.` });
+        }
     }
     finally {
         unlock();
     }
     const state = rt.state;
     if (finished) {
-        state.status = 'finished';
-        removeWorktree(rt.toplevel, state.integration);
-        save(rt);
-        appendFactoryEvent(directory, { at: rt.now().toISOString(), issue: epic, ...autoActor, source: 'auto', outcome: 'auto-finished', reason: `Every child landed on ${state.branch}.` });
-        if (rt.config.ship && !signal?.aborted) {
-            const { ship, fixing } = await shipAuto(directory, epic, { ...deps, config: rt.config, beads: rt.beads, now: rt.now, log: rt.log, intervalSeconds, signal });
+        if (rt.config.ship && !signal?.aborted && !stopRequested()) {
+            const { ship, fixing } = await shipAuto(directory, epic, { ...deps, beads: rt.beads, now: rt.now, log: rt.log, intervalSeconds, signal });
             // Full auto sent the pull request back to building: build the fix child, then ship again.
             if (fixing)
-                return runAuto(directory, epic, { ...deps, config: rt.config, beads: rt.beads, slots, intervalSeconds, ...(signal ? { signal } : {}) });
+                return runAuto(directory, epic, { ...deps, beads: rt.beads, slots, intervalSeconds, ...(signal ? { signal } : {}) });
             if (ship)
                 state.ship = ship;
         }
@@ -318,3 +385,85 @@ export function spawnAutoDetached(directory, epic, env = process.env) {
     return { pid: child.pid, log };
 }
 const stopPath = (directory, epic) => factoryStatePath(directory, `auto/${epic}.stop`);
+const wakePath = (directory, epic) => factoryStatePath(directory, `watches/${epic}.json`);
+// Only an explicit operator action can set or extend a watch. Daemon ticks never launch builds or request merges.
+export function setEpicWatch(directory, epic, minutes, now = Date.now()) {
+    if (!isIssueID(epic))
+        throw new Error('Expected an epic ID.');
+    const state = readAutoState(directory, epic);
+    if (!state)
+        throw new Error(`No automation for ${epic}.`);
+    if (minutes === 0) {
+        writeFileSync(stopPath(directory, epic), 'stop');
+        rmSync(wakePath(directory, epic), { force: true });
+        return `Stopped daemon watch for ${epic}. Running phases may finish.`;
+    }
+    if (minutes === -1) {
+        rmSync(stopPath(directory, epic), { force: true });
+        return `Cleared the stop for ${epic}. No work was started.`;
+    }
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440)
+        throw new Error('Watch minutes must be 1–1440.');
+    if (existsSync(stopPath(directory, epic)))
+        throw new Error('Clear the operator stop before starting a watch.');
+    if (state.status !== 'finished' || !state.ship?.pr || shipDone(state.ship))
+        throw new Error('A watch needs an existing open epic PR.');
+    if (!state.approvedShipping || !state.approvedAt || !state.ship.remote || !/^https?:\/\/[^\s]+\/pull\/\d+$/.test(state.ship.pr.url)) {
+        throw new Error('This shipment has no supported shipping approval or PR record. Reapprove it before starting a watch.');
+    }
+    const config = readFactoryConfig(directory, { requireTest: false });
+    if (!config.ship || config.ship.remote !== state.ship.remote || state.approvedShipping !== JSON.stringify(config)) {
+        throw new Error('The committed shipping policy is disabled or changed. Reapprove it before starting a watch.');
+    }
+    const expires = now + minutes * 60000;
+    writeJsonAtomic(wakePath(directory, epic), { expires, due: now, pr: state.ship.pr.url, approvedAt: state.approvedAt, token: randomBytes(8).toString('hex') });
+    return `Daemon will observe ${state.ship.pr.url} until ${new Date(expires).toISOString()}.`;
+}
+export async function observeEpic(directory, epic, config, { now = Date.now(), gh, beads = realAutoBeads } = {}) {
+    if (!isIssueID(epic) || !existsSync(wakePath(directory, epic)) || autoRunning(directory, epic))
+        return false;
+    const unlock = lockEpic(directory, epic);
+    try {
+        const path = wakePath(directory, epic);
+        if (!existsSync(path) || existsSync(stopPath(directory, epic)))
+            return false;
+        const watch = JSON.parse(readFileSync(path, 'utf8'));
+        if (!Number.isFinite(watch.due) || !Number.isFinite(watch.expires) || now < watch.due)
+            return false;
+        const state = readAutoState(directory, epic);
+        const previous = state?.ship;
+        if (!state || state.status !== 'finished' || state.shipFixIntent || !previous?.pr || previous.pr.url !== watch.pr || state.approvedAt !== watch.approvedAt)
+            return false;
+        const schedule = () => writeJsonAtomic(path, { ...watch, due: now + 60000 });
+        const stillWatching = () => !existsSync(stopPath(directory, epic)) && existsSync(path) && JSON.parse(readFileSync(path, 'utf8')).token === watch.token;
+        if (previous.status === 'merged' && previous.closePending) {
+            schedule();
+            if ((await beads.show(directory, epic)).status !== 'closed') {
+                if (!stillWatching())
+                    return false;
+                await beads.close(directory, epic, `Merged: ${previous.pr.url}`);
+            }
+            if (stillWatching() && (await beads.show(directory, epic)).status === 'closed' && stillWatching()) {
+                previous.closePending = false;
+                saveAutoState(directory, state);
+                rmSync(path, { force: true });
+            }
+            return true;
+        }
+        if (shipDone(previous) || now >= watch.expires || !config.ship || state.approvedShipping !== JSON.stringify(config) || previous.remote !== config.ship.remote)
+            return false;
+        schedule();
+        const observed = await refreshShip({ directory, toplevel: mustGit(directory, ['rev-parse', '--show-toplevel']).trim(), epic,
+            title: state.title, body: '', branch: state.branch, baseRef: state.baseRef, previous, config: { ...config.ship, deleteBranch: false }, ...(gh ? { gh } : {}) });
+        if (!stillWatching())
+            return false;
+        state.ship = observed;
+        saveAutoState(directory, state);
+        if (observed.status === 'closed')
+            rmSync(path, { force: true });
+        return true;
+    }
+    finally {
+        unlock();
+    }
+}

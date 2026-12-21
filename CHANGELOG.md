@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.19.0
+
+### Added
+
+- `factory auto-watch <epic> <minutes>` lets the daemon observe an existing pull request for up to 24 hours and confirm Beads closure after a merge. `factory auto-stop <epic>` stops observation and requests a build stop. `factory auto-unstop <epic>` clears the stop without restarting work. These commands do not cancel GitHub auto-merge.
+- Factory records interrupted merges, repair requests and pending epic closure. If a repair request may have succeeded but its receipt is missing, Factory stops for manual reconciliation instead of creating a duplicate.
+- `factory stats` reports failure categories, pending approval age and observed spend per completed board issue. Benchmark reports separate agent results, review evidence and cost coverage.
+
+### Changed
+
+- **Upgrade note:** Refresh the epic plan before approving new or changed work. Older plans may need approval again. Factory retains unmarked, modified or unrecognized worktrees for inspection rather than deleting them.
+- **Fix proof:** Supply `--expect <failure text>` to `/factory-repro` or `factory repro`, or use the tool's `expect` input. A local pass alone no longer earns `fixed`. The isolated baseline must reproduce the expected failure and the isolated candidate must pass.
+- New and resumed phases share admission checks for blockers, file claims and exclusive work. Merge logs report queue waits and slot misses.
+
+### Fixed
+
+- Failed combined integration or holdout checks block merge requests across retries. Factory rechecks approval and committed policy before advancing the epic branch.
+- Concurrent launches, resumed sessions and temporary lookup failures no longer release active child capacity prematurely.
+- Improved Windows audit-log contention handling and made board concurrency and holdout checks independent of timing and symlink privileges.
+
 ## 0.18.0
 
 ### Added

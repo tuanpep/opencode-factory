@@ -83,8 +83,15 @@ test('holdout: the path must sit outside the repository and the worktree root, a
     mkdirSync(join(root, 'repo-holdout'))
     assert.equal(holdoutReach(outside, repo, repo), undefined)
     execFileSync('git', ['init', '-q', repo])
-    symlinkSync('../repo-holdout', join(repo, 'peek'))
-    execFileSync('git', ['add', '-A'], { cwd: repo })
+    if (process.platform === 'win32') {
+      // A junction needs no symlink privilege. Stage the tracked link explicitly, not its contents.
+      symlinkSync(resolved.path, join(repo, 'peek'), 'junction')
+      const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo, input: '../repo-holdout', encoding: 'utf8' }).trim()
+      execFileSync('git', ['update-index', '--add', '--cacheinfo', `120000,${blob},peek`], { cwd: repo })
+    } else {
+      symlinkSync('../repo-holdout', join(repo, 'peek'))
+      execFileSync('git', ['add', '-A'], { cwd: repo })
+    }
     assert.match(holdoutReach(outside, repo, repo), /peek is a symlink into the holdout path/)
     assert.equal(holdoutReach(outside, repo, join(root, 'repo-holdout')) !== undefined, true)
     assert.equal(phaseEnvironment({ FACTORY_HOLDOUT: '/x', PATH: '/bin' }, 'allowlist').env.FACTORY_HOLDOUT, undefined)

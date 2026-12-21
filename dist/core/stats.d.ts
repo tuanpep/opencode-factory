@@ -66,6 +66,13 @@ export interface StatsGroup {
     };
 }
 export interface Stats {
+    /** Observed process signals, not production deployment or inferred defect counts. */
+    diagnostics?: {
+        failures: Record<string, number>;
+        pendingAgeSeconds: Percentiles;
+        pricedRuns: number;
+        spendPerDone: number | null;
+    };
     since: string;
     until: string;
     by: StatsBy;

@@ -1,7 +1,7 @@
 import { readApprovals } from './approvals.js';
 import { PHASES } from './board.js';
 import { formatCost } from './activity.js';
-import { readRuns } from './runner.js';
+import { isTransientRun, readRuns } from './runner.js';
 import { readFactoryEvents } from './state.js';
 /** The approval gates a person decides at. */
 export const GATES = ['intake', 'plan', 'review', 'done', 'cancel'];
@@ -134,6 +134,21 @@ export function gateOf(approval) {
     return null;
 }
 const round6 = (value) => Math.round(value * 1e6) / 1e6;
+function failureSignal(run) {
+    if (run.result === 'tampered')
+        return 'policy';
+    if (run.interrupted)
+        return 'interrupted';
+    if (run.result !== 'no-outcome')
+        return undefined;
+    if (run.timedOut)
+        return 'timeout';
+    if (isTransientRun(run))
+        return 'infrastructure';
+    if (/\b(EPERM|ENOENT|EACCES)\b/.test(run.error ?? ''))
+        return 'environment';
+    return run.exit === 0 ? 'missingOutcome' : 'unknown';
+}
 export function computeStats(input, options) {
     const now = options.now ?? new Date();
     const until = options.until ?? now;
@@ -232,12 +247,25 @@ export function computeStats(input, options) {
             cost[phase] = round6(cost[phase]);
         costByDayPhase.push({ day: key, cost });
     }
+    const failures = {};
+    for (const run of runs) {
+        const kind = failureSignal(run);
+        if (kind)
+            failures[kind] = (failures[kind] ?? 0) + 1;
+    }
+    const pricedRuns = runs.filter((run) => Number.isFinite(run.usage?.cost)).length;
+    const total = group('all', runs);
+    const pendingAgeSeconds = percentiles(input.approvals.flatMap((approval) => {
+        const age = to - ms(approval.requestedAt);
+        return approval.status === 'pending' && age >= 0 ? [Math.round(age / 1000)] : [];
+    }));
     return {
+        diagnostics: { failures, pendingAgeSeconds, pricedRuns, spendPerDone: runs.length && pricedRuns === runs.length && doneAt.size ? round6(total.cost / doneAt.size) : null },
         since: new Date(from).toISOString(),
         until: until.toISOString(),
         by,
         groups,
-        total: group('all', runs),
+        total,
         attempts,
         rework,
         leadTime: percentiles(leads),
@@ -280,6 +308,11 @@ export function formatStats(stats) {
         `Factory stats, ${stats.since} to ${stats.until}, by ${stats.by}`,
         '',
         ...lines,
+        ...(stats.diagnostics ? [
+            `Range spend per issue reaching done: ${stats.diagnostics.spendPerDone === null ? 'unknown' : formatCost(stats.diagnostics.spendPerDone)} (${stats.diagnostics.pricedRuns}/${stats.total.runs.total} runs priced)`,
+            `Pending approval age p90: ${duration(stats.diagnostics.pendingAgeSeconds.p90)}`,
+            `Failure signals: ${Object.entries(stats.diagnostics.failures).map(([kind, count]) => `${kind}=${count}`).join(', ') || 'none'}`,
+        ] : []),
         '',
         `Attempts: ${stats.attempts.total} over ${stats.attempts.issues} issues (mean ${stats.attempts.mean}, most ${stats.attempts.max}${stats.attempts.top[0] ? ` on ${stats.attempts.top[0].issue}` : ''})`,
         `Rework: ${stats.rework.count} of ${stats.rework.reviews} reviews sent back to building (${percent(stats.rework.rate)})`,

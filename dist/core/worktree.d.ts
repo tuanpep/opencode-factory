@@ -16,8 +16,10 @@ export declare function revParse(cwd: string, ref: string): string | undefined;
 export declare function worktreeRoot(toplevel: string): string;
 /** Branches checked out in any worktree of this repository. */
 export declare function checkedOutBranches(cwd: string): string[];
+export declare function assertOwned(cwd: string, path: string, branch?: string): void;
+export declare function assertOwnedTip(cwd: string, path: string, branch: string | undefined, tip: string): void;
 export declare function addWorktree(cwd: string, path: string, branch: string, start: string): void;
-export declare function removeWorktree(cwd: string, path: string, branch?: string): void;
+export declare function removeWorktree(cwd: string, path: string, branch?: string, deleteBranch?: boolean, expected?: string): void;
 /** Commits everything in a child worktree, finishing a merge in progress. Returns the new HEAD. */
 export declare function commitAll(worktree: string, message: string): string;
 export interface ChangedFile {
@@ -28,6 +30,8 @@ export interface ChangedFile {
 export declare function changedFiles(cwd: string, base: string, head: string): ChangedFile[];
 /** Resets the epic's integration worktree to `tip`, creating it on first use. Ignored files such as dependencies stay. */
 export declare function resetIntegration(cwd: string, path: string, tip: string): void;
+/** Retain an unusable integration checkout; start the next attempt in a new detached worktree. */
+export declare function prepareIntegration(cwd: string, path: string, tip: string, retain: (path: string, error: unknown) => void, expected?: string): string;
 export interface MergeAttempt {
     ok: boolean;
     conflicts: string[];

@@ -1,8 +1,9 @@
 // OpenCode adapter for epic automation in core/auto.ts.
-import { CONFIG_APPROVER, autoLogPath, autoRunning, describeAuto, epicShippingPending, previewEpic, readAutoState, readAutoStates, spawnAutoDetached, startEpic } from '../core/auto.js';
+import { CONFIG_APPROVER, autoLogPath, autoRunning, describeAuto, epicShippingPending, needsShippingApproval, previewEpic, readAutoState, readAutoStates, sameEpicPreview, spawnAutoDetached, startEpic, unapprovedEpicChildren } from '../core/auto.js';
 import { readFactoryConfig, withConfigNote } from '../core/config.js';
 import { sessionDirectory } from './board.js';
 import { addFactoryTool, assertAction } from './tool.js';
+const displayedPlans = new WeakMap();
 export async function factoryAuto(ctx, { sessionID, input, context, overrides = {} }) {
     const env = overrides.env ?? process.env;
     const directory = await sessionDirectory(ctx, sessionID);
@@ -16,8 +17,20 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
     }
     if (!epic)
         throw new Error('factory_auto needs the epic ID.');
-    if (action === 'plan')
-        return withConfigNote(directory, (await previewEpic(directory, epic, overrides.deps)).text);
+    const key = JSON.stringify([sessionID, directory, epic]);
+    if (action === 'plan') {
+        const preview = await previewEpic(directory, epic, overrides.deps);
+        const plans = displayedPlans.get(ctx) ?? new Map();
+        plans.delete(key);
+        plans.set(key, preview);
+        if (plans.size > 128) {
+            const oldest = plans.keys().next().value;
+            if (oldest !== undefined)
+                plans.delete(oldest);
+        }
+        displayedPlans.set(ctx, plans);
+        return withConfigNote(directory, preview.text);
+    }
     if (action !== 'start')
         throw new Error('factory_auto action must be plan, start, or status.');
     // A headless phase run has nobody to approve a plan and must not start other work.
@@ -25,25 +38,33 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
         throw new Error('A Factory phase run cannot start epic automation.');
     const existing = readAutoState(directory, epic);
     const config = overrides.deps?.config ?? readFactoryConfig(directory, { requireTest: false });
-    if (existing && epicShippingPending(existing, config)) {
+    const reapprove = existing && epicShippingPending(existing, config) && needsShippingApproval(existing, config);
+    if (existing && epicShippingPending(existing, config) && !reapprove) {
         const { pid, log } = (overrides.spawn ?? spawnAutoDetached)(directory, epic, env);
         return `Factory auto is shipping ${epic} in the background (process ${pid ?? 'unknown'}). Log: ${log}. Check progress with factory_auto action status.\n\n${describeAuto(existing, true)}`;
     }
     const preview = await previewEpic(directory, epic, overrides.deps);
+    const shown = displayedPlans.get(ctx)?.get(key);
+    if (shown && (!shown.autoApprove || !preview.autoApprove) && !sameEpicPreview(preview, shown)) {
+        throw new Error(`${epic}: the plan changed since it was displayed. Run action: plan and review it before starting.`);
+    }
     if (preview.problems.length)
         throw new Error(preview.text);
-    const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id));
-    if (!existing || unapproved.length) {
+    const unapproved = unapprovedEpicChildren(preview, existing);
+    if (!existing || unapproved.length || reapprove) {
         if (preview.autoApprove) {
             // Full auto: the committed config approves the plan; nobody is asked.
             await startEpic(directory, epic, { ...overrides.deps, approvedBy: CONFIG_APPROVER });
         }
         else {
-            // The host asks the person, once per epic: this is the plan approval.
+            if (!shown)
+                throw new Error(`${epic}: run factory_auto action: plan and review it before starting.`);
+            // Bind the host's answer to this preview, not a plan that changed during the dialog.
             await assertAction(ctx, { sessionID, context, action: 'factory_auto', resource: `approve:${epic}` });
-            await startEpic(directory, epic, { ...overrides.deps, approvedBy: `person (opencode session ${sessionID})` });
+            await startEpic(directory, epic, { ...overrides.deps, approvedBy: `person (opencode session ${sessionID})`, approvedPreview: shown });
         }
     }
+    displayedPlans.get(ctx)?.delete(key);
     const { pid, log } = (overrides.spawn ?? spawnAutoDetached)(directory, epic, env);
     const shipNote = config.ship
         ? 'When every child lands, the same process ships per the committed ship setting; your branch is untouched until then.'
@@ -53,14 +74,14 @@ export async function factoryAuto(ctx, { sessionID, input, context, overrides = 
 export async function registerFactoryAuto(ctx, overrides = {}) {
     await addFactoryTool(ctx, {
         name: 'factory_auto',
-        description: 'Automate a Beads epic whose children and dependencies are the plan. plan: show the waves, Files: claims, and blockers. start: the person approves the plan once, then a background process builds ready children in parallel git worktrees, reviews each, merges it into factory/<epic> through a serial merge queue that runs the committed integrate check, and ships when factory.json has a ship setting. Rerun start to resume building or shipping. status: progress and what waits for the person.',
+        description: 'Automate a Beads epic whose children and dependencies are the plan. plan: show the waves, Files: claims, and blockers. start: ask the person to approve the displayed plan, and ask again for new or changed scope, unless committed autoApprove delegates approvals to Factory. A background process builds ready children in parallel worktrees, reviews them, and merges them serially into factory/<epic> after integrate and any holdout pass. It ships only if configured. Even with autoApprove, hard guards, injection-suspect issues, and unresolved run or merge failures can wait for a person. Rerun start to resume. status: show progress and holds.',
         agents: ['factory'],
         properties: {
             action: { type: 'string', enum: ['plan', 'start', 'status'] },
             epic: { type: 'string', description: 'Beads epic ID. Optional for status.' },
         },
         required: ['action'],
-        // Plan and status only read; start asks the person inside the run.
+        // Plan and status only read; start handles approval inside the tool.
         authorize: async () => { },
         run(sessionID, input, context) {
             return factoryAuto(ctx, { sessionID, input, context, overrides });

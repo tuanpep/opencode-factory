@@ -9,7 +9,7 @@ import { TRANSIENT_ERROR, type RunPhaseOptions } from '../runner.ts'
 import { describeShip, type Gh, type GitNet, type ShipState } from '../ship.ts'
 import { runCommand } from '../stations.ts'
 import { factoryStatePath } from '../state.ts'
-import { errorCode, type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from '../types.ts'
+import { errorCode, errorMessage, isRecord, type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from '../types.ts'
 
 export interface ChildState {
   issue: string
@@ -61,15 +61,58 @@ export interface AutoState {
   approvedAt: string
   status: 'running' | 'finished'
   integration: string
-  /** The open children the person approved; a child added later needs a new approval. */
+  integrationTip?: string
+  /** Retained worktrees needing operator inspection, independent of delivery status. */
+  cleanupDebt?: Record<string, string>
+  /** Child IDs admitted to the plan, including config-approved additions and ship fixes. */
   planned: string[]
+  /** Approved material scope per child (including any still queued), and shared epic/config scope. */
+  approvedScopes?: Record<string, string> | undefined
+  approvedEpicScope?: string | undefined
+  approvedShipping?: string
   children: Record<string, ChildState>
   /** The pull request Factory opened for the finished epic, when the committed config ships it. */
   ship?: ShipState
   /** Hard-guard files a person released into the epic branch: path to the blob ids (or "deleted") that were released. */
   hardReleased?: Record<string, string[]>
+  /** The serial merge queue's checked commit, not yet acknowledged in epic state. */
+  mergeIntent?: MergeIntent
   /** The fix round in progress: the child that fixes the pull request, and for a conflict the base commit it merges. */
   shipFix?: ShipFix
+  /** A create call may have happened. Only an ID received from that call may be confirmed. */
+  shipFixIntent?: ShipFixIntent
+}
+
+export interface MergeIntent {
+  issue: string
+  oldTip: string
+  newTip: string
+  childHead: string
+  released: [path: string, blob: string][]
+  config: string
+  approval?: string
+  epicScope?: string
+  childScope?: string
+}
+
+export function issueApprovalScope(issue: BeadsIssue): string {
+  const dependencies = Array.isArray(issue.dependencies) ? issue.dependencies : Array.isArray(issue.deps) ? issue.deps : []
+  return JSON.stringify([issue.title ?? '', issue.description ?? '', dependencies.flatMap((dep: unknown) => {
+    if (typeof dep === 'string') return [JSON.stringify([dep, 'blocks'])]
+    if (!isRecord(dep)) return []
+    const id = dep.depends_on_id ?? dep.id
+    return typeof id === 'string' ? [JSON.stringify([id, dep.dependency_type ?? dep.type ?? 'blocks'])] : []
+  }).sort()])
+}
+
+export const epicApprovalScope = (issue: BeadsIssue, config: FactoryConfig, base: string, baseRef: string): string =>
+  JSON.stringify([issueApprovalScope(issue), config, base, baseRef])
+
+export function noteCleanupDebt(state: AutoState, path: string, error: unknown, log: Log): void {
+  const message = errorMessage(error)
+  if (state.cleanupDebt?.[path] === message) return
+  state.cleanupDebt = { ...state.cleanupDebt, [path]: message }
+  log(`Cleanup pending at ${path}: ${message}`)
 }
 
 export interface ShipFix {
@@ -80,9 +123,20 @@ export interface ShipFix {
   baseCommit?: string
 }
 
+export interface ShipFixIntent extends Omit<ShipFix, 'issue'> {
+  operation: string
+  pushed: string
+  pr: NonNullable<ShipState['pr']>
+  input: NewChild
+  /** Present only after a direct response from the create call was saved. Never inferred from issue text. */
+  receipt?: string
+  reviewThreads?: string[]
+  note: string
+}
+
 /** What bringing the epic branch up to date with the pull request's base found. */
 export type BaseSync =
-  | { kind: 'current'; base: string }
+  | { kind: 'current'; base: string; tip: string }
   | { kind: 'merged'; base: string; commit: string }
   | { kind: 'conflict'; base: string; files: string[] }
   | { kind: 'check-failed'; base: string; output: string }
@@ -204,9 +258,22 @@ export function lockEpic(directory: string, epic: string): () => void {
       return () => rmSync(path, { force: true })
     } catch (error) {
       if (errorCode(error) !== 'EEXIST') throw error
-      const pid = Number(readFileSync(path, 'utf8'))
-      if (Number.isInteger(pid) && pid > 0 && processAlive(pid)) throw new Error(`Factory auto is already running for ${epic} (process ${pid}).`)
-      rmSync(path, { force: true })
+      // Only one contender may inspect and unlink a dead owner's lock. Never reclaim the recovery guard blindly.
+      const recovery = `${path}.recovery`
+      try {
+        writeFileSync(recovery, String(process.pid), { flag: 'wx' })
+      } catch (failure) {
+        if (errorCode(failure) !== 'EEXIST') throw failure
+        throw new Error(`Lock recovery for ${epic} is busy. Inspect ${recovery} if this persists.`)
+      }
+      try {
+        if (!existsSync(path)) continue
+        const pid = Number(readFileSync(path, 'utf8'))
+        if (!Number.isInteger(pid) || pid <= 0 || processAlive(pid)) throw new Error(`Factory auto is already running for ${epic} (process ${pid}).`)
+        rmSync(path, { force: true })
+      } finally {
+        rmSync(recovery, { force: true })
+      }
     }
   }
   throw new Error(`Could not lock ${epic} for automation.`)
@@ -305,6 +372,7 @@ export interface Runtime {
   toplevel: string
   epic: string
   config: FactoryConfig
+  currentConfig?: () => FactoryConfig
   beads: AutoBeads
   runPhase: PhaseRunner
   runCommand: typeof runCommand
@@ -394,6 +462,14 @@ export function isApprovalHold(child: ChildState): boolean {
 }
 
 
+export function describeEpicShip(ship: NonNullable<AutoState['ship']>, epic: string): string {
+  const text = describeShip(ship, epic)
+  if (ship.status !== 'merged' || ship.closePending === false) return text
+  return ship.closePending
+    ? `${text}\nBeads closure pending for ${epic}. Run factory auto ${epic} again to reconcile it.`
+    : `${text}\nBeads closure was not recorded for this historical merge. If ${epic} is open, decide whether to close it manually.`
+}
+
 export function describeAuto(state: AutoState, finished = state.status === 'finished', blockers: Blocker[] = []): string {
   const children = Object.values(state.children)
   const merged = children.filter((child) => child.merged)
@@ -403,9 +479,10 @@ export function describeAuto(state: AutoState, finished = state.status === 'fini
     const status = child.merged ? `merged ${child.merged.slice(0, 12)}` : child.dropped ? child.dropped : child.hold ? `waits: ${child.hold}` : 'in progress'
     lines.push(`  ${child.issue}  ${child.title}  — ${status}`)
   }
+  for (const [path, reason] of Object.entries(state.cleanupDebt ?? {})) lines.push(`  Cleanup pending at ${path}: ${reason}`)
   lines.push(
     finished && state.ship
-      ? describeShip(state.ship, state.epic)
+      ? describeEpicShip(state.ship, state.epic)
       : finished
       ? `Every child landed. Review ${state.branch}, then merge it into ${state.baseRef} yourself; Factory does not push or touch ${state.baseRef}.`
       : held.length

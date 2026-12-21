@@ -5,10 +5,10 @@ import { decideApproval, phaseOf } from '../board.js';
 import {} from '../config.js';
 import { buildPrompt, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay } from '../runner.js';
 import { appendFactoryEvent, readFactoryEvents } from '../state.js';
-import { errorMessage } from '../types.js';
+import { errorMessage, isRecord } from '../types.js';
 import { INJECTION_LABEL, issueInjectionFlags, sanitizeIssueText } from '../untrusted.js';
-import { addWorktree, checkRefName, childBranch, claimsOverlap, matchesAny, removeWorktree, revParse, runGit, worktreeRoot } from '../worktree.js';
-import { AUTO_AGENT, autoActor, readAutoState, parseClaims, isWorkItem, takeSlot, note, save, hold, clearHold, retryHold, isApprovalHold, applyReleases, autoReleaseCommand } from './epic-state.js';
+import { addWorktree, assertOwned, checkRefName, childBranch, claimsOverlap, matchesAny, removeWorktree, revParse, runGit, worktreeRoot } from '../worktree.js';
+import { AUTO_AGENT, autoActor, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, takeSlot, note, save, hold, clearHold, retryHold, isApprovalHold, applyReleases, autoReleaseCommand } from './epic-state.js';
 import { mergeChild } from './merge-queue.js';
 async function returnToBuilding(rt, child, issue, phase, why) {
     const current = (issue.labels ?? []).find((label) => label.startsWith('factory:'));
@@ -76,13 +76,13 @@ This issue is one child of epic ${state.epic} (${state.title.replace(/\s+/g, ' '
     }
     return `${common}\n`;
 }
-function startPhase(rt, state, child, phase, release) {
+function startPhase(rt, state, child, issue, phase, release) {
     const job = rt
         .runPhase(rt.directory, child.issue, {
         runSlot: 'held',
         workdir: child.worktree,
         runEnv: { FACTORY_SLOT: String(child.slot), FACTORY_EPIC: state.epic },
-        overrides: { config: rt.config, buildPrompt: (input) => `${buildPrompt(input)}\n${epicSection(state, child, input.phase, rt.config)}` },
+        overrides: { config: rt.config, buildPrompt: (input) => `${buildPrompt({ ...input, issue })}\n${epicSection(state, child, input.phase, rt.config)}` },
     })
         .then((run) => rt.log(`${child.issue} ${phase}: ${run.result}${run.outcome ? ` (${run.outcome} → ${run.to})` : ''}${run.result === 'no-outcome' && run.error ? ` (${run.error})` : ''}${run.transient ? '; transient, retried with backoff' : ''}`))
         .catch((error) => rt.log(`${child.issue} ${phase}: ${errorMessage(error)}`))
@@ -101,26 +101,25 @@ function freeSlot(state) {
         slot++;
     return slot;
 }
-async function startChild(rt, state, issue, release) {
-    const claims = parseClaims(issue.description);
+async function prepareChild(rt, state, issue, scope) {
     try {
         await rt.beads.claimAs(rt.directory, issue.id, `${AUTO_AGENT}-${state.epic}`);
     }
     catch (error) {
         note(rt, `claim:${issue.id}`, `${issue.id}: not claimed (${errorMessage(error)}); skipping it.`);
-        return false;
+        return;
     }
     const child = {
         issue: issue.id, title: sanitizeIssueText(issue.title ?? '').text.replace(/\s+/g, ' ').trim().slice(0, 200),
         worktree: join(worktreeRoot(rt.toplevel), issue.id), branch: childBranch(issue.id), base: '',
-        slot: freeSlot(state), claims, exclusive: claims.some((claim) => matchesAny(claim, rt.config.guardedPaths)),
+        slot: freeSlot(state), ...scope,
         mergeAttempts: 0, startedAt: rt.now().toISOString(),
     };
     state.children[issue.id] = child;
     save(rt);
     // A flagged child never takes the autoApprove path: it waits for a person before any agent runs on it.
     if (injectionHold(rt, state, child, issue))
-        return false;
+        return;
     try {
         await rt.beads.addLabel(rt.directory, issue.id, 'factory:building');
         appendFactoryEvent(rt.directory, {
@@ -138,7 +137,7 @@ async function startChild(rt, state, issue, release) {
     }
     catch (error) {
         hold(rt, child, `could not set up its worktree: ${errorMessage(error)}`, 'failure', { retry: true });
-        return false;
+        return;
     }
     const fix = state.shipFix;
     if (fix?.issue === child.issue && fix.baseCommit) {
@@ -146,8 +145,7 @@ async function startChild(rt, state, issue, release) {
         const merge = runGit(child.worktree, ['merge', '--no-ff', '--no-commit', fix.baseCommit]);
         rt.log(`${child.issue}: merged ${state.ship?.base ?? 'the base'} at ${fix.baseCommit.slice(0, 12)} into its worktree${merge.ok ? ' cleanly' : '; the agent resolves the conflicts'}.`);
     }
-    startPhase(rt, state, child, 'building', release);
-    return true;
+    return child;
 }
 // Intake labels a suspect issue; the scheduler also checks the text itself, since a child may never have passed intake.
 // A failure hold, not an approval hold: autoApprove clears approval holds. A person's release is remembered.
@@ -169,8 +167,16 @@ function writePlan(rt, state, child, issue) {
 // A child whose setup failed (or whose worktree was removed) gets its worktree back before an agent runs in it.
 // The child branch keeps earlier work, so the worktree resumes from it; a fresh one starts at the epic tip.
 function ensureWorktree(rt, state, child, issue) {
-    if (existsSync(join(child.worktree, '.git')))
-        return true;
+    if (existsSync(join(child.worktree, '.git'))) {
+        try {
+            assertOwned(rt.toplevel, child.worktree, child.branch);
+            return true;
+        }
+        catch (error) {
+            hold(rt, child, errorMessage(error), 'failure');
+            return false;
+        }
+    }
     if (existsSync(child.worktree)) {
         hold(rt, child, `${child.worktree} exists but is not a Git worktree. Remove it, then run ${autoReleaseCommand(state.epic, child.issue)}.`);
         return false;
@@ -193,17 +199,43 @@ function ensureWorktree(rt, state, child, issue) {
         return false;
     }
 }
+async function blocked(rt, issue) {
+    const deps = Array.isArray(issue.dependencies) ? issue.dependencies : Array.isArray(issue.deps) ? issue.deps : [];
+    for (const dep of deps) {
+        const edge = isRecord(dep) ? dep : undefined;
+        if ((edge?.dependency_type ?? edge?.type ?? 'blocks') !== 'blocks')
+            continue;
+        const id = typeof dep === 'string' ? dep : edge?.depends_on_id ?? edge?.id;
+        if (typeof id !== 'string' || id === issue.id)
+            continue;
+        const status = typeof edge?.status === 'string' ? edge.status : (await rt.beads.show(rt.directory, id)).status;
+        if (status === 'closed')
+            continue;
+        note(rt, `blocked:${issue.id}:${id}`, `${issue.id} waits for blocker ${id}.`);
+        return true;
+    }
+    return false;
+}
+function phaseScope(rt, issue) {
+    const claims = parseClaims(issue.description);
+    return { claims, exclusive: claims.some((claim) => matchesAny(claim, rt.config.guardedPaths)) };
+}
+function conflicts(rt, issue, scope) {
+    for (const id of rt.running.keys()) {
+        const active = rt.state.children[id];
+        if (!active || active.exclusive || scope.exclusive)
+            return true;
+        if (claimsOverlap(active.claims, scope.claims)) {
+            note(rt, `clash:${issue}:${id}`, `${issue} waits for ${id}: their Files: claims overlap.`);
+            return true;
+        }
+    }
+    return false;
+}
+// This measures scheduler dispatch, not check start: mergeChild can exit before taking a slot.
+const mergeWaits = new WeakMap();
 // One scheduling pass for an epic run.
 export async function autoTick(rt) {
-    // A person may approve more children at a terminal while this process runs; keep their approval.
-    const disk = readAutoState(rt.directory, rt.epic);
-    const added = (disk?.planned ?? []).filter((id) => !rt.state.planned.includes(id));
-    if (added.length) {
-        rt.state.planned.push(...added);
-        rt.state.approvedBy = disk?.approvedBy ?? rt.state.approvedBy;
-        save(rt);
-        rt.log(`Plan approval now covers ${added.join(', ')}.`);
-    }
     applyReleases(rt);
     rt.slotWait = false;
     rt.retryWait = false;
@@ -212,20 +244,97 @@ export async function autoTick(rt) {
         rt.log(`${run.issue} ${run.phase}: recorded run ${run.id}, cut off when its Factory process ended (${run.result}).`);
     }
     const state = rt.state;
+    if (state.shipFixIntent) {
+        note(rt, 'fix-recovery', 'Resolve the pending repair creation before admitting more work.');
+        return { finished: false, waiting: true, started: [] };
+    }
+    if (state.mergeIntent) {
+        if (rt.merging)
+            return { finished: false, waiting: false, started: [] };
+        const owner = state.children[state.mergeIntent.issue];
+        if (!owner)
+            return { finished: false, waiting: true, started: [] };
+        await mergeChild(rt, owner.issue);
+        return { finished: false, waiting: Boolean(state.mergeIntent), started: [] };
+    }
     // Both reads spawn `bd`; run them together. The ready queue only matters while a slot is free.
     const readyRead = rt.running.size < rt.config.autoConcurrency ? Promise.resolve(rt.beads.ready(rt.directory, rt.epic)) : undefined;
     readyRead?.catch(() => { });
-    const all = (await rt.beads.children(rt.directory, rt.epic)).filter(isWorkItem);
+    const [children, epic] = await Promise.all([rt.beads.children(rt.directory, rt.epic), rt.beads.show(rt.directory, rt.epic)]);
+    const all = children.filter(isWorkItem);
+    const epicApproved = epic && state.approvedEpicScope === epicApprovalScope(epic, rt.config, state.base, state.baseRef);
+    const approved = (issue) => {
+        if (rt.config.autoApprove || (epicApproved && state.approvedScopes?.[issue.id] === issueApprovalScope(issue)))
+            return true;
+        note(rt, `unapproved:${issue.id}`, `${issue.id} is new or its plan changed; run factory auto ${state.epic} at a terminal to approve it.`);
+        return false;
+    };
     const byID = new Map(all.map((issue) => [issue.id, issue]));
     const approvals = pendingApprovals(rt.directory);
     const events = readFactoryEvents(rt.directory);
     const runs = readRuns(rt.directory);
     const started = [];
+    const waits = mergeWaits.get(rt) ?? new Map();
+    mergeWaits.set(rt, waits);
+    const enqueue = (id, previous) => {
+        waits.set(id, previous ?? { readyAt: rt.now().getTime(), misses: 0 });
+        rt.queue.push(id);
+    };
+    let epicBlocked;
+    const admit = async (id, phase, existing) => {
+        if (rt.running.size >= rt.config.autoConcurrency)
+            return false;
+        epicBlocked ??= epic.status !== 'closed' && await blocked(rt, epic);
+        if (epicBlocked)
+            return false;
+        let issue = await rt.beads.show(rt.directory, id);
+        if (issue.id !== id || issue.status === 'closed' || !approved(issue))
+            return false;
+        const current = phaseOf(issue.labels);
+        if (existing ? current !== phase : current !== undefined)
+            return false;
+        const scope = phaseScope(rt, issue);
+        if (conflicts(rt, id, scope) || await blocked(rt, issue))
+            return false;
+        const release = takeSlot(rt, id, phase);
+        if (!release)
+            return false;
+        let launched = false;
+        try {
+            const child = existing ?? await prepareChild(rt, state, issue, scope);
+            if (!child)
+                return false;
+            if (existing) {
+                const changedClaims = scope.claims.join('\0') !== child.claims.join('\0');
+                Object.assign(child, scope);
+                if (injectionHold(rt, state, child, issue) || !ensureWorktree(rt, state, child, issue))
+                    return false;
+                if (!rt.config.autoApprove || changedClaims)
+                    writePlan(rt, state, child, issue);
+            }
+            else {
+                // Claim and setup can yield. Keep the tracked child, but let the next pass reconsider a changed issue.
+                const latest = await rt.beads.show(rt.directory, id);
+                if (latest.id !== id || latest.status === 'closed' || phaseOf(latest.labels) !== phase || !approved(latest)
+                    || issueApprovalScope(latest) !== issueApprovalScope(issue) || await blocked(rt, latest)
+                    || injectionHold(rt, state, child, latest))
+                    return false;
+                issue = latest;
+            }
+            startPhase(rt, state, child, issue, phase, release);
+            launched = true;
+            return true;
+        }
+        finally {
+            if (!launched)
+                release();
+        }
+    };
     for (const child of Object.values(state.children)) {
         if (child.merged && !child.dropped) {
             // The branch moved but closing the issue failed (Beads was busy or refused): close it now so dependents start.
             const issue = byID.get(child.issue);
-            if (issue && issue.status !== 'closed' && !rt.queue.includes(child.issue)) {
+            if (issue && !issue.labels?.includes('factory:canceled') && issue.status !== 'closed' && !rt.queue.includes(child.issue)) {
                 try {
                     // The review approval did not apply, so no move put the done label on it yet.
                     if (!(issue.labels ?? []).includes('factory:done')) {
@@ -244,9 +353,16 @@ export async function autoTick(rt) {
         }
         if (child.merged || child.dropped || rt.running.has(child.issue) || rt.queue.includes(child.issue))
             continue;
+        // A miss dequeues the child so readiness is checked again; retain its age only if still eligible.
+        const previous = waits.get(child.issue);
+        waits.delete(child.issue);
         // First, so a hold whose backoff has passed is repaired below on this same pass.
-        retryHold(rt, child);
         const issue = byID.get(child.issue) ?? (await rt.beads.show(rt.directory, child.issue));
+        if (!approved(issue))
+            continue;
+        retryHold(rt, child);
+        if (!rt.config.autoApprove)
+            Object.assign(child, phaseScope(rt, issue));
         if (issue.status !== 'closed' && injectionHold(rt, state, child, issue))
             continue;
         let phase = phaseOf(issue.labels);
@@ -266,9 +382,14 @@ export async function autoTick(rt) {
         if (issue.status === 'closed' || phase === 'done' || phase === 'canceled') {
             if (phase === 'canceled') {
                 child.dropped = 'canceled';
-                removeWorktree(rt.toplevel, child.worktree, child.branch);
+                try {
+                    removeWorktree(rt.toplevel, child.worktree, child.branch);
+                }
+                catch (error) {
+                    child.dropped = `canceled; cleanup pending: ${errorMessage(error)}`;
+                }
                 save(rt);
-                rt.log(`${child.issue} was canceled; its worktree is removed.`);
+                rt.log(`${child.issue}: ${child.dropped}`);
             }
             else {
                 // A person closed it (for example `factory approve` on a held child): that decision stands as a release.
@@ -278,7 +399,7 @@ export async function autoTick(rt) {
                     clearHold(child);
                     save(rt);
                 }
-                rt.queue.push(child.issue);
+                enqueue(child.issue, previous);
             }
             continue;
         }
@@ -292,7 +413,7 @@ export async function autoTick(rt) {
             continue;
         const mine = approvals.filter((approval) => approval.report.issue === child.issue);
         if (mine.some((approval) => approval.report.phase === 'review' && approval.report.outcome === 'approve')) {
-            rt.queue.push(child.issue);
+            enqueue(child.issue, previous);
             continue;
         }
         if (mine.length && rt.config.autoApprove) {
@@ -323,13 +444,7 @@ export async function autoTick(rt) {
                 note(rt, `retry:${child.issue}:${runs.length}`, `${child.issue} ${phase} retries in ${Math.ceil(wait / 1000)}s after a transient failure.`);
                 continue;
             }
-            if (rt.running.size < rt.config.autoConcurrency) {
-                if (!ensureWorktree(rt, state, child, issue))
-                    continue;
-                const release = takeSlot(rt, child.issue, phase);
-                if (release)
-                    startPhase(rt, state, child, phase, release);
-            }
+            await admit(child.issue, phase, child);
             continue;
         }
         if (isWorkingPhase(phase) || phase === 'intake') {
@@ -341,56 +456,60 @@ export async function autoTick(rt) {
             hold(rt, child, `moved to ${phase}${last?.reason ? `: ${String(last.reason).slice(0, 300)}` : ''}. Edit the issue if needed, then run ${autoReleaseCommand(state.epic, child.issue)}.`, rt.config.autoApprove ? 'failure' : 'approval');
         }
     }
-    const running = () => [...rt.running.keys()].map((id) => state.children[id]).filter((child) => Boolean(child));
     const ready = (rt.running.size < rt.config.autoConcurrency ? await (readyRead ?? rt.beads.ready(rt.directory, rt.epic)) : [])
         .filter((issue) => isWorkItem(issue) && issue.status !== 'closed' && !state.children[issue.id])
         .sort((a, b) => Number(a.priority ?? 2) - Number(b.priority ?? 2) || a.id.localeCompare(b.id));
-    for (const issue of ready) {
+    for (const entry of ready) {
         if (rt.running.size >= rt.config.autoConcurrency)
             break;
+        const issue = rt.config.autoApprove ? entry : byID.get(entry.id);
+        if (!issue || !approved(issue))
+            continue;
         if (!state.planned.includes(issue.id) && rt.config.autoApprove) {
             state.planned.push(issue.id);
             save(rt);
             rt.log(`${issue.id} joined the plan after it started (autoApprove).`);
         }
-        if (!state.planned.includes(issue.id)) {
-            note(rt, `unplanned:${issue.id}`, `${issue.id} was added after the plan was approved; run factory auto ${state.epic} at a terminal to approve it.`);
-            continue;
-        }
         if (phaseOf(issue.labels)) {
             note(rt, `board:${issue.id}`, `${issue.id} is already on the Factory board; automation leaves it alone.`);
             continue;
         }
-        const claims = parseClaims(issue.description);
-        const exclusive = claims.some((claim) => matchesAny(claim, rt.config.guardedPaths));
-        const active = running();
-        if (active.some((child) => child.exclusive) || (exclusive && active.length))
-            continue;
-        const clash = active.find((child) => child.claims.length && claims.length && claimsOverlap(child.claims, claims));
-        if (clash) {
-            note(rt, `clash:${issue.id}:${clash.issue}`, `${issue.id} waits for ${clash.issue}: their Files: claims overlap.`);
-            continue;
-        }
-        const release = takeSlot(rt, issue.id, 'building');
-        if (!release)
-            break;
-        if (await startChild(rt, state, issue, release))
+        if (await admit(issue.id, 'building'))
             started.push(issue.id);
-        else
-            release();
+        else if (rt.slotWait)
+            break;
     }
-    if (!rt.merging && rt.queue.length) {
-        const id = rt.queue[0];
+    if (!rt.merging)
+        rt.queue = rt.queue.filter((id) => {
+            const issue = byID.get(id);
+            if (issue && approved(issue))
+                return true;
+            waits.delete(id);
+            return false;
+        });
+    const id = rt.queue[0];
+    if (!rt.merging && id !== undefined) {
+        const queued = waits.get(id);
+        const waitMs = queued ? Math.max(0, rt.now().getTime() - queued.readyAt) : 0;
         // A merge that found every run slot busy changed nothing: it is tried again on the next interval, not at once.
-        let waits = false;
+        let missed = false;
         rt.merging = mergeChild(rt, id)
-            .then((outcome) => { waits = outcome === 'waits'; })
+            .then((outcome) => {
+            missed = outcome === 'waits';
+            if (!queued)
+                return;
+            if (missed)
+                queued.misses++;
+            rt.log(`${id}: merge queue ${missed ? 'slot miss' : 'attempt'}; waitMs=${waitMs} slotMisses=${queued.misses}.`);
+        })
             .catch((error) => rt.log(`${id} merge: ${errorMessage(error)}`))
             .finally(() => {
             rt.queue = rt.queue.filter((item) => item !== id);
             rt.merging = undefined;
-            if (!waits)
+            if (!missed) {
+                waits.delete(id);
                 rt.wake();
+            }
         });
     }
     const settled = all.every((issue) => {

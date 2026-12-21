@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { z } from 'zod';
@@ -58,6 +58,7 @@ async function checkIssue(directory, key, phases, beads) {
     return key;
 }
 const fill = (command, test) => command.map((part) => part.replace('{test}', test));
+const outcomeOf = (run) => !run || run.timedOut || run.error || run.signal || run.exit === null ? 'error' : run.exit === 0 ? 'passed' : 'failed';
 // What a repro leaves behind for the fix check. It sits in the Git directory, so read it back with care.
 const ReproReceipt = z.object({
     kind: z.literal('factory-repro-v1'),
@@ -110,7 +111,7 @@ export async function runRepro(directory, { session = 'cli', input, signal, over
         const options = { cwd: worktree, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal };
         if (config.setup)
             setup = await runCommand(config.setup, options);
-        if (!setup || setup.exit === 0)
+        if (!setup || outcomeOf(setup) === 'passed')
             run = await sandboxedRun(runCommand, config)(fill(testCommand, testFile), options);
     }
     finally {
@@ -125,7 +126,7 @@ export async function runRepro(directory, { session = 'cli', input, signal, over
     const matched = expect === undefined || run?.output.includes(expect);
     const verdict = !run
         ? 'setup-failed'
-        : run.timedOut || run.error || run.exit === null
+        : outcomeOf(run) === 'error'
             ? 'inconclusive'
             : run.exit === 0
                 ? 'passes-on-base'
@@ -163,64 +164,103 @@ function readReceipt(path, key) {
         throw new Error('The repro receipt is invalid.');
     return parsed.data;
 }
-const outcomeOf = (run) => !run || run.timedOut || run.error || run.exit === null ? 'error' : run.exit === 0 ? 'passed' : 'failed';
+const changedPaths = (directory, base) => git(directory, ['--no-optional-locks', 'diff', '--name-only', '--no-renames', '-z', base]).split('\0').filter(Boolean);
+const untrackedPaths = (directory) => git(directory, ['--no-optional-locks', 'ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean).sort();
+function fingerprint(directory) {
+    const candidate = git(directory, ['rev-parse', 'HEAD']).trim();
+    // Replay reconstructs working files, not the caller's index. Staging an addition cannot change its proof.
+    const names = new Set([...changedPaths(directory, candidate), ...untrackedPaths(directory)]);
+    const files = [...names].sort().map((name) => {
+        const path = overlayPath(directory, name);
+        const stat = lstatSync(path, { throwIfNoEntry: false });
+        if (!stat)
+            return `${name}\0deleted`;
+        if (!stat.isFile())
+            throw new Error(`Cannot fingerprint non-regular file: ${name}`);
+        return `${name}\0${stat.mode & 0o111}\0${hash(readFileSync(path))}`;
+    });
+    return { candidate, diffHash: hash(JSON.stringify(files)) };
+}
+function matchesCandidate(directory, expected) {
+    try {
+        const actual = fingerprint(directory);
+        return actual.candidate === expected.candidate && actual.diffHash === expected.diffHash;
+    }
+    catch {
+        return false;
+    }
+}
+function overlayPath(directory, name) {
+    const parts = name.split('/');
+    let parent = directory;
+    for (const part of parts.slice(0, -1)) {
+        parent = join(parent, part);
+        const stat = lstatSync(parent, { throwIfNoEntry: false });
+        if (stat && !stat.isDirectory())
+            throw new Error(`Cannot replay through non-directory: ${name}`);
+    }
+    return join(directory, ...parts);
+}
 // Re-proves the final change: on the repro base plus only the test files the test must fail; with every change it must pass.
-async function reproveFix(directory, receipt, config, command, signal) {
-    const listed = git(directory, ['--no-optional-locks', 'diff', '--name-only', '--no-renames', '-z', receipt.base]).split('\0');
-    const untracked = git(directory, ['--no-optional-locks', 'ls-files', '--others', '--exclude-standard', '-z']).split('\0');
-    const changed = [...new Set([...listed, ...untracked].filter(Boolean))].filter((name) => name !== '.opencode/factory.json');
+async function reproveFix(directory, receipt, identity, config, command, signal) {
+    const untracked = untrackedPaths(directory);
+    const changed = [...new Set([...changedPaths(directory, receipt.base), ...untracked])];
     if (!changed.some((name) => !isTestFile(name) && name !== receipt.test))
         return { skipped: 'the change touches only test files' };
     const isTest = (name) => isTestFile(name) || name === receipt.test;
-    const parent = mkdtempSync(join(tmpdir(), 'factory-reproof-'));
-    const worktree = join(parent, 'worktree');
-    try {
-        git(directory, ['worktree', 'add', '--detach', worktree, receipt.base]);
-    }
-    catch {
-        rmSync(parent, { recursive: true, force: true });
-        return { withoutFix: 'error', withFix: 'error', at: new Date().toISOString() };
-    }
-    const overlay = (names) => {
-        for (const name of names) {
-            const from = join(directory, ...name.split('/'));
-            const to = join(worktree, ...name.split('/'));
-            if (existsSync(from) && lstatSync(from).isFile()) {
+    // Separate worktrees prevent baseline setup and test artifacts from leaking into the candidate check.
+    const attempt = async (base, names, candidate) => {
+        const parent = mkdtempSync(join(tmpdir(), 'factory-reproof-'));
+        const worktree = join(parent, 'worktree');
+        try {
+            git(directory, ['worktree', 'add', '--detach', worktree, base]);
+            for (const name of names) {
+                const from = overlayPath(directory, name);
+                const to = overlayPath(worktree, name);
+                rmSync(to, { force: true });
+                const stat = lstatSync(from, { throwIfNoEntry: false });
+                if (!stat)
+                    continue;
+                if (!stat.isFile())
+                    return undefined;
                 mkdirSync(dirname(to), { recursive: true });
                 copyFileSync(from, to);
+                chmodSync(to, stat.mode & 0o777);
             }
-            else
-                rmSync(to, { force: true });
-        }
-    };
-    const attempt = async () => {
-        const options = { cwd: worktree, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal };
-        if (config.setup) {
-            const setup = await runCommand(config.setup, options);
-            if (setup.exit !== 0)
+            const expected = candidate ?? fingerprint(worktree);
+            if (candidate && !matchesCandidate(worktree, expected))
                 return undefined;
-        }
-        return sandboxedRun(runCommand, config)(command, options);
-    };
-    try {
-        overlay(changed.filter(isTest));
-        const withoutFix = outcomeOf(await attempt());
-        overlay(changed.filter((name) => !isTest(name)));
-        const withFix = outcomeOf(await attempt());
-        return { withoutFix, withFix, at: new Date().toISOString() };
-    }
-    catch {
-        return { withoutFix: 'error', withFix: 'error', at: new Date().toISOString() };
-    }
-    finally {
-        try {
-            git(directory, ['worktree', 'remove', '--force', worktree]);
+            const options = { cwd: worktree, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal };
+            if (config.setup && outcomeOf(await runCommand(config.setup, options)) !== 'passed')
+                return undefined;
+            const provingTest = testPath(worktree, receipt.test);
+            if (!matchesCandidate(worktree, expected) || hash(readFileSync(provingTest)) !== receipt.testHash)
+                return undefined;
+            const run = await sandboxedRun(runCommand, config)(command, options);
+            return matchesCandidate(worktree, expected) ? run : undefined;
         }
         catch {
-            rmSync(worktree, { recursive: true, force: true });
+            return undefined;
         }
-        rmSync(parent, { recursive: true, force: true });
-    }
+        finally {
+            try {
+                git(directory, ['worktree', 'remove', '--force', worktree]);
+            }
+            catch {
+                // The worktree may not have been registered if creation failed.
+            }
+            finally {
+                rmSync(parent, { recursive: true, force: true });
+            }
+        }
+    };
+    const baseline = await attempt(receipt.base, changed.filter(isTest));
+    const candidate = await attempt(identity.candidate, [...new Set([...changedPaths(directory, identity.candidate), ...untracked])], identity);
+    const withoutFix = outcomeOf(baseline);
+    return {
+        withoutFix, withFix: outcomeOf(candidate), at: new Date().toISOString(),
+        signatureMatched: withoutFix === 'failed' ? !!receipt.expect && baseline?.output.includes(receipt.expect) === true : null,
+    };
 }
 // Fix: the same test, unchanged since the repro, must now pass in the candidate checkout.
 export async function runFix(directory, { session = 'cli', input, signal, overrides = {} }) {
@@ -242,32 +282,55 @@ export async function runFix(directory, { session = 'cli', input, signal, overri
     const command = fill(config.test, receipt.test);
     if (JSON.stringify(command) !== JSON.stringify(receipt.command))
         throw new Error('The committed test command changed since the repro. Rerun factory-repro.');
-    const candidate = git(directory, ['rev-parse', 'HEAD']).trim();
-    const untracked = git(directory, ['--no-optional-locks', 'ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter(Boolean).sort();
-    const diff = hash([git(directory, ['--no-optional-locks', 'diff', 'HEAD', '--binary']), ...untracked.map((name) => `${name}\0${hash(readFileSync(join(directory, name)))}`)].join('\0'));
+    if (JSON.stringify(config.setup) !== JSON.stringify(receipt.setup?.command))
+        throw new Error('The committed setup command changed since the repro. Rerun factory-repro.');
+    const identity = fingerprint(directory);
+    const { candidate, diffHash } = identity;
     const run = await sandboxedRun(runCommand, config)(command, { cwd: directory, env: commandEnv(config.env), timeoutSeconds: config.timeoutSeconds, signal });
-    let verdict = run.timedOut || run.error || run.exit === null ? 'inconclusive' : run.exit === 0 ? 'fixed' : 'still-failing';
+    let verdict = outcomeOf(run) === 'failed' ? 'still-failing' : 'inconclusive';
     let reproof;
-    if (verdict === 'fixed') {
-        reproof = await reproveFix(directory, receipt, config, command, signal);
-        if ('withoutFix' in reproof && reproof.withoutFix === 'passed')
-            verdict = 'unproven';
+    if (outcomeOf(run) === 'passed') {
+        if (!receipt.expect?.trim())
+            reproof = { skipped: 'the repro has no expected failure signature; rerun factory-repro with expect' };
+        else if (receipt.exit === 0 || receipt.exit === null || receipt.timedOut || !receipt.output.includes(receipt.expect)
+            || (receipt.setup && (receipt.setup.exit !== 0 || receipt.setup.timedOut))) {
+            reproof = { skipped: 'the repro receipt does not show the expected baseline failure; rerun factory-repro' };
+        }
+        else if (!matchesCandidate(directory, identity))
+            reproof = { skipped: 'the candidate changed during the local check; rerun factory-fix' };
+        else {
+            try {
+                reproof = await reproveFix(directory, receipt, identity, config, command, signal);
+            }
+            catch {
+                reproof = { skipped: 'the isolated checks could not be completed' };
+            }
+            if (!matchesCandidate(directory, identity))
+                reproof = { skipped: 'the candidate changed during re-proof; rerun factory-fix' };
+            else if ('withoutFix' in reproof && reproof.withoutFix !== 'error' && reproof.withFix !== 'error') {
+                if (reproof.withoutFix === 'passed' || reproof.signatureMatched === false || reproof.withFix === 'failed')
+                    verdict = 'unproven';
+                else if (reproof.signatureMatched === true && reproof.withFix === 'passed')
+                    verdict = 'fixed';
+            }
+        }
     }
     const result = {
-        kind: 'factory-fix-v1', issue, base: receipt.base, candidate, diffHash: diff, test: receipt.test, testHash: receipt.testHash,
-        command, exit: run.exit, timedOut: run.timedOut, output: run.output, verdict, ...(reproof ? { reproof } : {}),
+        kind: 'factory-fix-v1', issue, base: receipt.base, candidate, diffHash, test: receipt.test, testHash: receipt.testHash,
+        command, expect: receipt.expect, exit: run.exit, timedOut: run.timedOut, output: run.output, verdict, ...(reproof ? { reproof } : {}),
     };
     writeJson(factoryStatePath(directory, `receipts/${issue}.fix.json`), result);
     recordStateWrite(directory, `receipts/${issue}.fix.json`);
     (overrides.appendEvent ?? appendFactoryEvent)(directory, {
-        ts: new Date().toISOString(), issue, session, station: 'fix', base: receipt.base, candidate, diffHash: diff, test: receipt.test, verdict,
+        ts: new Date().toISOString(), issue, session, station: 'fix', base: receipt.base, candidate, diffHash, test: receipt.test, verdict,
     });
     const meaning = {
-        fixed: 'The proving test failed on the base and passes on the candidate. Review the diff next; rerun this check after any further change.',
+        fixed: 'The proving test failed for the expected reason without the fix and passed on the isolated candidate. Review the diff next; rerun this check after any further change.',
         'still-failing': 'The proving test still fails on the candidate; the bug is not fixed.',
-        inconclusive: 'The run timed out or could not start; it proves nothing either way.',
-        unproven: 'The test still passes with the non-test changes reverted, so it does not cover the fix. Write a test that fails without the source change.',
+        inconclusive: 'The required proof is incomplete. Resolve the missing evidence and rerun the check.',
+        unproven: 'The isolated runs contradict the claimed fix. Check the test and candidate before rerunning.',
     };
-    const note = reproof ? ('skipped' in reproof ? ` Re-proof skipped: ${reproof.skipped}.` : ` Re-proof: without the fix ${reproof.withoutFix}, with it ${reproof.withFix}.`) : '';
+    const note = !reproof ? '' : 'skipped' in reproof ? ` Re-proof skipped: ${reproof.skipped}.`
+        : ` Re-proof: without the fix ${reproof.withoutFix}, with it ${reproof.withFix}.${reproof.withoutFix === 'passed' ? ' The test does not cover the fix.' : reproof.signatureMatched === false ? ' The baseline failed for a different reason.' : ''}`;
     return `Fix check ${verdict} for ${issue}: ${receipt.test} on the working tree over ${candidate.slice(0, 12)}. ${meaning[verdict]}${note}\n\nExit: ${run.exit ?? 'none'}${run.timedOut ? ' (timed out)' : ''}\n${run.output.slice(-1500)}`;
 }

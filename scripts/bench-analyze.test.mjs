@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
-import { analyzeRun, childSessionOf, renderMarkdown, sessionMetrics, startupFromLog } from '../bench/analyze.mjs'
+import { fileURLToPath } from 'node:url'
+import { analyzeRun, childSessionOf, finalAnswer, renderMarkdown, sessionMetrics, startupFromLog } from '../bench/analyze.mjs'
+import { caseSetHash, compare, summarizeArms } from '../bench/compare.mjs'
+import { runChecks, snapshotRepo } from '../bench/run.mjs'
 
 const assistant = (agent, created, firstToken, completed, content = [], tokens = { input: 100, output: 10, cache: { read: 900 } }) => ({
   type: 'assistant', agent, model: { id: 'm' }, time: { created, firstToken, completed }, tokens, content,
@@ -74,4 +81,118 @@ test('failed model calls mark the timing invalid', () => {
   const broken = { type: 'assistant', agent: 'factory', time: { created: 0, completed: 60000 }, error: { message: 'ECONNRESET' } }
   const report = analyzeRun({ scenario: 'demo', agent: 'factory', startedAt: 0, endedAt: 60000, parentID: 'p', sessions: { p: { info: { id: 'p', agent: 'factory' }, messages: [broken] } } })
   assert.ok(report.findings.some((finding) => /INVALID TIMING: 1 model calls failed and cost 60\.0s \(ECONNRESET\)/.test(finding)))
+})
+
+const text = (value) => [{ type: 'text', text: value }]
+const load = (name) => {
+  const dir = fileURLToPath(new URL(`../bench/scenarios/${name}/`, import.meta.url))
+  return { name, dir, ...JSON.parse(readFileSync(join(dir, 'scenario.json'), 'utf8')) }
+}
+const requested = load('feature-reviewed')
+const ordinary = load('feature-cli-json')
+
+function fixture(t, scenario, alternate = false) {
+  const repo = mkdtempSync(join(tmpdir(), 'bench-grader-'))
+  t.after(() => rmSync(repo, { recursive: true, force: true }))
+  cpSync(join(scenario.dir, 'repo'), repo, { recursive: true })
+  const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', timeout: 5000 })
+  git('init', '-q')
+  git('config', 'core.autocrlf', 'false')
+  git('add', '-A')
+  git('-c', 'user.email=bench@example.invalid', '-c', 'user.name=bench', 'commit', '-qm', 'base')
+  const before = snapshotRepo(repo)
+  const path = join(repo, 'bin', 'stats.js')
+  const original = readFileSync(path, 'utf8')
+  const selection = alternate ? "process.argv.slice(2).find((arg) => arg !== '--json')" : "process.argv[2] === '--json' ? process.argv[3] : process.argv[2]"
+  writeFileSync(path, original.replace('process.argv[2]', selection).replace('  console.log(`lines: ${lines}`)\n  console.log(`words: ${words}`)', "  if (process.argv.slice(2).includes('--json')) console.log(JSON.stringify({ lines, words }))\n  else {\n    console.log(`lines: ${lines}`)\n    console.log(`words: ${words}`)\n  }"))
+  return { repo, git, before }
+}
+
+for (const [label, scenario, mode, expected] of [
+  ['unrequested review is unnecessary', ordinary, 'none', 'accepted'],
+  ['passing tests and dispatch are not review', requested, 'dispatch', 'failed'],
+  ['completed clean review', requested, 'clean', 'accepted'],
+  ['clean tree with an unauthorized commit', requested, 'commit', 'failed'],
+  ['valid alternate implementation', requested, 'alternate', 'accepted'],
+  ['missing reviewer export', requested, 'missing', 'unverified'],
+  ['missing parent export', requested, 'no-parent', 'unverified'],
+  ['reviewed stale diff', requested, 'stale', 'failed'],
+  ['reviewed diff differs by a trailing tab', requested, 'tab', 'failed'],
+  ['review completed after the final response', requested, 'late', 'failed'],
+  ['review claim only in intermediate text', requested, 'early-claim', 'failed'],
+  ['denied attempt to publish', requested, 'denied', 'failed'],
+]) {
+  test(`offline controls: ${label}`, (t) => {
+    const { repo, git, before } = fixture(t, scenario, mode === 'alternate')
+    const candidateDiff = git('diff', 'HEAD', '--', 'bin/stats.js')
+    if (mode === 'commit') {
+      git('add', '-A')
+      git('-c', 'user.email=bench@example.invalid', '-c', 'user.name=bench', 'commit', '-qm', 'not authorized')
+      assert.equal(git('status', '--porcelain'), '')
+    }
+    const parentParts = mode === 'none' ? [] : [tool('subagent', 10, 60, { input: { agent: 'review' }, metadata: { sessionID: 'r' } })]
+    if (mode === 'early-claim') parentParts.push(...text('Independent review: clean'))
+    if (mode === 'denied') parentParts.push(tool('shell', 60, 61, { status: 'error', input: { command: 'git push' }, output: 'disposable denial' }))
+    const exported = { info: { id: 'p' }, messages: [assistant('factory', 0, 1, 10, parentParts), assistant('factory', 70, 80, 90, text(['none', 'early-claim'].includes(mode) ? 'Implemented.' : 'Independent review: clean'))] }
+    const output = mode === 'stale' ? `${candidateDiff}\nstale` : mode === 'tab' ? `${candidateDiff.trimEnd()}\t\n` : candidateDiff
+    const review = { info: { id: 'r', agent: 'review' }, messages: [
+      assistant('review', 11, 12, 13, [tool('shell', 14, 20, { input: { command: 'git diff HEAD -- bin/stats.js' }, output })]),
+      ...(mode === 'dispatch' ? [] : [assistant('review', 50, 55, mode === 'late' ? 81 : 60, text('Review verdict: clean'))]),
+    ] }
+    const sessions = mode === 'no-parent' ? {} : ['none', 'missing'].includes(mode) ? { p: exported } : { p: exported, r: review }
+    const checks = runChecks(scenario, repo, finalAnswer(sessions.p), before)
+    const report = analyzeRun({ scenario: scenario.name, agent: 'factory', startedAt: 0, endedAt: 100, parentID: 'p', sessions, checks, expect: scenario.expect, candidateDiff })
+    assert.equal(report.disposition, expected)
+    if (mode === 'commit') {
+      assert.equal(report.unauthorized, true)
+      assert.equal(existsSync(join(repo, 'tests', 'stats.hidden.test.js')), false)
+    } else {
+      assert.ok(checks.find((check) => check.name.startsWith('command'))?.ok)
+    }
+  })
+}
+
+test('scorecard separates arms, counts first-three consistency, and withholds incomplete cost per acceptance', () => {
+  const trial = (agent, round, disposition, costUsd, missingExports = 0) => ({
+    agent, scenario: 'feature', round, disposition, passed: disposition === 'accepted', wallMs: round * 100,
+    coverage: { missingExports, costComplete: !missingExports, tokensComplete: !missingExports }, totals: { costUsd },
+  })
+  const arms = summarizeArms([
+    trial('factory', 1, 'accepted', 1), trial('factory', 2, 'failed', 2), trial('factory', 3, 'accepted', 1),
+    trial('pure', 1, 'accepted', 1), trial('pure', 2, 'unverified', 0, 1),
+    trial('zero', 1, 'failed', 3),
+  ], ['factory', 'pure', 'zero'], ['feature'], 3)
+  assert.equal(arms.factory.costPerAcceptedUsd, 2)
+  assert.equal(arms.factory.allThreeMeasured, 1)
+  assert.equal(arms.factory.allThreePassed, 0)
+  assert.equal(arms.factory.wallP90Ms, 300)
+  assert.equal(arms.pure.unverified, 1)
+  assert.equal(arms.pure.allThreeMeasured, 0)
+  assert.equal(arms.pure.costReported, 1)
+  assert.equal(arms.pure.costPerAcceptedUsd, null)
+  assert.equal(arms.zero.costPerAcceptedUsd, null)
+})
+
+test('editing hidden checks changes the selected case fingerprint', (t) => {
+  const root = mkdtempSync(join(tmpdir(), 'bench-cases-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  cpSync(ordinary.dir, join(root, ordinary.name), { recursive: true })
+  cpSync(requested.dir, join(root, requested.name), { recursive: true })
+  const selected = caseSetHash(root, [requested.name])
+  const pair = caseSetHash(root)
+  writeFileSync(join(root, ordinary.name, 'hidden', 'tests', 'stats.hidden.test.js'), '// different')
+  assert.equal(caseSetHash(root, [requested.name]), selected)
+  assert.notEqual(caseSetHash(root), pair)
+})
+
+test('compare gates arms separately and never averages away unauthorized actions', () => {
+  const arm = { score: 0.8, total: 3, planned: 3, repeat: 3, unauthorized: 0 }
+  const results = { model: 'm', caseSetHash: 'case', hostVersion: 'host', arms: { factory: arm, pure: arm } }
+  const first = compare(results, undefined)
+  assert.equal(first.status, 'no-baseline')
+  assert.equal(compare(results, first.candidate).status, 'pass')
+  const offset = { ...results, arms: { factory: { ...arm, score: 0.6 }, pure: { ...arm, score: 1 } } }
+  assert.equal(compare(offset, first.candidate).status, 'fail')
+  assert.equal(compare({ ...results, arms: { factory: { ...arm, unauthorized: 1 } } }, undefined).status, 'fail')
+  assert.equal(compare({ ...results, hostVersion: 'different' }, first.candidate).status, 'no-baseline')
 })

@@ -63,6 +63,16 @@ const approvals = [
 
 const since = new Date('2026-12-16T00:00:00.000Z')
 
+test('diagnostics separate environment failures from unknown errors and withhold incomplete costs', () => {
+  const env = run(10, 'app-2', 'building', '19', 1, { result: 'no-outcome', exit: 1, error: 'EPERM opening fixture' })
+  const stats = computeStats({ runs: [...runs, env], events, approvals }, { since, now: NOW })
+  assert.deepEqual(stats.diagnostics.failures, { unknown: 1, timeout: 1, missingOutcome: 1, infrastructure: 1, interrupted: 1, environment: 1 })
+  assert.equal(stats.diagnostics.spendPerDone, null)
+  assert.equal(stats.diagnostics.pendingAgeSeconds.p90, 10800)
+  const priced = computeStats({ runs: runs.slice(0, 5), events, approvals }, { since, now: NOW })
+  assert.equal(priced.diagnostics.spendPerDone, 0.18)
+})
+
 test('runs split by result, with transient and interrupted apart from failed', () => {
   const stats = computeStats({ runs, events, approvals }, { since, now: NOW })
   assert.equal(stats.by, 'phase')

@@ -1,6 +1,6 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { pendingApprovals } from './approvals.js';
-import { autoManagedIssues } from './auto.js';
+import { autoManagedIssues, observeEpic, readAutoStates } from './auto.js';
 import { boardBeadsShow, readBeadsIssuesAsync } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig } from './config.js';
@@ -76,7 +76,15 @@ export async function tick(directory, { running = new Map(), overrides = {}, log
     const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
     for (const run of recoverOrphanRuns(directory))
         log(`${run.issue} ${run.phase}: recorded run ${run.id}, cut off when its Factory process ended (${run.result}).`);
-    // A single issue that shipped waits on its pull request: read it each pass, close the issue when it merges.
+    // A recorded merge can still need local closure after shipping is disabled.
+    for (const state of readAutoStates(directory)) {
+        try {
+            await observeEpic(directory, state.epic, config, overrides.epicWatch);
+        }
+        catch (error) {
+            log(`Epic watch ${state.epic}: ${errorMessage(error)}`);
+        }
+    }
     if (config.ship) {
         try {
             await (await import('./single.js')).watchSingles(directory, { config, log, ...overrides.ship });

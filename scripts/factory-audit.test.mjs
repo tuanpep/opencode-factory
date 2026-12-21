@@ -83,7 +83,9 @@ test('concurrent appends from several processes keep a valid chain', async () =>
       child.on('exit', (status) => (status === 0 ? resolve() : reject(new Error(`child exited ${status}`))))
     })))
     const text = readFileSync(path, 'utf8')
-    assert.equal(text.trim().split('\n').length, 160)
+    const records = text.trim().split('\n').map((line) => JSON.parse(line))
+    assert.equal(records.length, 160)
+    assert.equal(new Set(records.map(({ p, i }) => `${p}:${i}`)).size, 160)
     assert.deepEqual(verifyChain(text), { status: 'ok' })
   } finally {
     cleanup()

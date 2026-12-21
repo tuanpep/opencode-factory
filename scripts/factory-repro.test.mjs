@@ -11,6 +11,9 @@ import { registerFactoryFix, registerFactoryRepro } from '../dist/opencode/stati
 import { addFactoryTool } from '../dist/opencode/tool.js'
 
 const sh = (cwd, ...args) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+const addTest = 'test/add.test.mjs'
+const fixedAdd = 'export const add = (a, b) => a + b\n'
+const readFix = (directory) => JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.fix.json'), 'utf8'))
 
 function project({ config = { test: ['node', '--test', '{test}'], timeoutSeconds: 60 }, commitConfig = true } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'factory-run-'))
@@ -49,6 +52,16 @@ async function stations(directory, { phase = 'building', deny = false } = {}) {
   const call = (name, input) => tools[name].execute(input, { sessionID: 'ses_a', agent: 'factory', messageID: 'm', id: 't' }).then((result) => result.content)
   return { call, commands, asked, notices, issue }
 }
+
+test('slash command preserves the expected failure text for fix proof', async (t) => {
+  const directory = project()
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const s = await stations(directory)
+  await s.commands['factory-repro'].execute({ sessionID: 'ses_a', prompt: { text: 'app-a1 test/add.test.mjs --expect Expected values to be strictly equal' } })
+  const receipt = JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.repro.json'), 'utf8'))
+  assert.equal(receipt.expect, 'Expected values to be strictly equal')
+  assert.equal(receipt.verdict, 'failing')
+})
 
 test('repro fails on base in a throwaway worktree, then fix passes on the candidate', async () => {
   const directory = project()
@@ -154,20 +167,43 @@ test('station permission denial stops before side effects', async () => {
   assert.equal(ran, false)
 })
 
-test('a real fix passes the re-proof, and the fix receipt records both runs', async () => {
+test('staged additions replay as the same test and source without changing the real index', async (t) => {
+  const directory = project()
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const s = await stations(directory)
+  await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'AssertionError' })
+  writeFileSync(join(directory, 'src', 'add.js'), "export { add } from './helper.js'\n")
+  writeFileSync(join(directory, 'src', 'helper.js'), fixedAdd)
+  sh(directory, 'add', addTest, 'src/helper.js')
+  const staged = sh(directory, 'diff', '--cached')
+  assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check fixed/)
+  assert.equal(sh(directory, 'diff', '--cached'), staged)
+})
+
+test('a real fix records both isolated runs, then an untracked edit needs fresh proof', async () => {
   const directory = project()
   try {
     const s = await stations(directory)
-    await s.call('factory-repro', { issue: 'app-a1', test: 'test/add.test.mjs' })
-    writeFileSync(join(directory, 'src', 'add.js'), 'export const add = (a, b) => a + b\n')
+    await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'AssertionError' })
+    writeFileSync(join(directory, 'src', 'add.js'), "export { add } from './helper.js'\n")
+    sh(directory, 'add', 'src/add.js')
+    sh(directory, 'commit', '-qm', 'candidate')
+    const helper = join(directory, 'src', 'helper.js')
+    writeFileSync(helper, fixedAdd)
     const text = await s.call('factory-fix', { issue: 'app-a1' })
     assert.match(text, /^Fix check fixed/)
     assert.match(text, /Re-proof: without the fix failed, with it passed/)
-    const fix = JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.fix.json'), 'utf8'))
+    const fix = readFix(directory)
     assert.equal(fix.verdict, 'fixed')
     assert.equal(fix.reproof.withoutFix, 'failed')
     assert.equal(fix.reproof.withFix, 'passed')
+    assert.equal(fix.reproof.signatureMatched, true)
+    assert.equal(fix.expect, 'AssertionError')
     assert.ok(fix.reproof.at)
+    assert.equal(fix.candidate, sh(directory, 'rev-parse', 'HEAD').trim())
+    writeFileSync(helper, 'export const add = (a, b) => a - b\n')
+    assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check still-failing/)
+    assert.notEqual(readFix(directory).diffHash, fix.diffHash)
     assert.equal(sh(directory, 'worktree', 'list').trim().split('\n').length, 1, 'the re-proof worktree is removed')
   } finally {
     rmSync(directory, { recursive: true, force: true })
@@ -179,7 +215,7 @@ test('a test that passes without the source change is unproven', async () => {
   try {
     const s = await stations(directory)
     writeFileSync(join(directory, 'test', 'needs.test.mjs'), "import { test } from 'node:test'\nimport { ok } from './support.mjs'\ntest('needs support', () => { if (!ok) throw new Error('no') })\n")
-    await s.call('factory-repro', { issue: 'app-a1', test: 'test/needs.test.mjs' })
+    await s.call('factory-repro', { issue: 'app-a1', test: 'test/needs.test.mjs', expect: 'ERR_MODULE_NOT_FOUND' })
     writeFileSync(join(directory, 'test', 'support.mjs'), 'export const ok = true\n')
     writeFileSync(join(directory, 'src', 'add.js'), 'export const add = (a, b) => a + b\n')
     const text = await s.call('factory-fix', { issue: 'app-a1' })
@@ -194,18 +230,89 @@ test('a test that passes without the source change is unproven', async () => {
   }
 })
 
-test('a change with only test files skips the re-proof', async () => {
+test('a change with only test files is inconclusive even if the local check passes', async () => {
   const directory = project()
   try {
     const s = await stations(directory)
     writeFileSync(join(directory, 'test', 'needs.test.mjs'), "import { test } from 'node:test'\nimport { ok } from './support.mjs'\ntest('needs support', () => { if (!ok) throw new Error('no') })\n")
-    await s.call('factory-repro', { issue: 'app-a1', test: 'test/needs.test.mjs' })
+    await s.call('factory-repro', { issue: 'app-a1', test: 'test/needs.test.mjs', expect: 'ERR_MODULE_NOT_FOUND' })
     writeFileSync(join(directory, 'test', 'support.mjs'), 'export const ok = true\n')
-    assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check fixed.*Re-proof skipped/s)
-    const fix = JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.fix.json'), 'utf8'))
-    assert.equal(fix.verdict, 'fixed')
+    assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check inconclusive.*Re-proof skipped/s)
+    const fix = readFix(directory)
+    assert.equal(fix.verdict, 'inconclusive')
+    assert.equal(fix.exit, 0)
     assert.match(fix.reproof.skipped, /only test files/)
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
+})
+
+test('an isolated baseline failing for another reason is unproven', async (t) => {
+  const directory = project()
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const s = await stations(directory)
+  writeFileSync(join(directory, addTest), `
+    import { existsSync } from 'node:fs'
+    import { add } from '../src/add.js'
+    if (add(2, 3) !== 5) throw new Error(existsSync('test/support.mjs') ? 'different failure' : 'reported failure')
+  `)
+  assert.match(await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'Error: reported failure' }), /^Repro failing/)
+  writeFileSync(join(directory, 'test', 'support.mjs'), '')
+  writeFileSync(join(directory, 'src', 'add.js'), fixedAdd)
+  assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check unproven.*different reason/s)
+  const { reproof } = readFix(directory)
+  assert.equal(reproof.withoutFix, 'failed')
+  assert.equal(reproof.signatureMatched, false)
+  assert.equal(reproof.withFix, 'passed')
+})
+
+const readAdd = "const fs = require('node:fs'); const fixed = fs.readFileSync('src/add.js', 'utf8').includes('a + b');"
+const testAdd = "if (!fixed) { console.error('reported failure'); process.exit(1); }"
+
+for (const { name, config, verdict, withFix } of [
+  {
+    name: 'isolated candidate failure',
+    config: { test: ['node', '-e', `${readAdd} ${testAdd} if (fs.statSync('.git').isFile()) process.exit(1)`, '{test}'] },
+    verdict: 'unproven', withFix: 'failed',
+  },
+  {
+    name: 'isolated candidate setup failure',
+    config: { test: ['node', '-e', `${readAdd} ${testAdd}`, '{test}'], setup: ['node', '-e', `${readAdd} if (fixed) process.exit(1)`] },
+    verdict: 'inconclusive', withFix: 'error',
+  },
+]) {
+  test(`${name} cannot be fixed despite a local pass`, async (t) => {
+    const directory = project({ config })
+    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    const s = await stations(directory)
+    assert.match(await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'reported failure' }), /^Repro failing/)
+    writeFileSync(join(directory, 'src', 'add.js'), fixedAdd)
+    const text = await s.call('factory-fix', { issue: 'app-a1' })
+    assert.ok(text.startsWith(`Fix check ${verdict}`), text)
+    const fix = readFix(directory)
+    assert.equal(fix.verdict, verdict)
+    assert.equal(fix.exit, 0)
+    assert.equal(fix.reproof.withoutFix, 'failed')
+    assert.equal(fix.reproof.withFix, withFix)
+  })
+}
+
+test('missing expected signature cannot be fixed despite a local pass', async (t) => {
+  const directory = project()
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const s = await stations(directory)
+  assert.match(await s.call('factory-repro', { issue: 'app-a1', test: addTest }), /^Repro failing/)
+  writeFileSync(join(directory, 'src', 'add.js'), fixedAdd)
+  assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check inconclusive.*no expected failure signature/s)
+  assert.equal(readFix(directory).exit, 0)
+})
+
+test('a local check that edits the candidate cannot prove the recorded candidate', async (t) => {
+  const directory = project({ config: { test: ['node', '-e', `${readAdd} ${testAdd} fs.writeFileSync('new-file', 'edited during the check')`, '{test}'] } })
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const s = await stations(directory)
+  await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'reported failure' })
+  writeFileSync(join(directory, 'src', 'add.js'), fixedAdd)
+  assert.match(await s.call('factory-fix', { issue: 'app-a1' }), /^Fix check inconclusive.*candidate changed during the local check/s)
+  assert.equal(readFix(directory).exit, 0)
 })

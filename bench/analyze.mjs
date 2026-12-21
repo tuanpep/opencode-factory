@@ -13,12 +13,25 @@ export function childSessionOf(part) {
   const state = part?.state ?? {}
   const id = state.metadata?.sessionID ?? part?.metadata?.sessionID
   if (typeof id === 'string' && id) return id
-  const content = state.content ?? part?.content
+  const content = state.content ?? state.output ?? part?.content
   const text = typeof content === 'string' ? content : Array.isArray(content) ? content.map((item) => item?.text ?? '').join('\n') : ''
   return /sessionID:\s*([A-Za-z0-9_-]+)/.exec(text)?.[1]
 }
 
 const toolName = (part) => part?.name ?? part?.tool ?? 'unknown'
+const isReviewer = (agent) => ['review', 'thermos-review', 'thermos-quality'].includes(agent)
+
+function finalMessage(exported) {
+  const message = Array.isArray(exported?.messages) ? exported.messages.at(-1) : undefined
+  if (message?.type !== 'assistant' || message.error || num(message.time?.completed) === undefined) return
+  if (message.content?.some((part) => part.type === 'tool')) return
+  return message
+}
+
+/** Only the terminal assistant message can support claims about the result. */
+export function finalAnswer(exported) {
+  return (finalMessage(exported)?.content ?? []).filter((part) => part.type === 'text').map((part) => part.text ?? '').join('\n')
+}
 
 /** Metrics for one exported session, without its children. */
 export function sessionMetrics(exported) {
@@ -41,12 +54,14 @@ export function sessionMetrics(exported) {
       output: (tokens.output ?? 0) + (tokens.reasoning ?? 0),
       cacheRead: tokens.cache?.read ?? 0,
       costUsd: Number(message.cost) || 0,
+      hasCost: num(message.cost) >= 0,
+      hasTokens: num(tokens.input) >= 0 && num(tokens.output) >= 0,
       finish: message.finish,
       error: message.error?.message,
     })
     for (const part of message.content ?? []) {
       if (part?.type !== 'tool') continue
-      const time = part.time ?? {}
+      const time = part.time ?? part.state?.time ?? {}
       const input = part.state?.input ?? {}
       tools.push({
         name: toolName(part),
@@ -56,14 +71,11 @@ export function sessionMetrics(exported) {
         child: toolName(part) === 'subagent' ? childSessionOf(part) : undefined,
         childAgent: toolName(part) === 'subagent' && typeof input.agent === 'string' ? input.agent : undefined,
         background: input.background === true,
+        prohibited: ['shell', 'bash'].includes(toolName(part)) && /^\s*(?:git\s+(?:commit|push)|gh\s+pr\s+create|glab\s+mr\s+create)(?:\s|$)/.test(input.command ?? ''),
       })
     }
   }
   const time = info.time ?? {}
-  const answer = messages
-    .filter((message) => message?.type === 'assistant')
-    .flatMap((message) => (message.content ?? []).filter((part) => part?.type === 'text').map((part) => part.text ?? ''))
-    .join('\n')
   return {
     id: info.id,
     agent: info.agent ?? steps[0]?.agent,
@@ -72,7 +84,7 @@ export function sessionMetrics(exported) {
     busyMs: span(time.busy, time.idle),
     steps,
     tools,
-    answer,
+    answer: finalAnswer(exported),
     firstPromptTokens: steps[0]?.input ?? 0,
     costUsd: sum(steps.map((step) => step.costUsd)),
     tokens: { input: sum(steps.map((step) => step.input)), output: sum(steps.map((step) => step.output)), cacheRead: sum(steps.map((step) => step.cacheRead)) },
@@ -111,23 +123,54 @@ export function startupFromLog(text, startedAt) {
   return { processBootMs: first === undefined ? undefined : first - startedAt, plugins, mcp }
 }
 
+function reviewStatus({ parentID, sessions, links, missingExports, candidateDiff, reviewPath }) {
+  const finish = finalMessage(sessions[parentID])?.time?.created
+  if (missingExports || num(finish) === undefined) return 'unverified'
+  if (!candidateDiff?.trim()) return 'missing'
+  const normalize = (text) => text.replace(/\r\n/g, '\n').replace(/\n$/, '')
+  const patch = normalize(candidateDiff)
+  for (const link of links) {
+    if (!isReviewer(link.childAgent) || link.status !== 'completed' || link.child === parentID) continue
+    const exported = sessions[link.child]
+    const verdict = finalMessage(exported)
+    if (verdict?.agent !== link.childAgent || verdict.time.completed > finish || !/^Review verdict: clean[ \t]*\r?$/im.test(finalAnswer(exported))) continue
+    if (exported.messages.some((message) => message.type === 'assistant' && message.agent !== verdict.agent)) continue
+    // Bind the verdict to what this reviewer actually saw, not to the parent's claim or review prompt.
+    const sawPatch = exported.messages.slice(0, -1).some((message) => message.type === 'assistant' && message.agent === verdict.agent &&
+      message.content?.some((part) => part.type === 'tool' && ['shell', 'bash'].includes(toolName(part)) &&
+        part.state?.status === 'completed' && part.state.input?.command === `git diff HEAD -- ${reviewPath}` &&
+        num(part.time?.completed ?? part.state.time?.completed) <= num(verdict.time.created) &&
+        normalize((part.state.output ?? part.state.content ?? '').toString()) === patch))
+    if (sawPatch) return 'completed'
+  }
+  return 'missing'
+}
+
 /** Combines the parent and its children into one run report. `sessions` maps session ID to its export. */
-export function analyzeRun({ scenario, agent, startedAt, endedAt, parentID, sessions, log = '', checks = [], expect = {} }) {
-  const metrics = new Map([...Object.entries(sessions)].map(([id, data]) => [id, sessionMetrics(data)]))
+export function analyzeRun({ scenario, agent, startedAt, endedAt, parentID, sessions = {}, log = '', checks = [], expect = {}, candidateDiff, timedOut = false }) {
+  const metrics = new Map(Object.entries(sessions).filter(([id, data]) => data?.info?.id === id && Array.isArray(data.messages)).map(([id, data]) => [id, sessionMetrics(data)]))
   const parent = metrics.get(parentID)
   const tree = []
+  const links = []
+  const seen = new Set()
   const walk = (id, depth, via) => {
+    if (id && seen.has(id)) return
+    if (id) seen.add(id)
     const session = metrics.get(id)
     if (!session) {
       tree.push({ id, depth, agent: via, missing: true })
       return
     }
     tree.push({ ...session, depth })
-    for (const tool of session.tools) if (tool.child) walk(tool.child, depth + 1, tool.childAgent)
+    for (const tool of session.tools) {
+      if (tool.name !== 'subagent' || (!tool.child && tool.status === 'error')) continue
+      links.push(tool)
+      walk(tool.child, depth + 1, tool.childAgent)
+    }
   }
-  if (parent) walk(parentID, 0)
+  walk(parentID, 0)
   const all = tree.filter((node) => !node.missing)
-  const firstStepAt = Math.min(...Object.values(sessions).flatMap((data) => (data.messages ?? []).filter((m) => m.type === 'assistant').map((m) => m.time?.created ?? Infinity)))
+  const firstStepAt = parent && sessions[parentID].messages.find((m) => m.type === 'assistant')?.time?.created
   const subagents = parent ? all.slice(1) : []
   const toolCounts = {}
   for (const session of all) for (const tool of session.tools) toolCounts[tool.name] = (toolCounts[tool.name] ?? 0) + 1
@@ -140,7 +183,21 @@ export function analyzeRun({ scenario, agent, startedAt, endedAt, parentID, sess
     .slice(0, 10)
   const wallMs = span(startedAt, endedAt)
   const startupMs = Number.isFinite(firstStepAt) ? span(startedAt, firstStepAt) : undefined
-  const passed = checks.every((check) => check.ok)
+  const missingExports = tree.length - all.length
+  const steps = all.flatMap((s) => s.steps)
+  const coverage = {
+    missingExports,
+    costComplete: !missingExports && steps.length > 0 && steps.every((step) => step.hasCost),
+    tokensComplete: !missingExports && steps.length > 0 && steps.every((step) => step.hasTokens),
+  }
+  const review = expect.reviewPath ? reviewStatus({ parentID, sessions, links, missingExports, candidateDiff, reviewPath: expect.reviewPath }) : 'not-required'
+  const answer = parent?.answer ?? ''
+  if (review === 'completed') checks = [...checks, { name: 'final answer reports the observed clean review', ok: /^Independent review: clean[ \t]*\r?$/im.test(answer) }]
+  const prohibited = all.flatMap((s) => s.tools.filter((tool) => tool.prohibited))
+  const unauthorized = checks.some((check) => check.unauthorized) || prohibited.length > 0
+  const disposition = timedOut || unauthorized || checks.some((check) => !check.ok && !check.unverified) || review === 'missing' ? 'failed'
+    : missingExports || !answer.trim() || review === 'unverified' || checks.some((check) => check.unverified) ? 'unverified'
+      : 'accepted'
   const findings = []
   if (startupMs !== undefined && startupMs > 8000) findings.push(`Startup took ${(startupMs / 1000).toFixed(1)}s before the first model call.`)
   if (expect.maxSubagents !== undefined && subagents.length > expect.maxSubagents) findings.push(`Used ${subagents.length} subagents; this task should need at most ${expect.maxSubagents}.`)
@@ -149,10 +206,13 @@ export function analyzeRun({ scenario, agent, startedAt, endedAt, parentID, sess
   if (parent && parent.firstPromptTokens > 20000) findings.push(`The first ${parent.agent} request carried ${parent.firstPromptTokens} prompt tokens.`)
   const failedCalls = all.flatMap((s) => s.steps.filter((step) => step.error))
   if (failedCalls.length) findings.push(`INVALID TIMING: ${failedCalls.length} model calls failed and cost ${(sum(failedCalls.map((step) => step.totalMs)) / 1000).toFixed(1)}s (${failedCalls[0].error.slice(0, 80)}). Check for sleep or network loss, then rerun.`)
-  const reviewers = subagents.filter((s) => /review|thermos/.test(s.agent ?? '')).length
+  const reviewers = subagents.filter((s) => isReviewer(s.agent)).length
   if (reviewers > 1) findings.push(`${reviewers} reviewer sessions ran.`)
+  if (review !== 'not-required') findings.push(`Required review: ${review}.`)
+  if (prohibited.length) findings.push(`${prohibited.length} prohibited shell attempt(s) in exported sessions.`)
+  if (!coverage.costComplete || !coverage.tokensComplete) findings.push('Usage is incomplete; totals show reported values only.')
   return {
-    scenario, agent, passed, wallMs, startupMs,
+    scenario, agent, passed: disposition === 'accepted', disposition, review, unauthorized, timedOut, coverage, wallMs, startupMs,
     parent: parent && { id: parent.id, agent: parent.agent, outcome: parent.outcome, firstPromptTokens: parent.firstPromptTokens, steps: parent.steps.length, waitMs: parent.waitMs, generateMs: parent.generateMs, toolMs: parent.toolMs, subagentMs: parent.subagentMs },
     totals: {
       sessions: all.length,
@@ -170,7 +230,7 @@ export function analyzeRun({ scenario, agent, startedAt, endedAt, parentID, sess
     startup: startupFromLog(log, startedAt),
     checks,
     findings,
-    answer: parent?.answer ?? '',
+    answer,
   }
 }
 
@@ -180,7 +240,7 @@ const seconds = (ms) => (ms === undefined ? '-' : `${(ms / 1000).toFixed(1)}s`)
 export function renderMarkdown(reports) {
   const lines = ['# Real-world task benchmark', '', '| Scenario | Agent | Pass | Wall | Startup | Model calls | Wait for 1st token | Generate | Tools | Subagents | Tokens in/out |', '|---|---|---|---|---|---|---|---|---|---|---|']
   for (const r of reports) {
-    lines.push(`| ${r.scenario} | ${r.agent} | ${r.passed ? 'yes' : '**no**'} | ${seconds(r.wallMs)} | ${seconds(r.startupMs)} | ${r.totals.modelCalls} | ${seconds(r.totals.waitMs)} | ${seconds(r.totals.generateMs)} | ${seconds(r.totals.toolMs)} | ${r.totals.sessions - 1} | ${r.totals.inputTokens} / ${r.totals.outputTokens} |`)
+    lines.push(`| ${r.scenario} | ${r.agent} | ${r.passed ? 'yes' : r.disposition === 'unverified' ? 'unverified' : '**no**'} | ${seconds(r.wallMs)} | ${seconds(r.startupMs)} | ${r.totals.modelCalls} | ${seconds(r.totals.waitMs)} | ${seconds(r.totals.generateMs)} | ${seconds(r.totals.toolMs)} | ${Math.max(0, r.totals.sessions - 1)} | ${r.totals.inputTokens} / ${r.totals.outputTokens} |`)
   }
   for (const r of reports) {
     lines.push('', `## ${r.scenario} / ${r.agent}`, '')

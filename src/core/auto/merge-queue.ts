@@ -4,29 +4,38 @@ import { decideApproval, moveIssue, parseVerdict, phaseOf } from '../board.ts'
 import { commandEnv } from '../stations.ts'
 import { appendFactoryEvent } from '../state.ts'
 import { errorMessage, type Approval } from '../types.ts'
-import { addWorktree, changedFiles, checkedOutBranches, commitAll, mergeInto, moveBranch, mustGit, removeWorktree, resetIntegration, revParse, runGit } from '../worktree.ts'
+import { addWorktree, assertOwned, assertOwnedTip, changedFiles, checkedOutBranches, commitAll, mergeInto, moveBranch, mustGit, prepareIntegration, removeWorktree, revParse, runGit } from '../worktree.ts'
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.ts'
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './guards.ts'
-import { type ChildState, type AutoState, AUTO_AGENT, autoActor, commandNotFound, setupWarning, type Runtime, save, hold, autoReleaseCommand, takeSlot } from './epic-state.ts'
+import { type ChildState, type AutoState, type MergeIntent, AUTO_AGENT, autoActor, commandNotFound, setupWarning, type Runtime, save, saveAutoState, hold, autoReleaseCommand, takeSlot, issueApprovalScope, epicApprovalScope, isWorkItem, noteCleanupDebt } from './epic-state.ts'
 
 // ---- merge queue ------------------------------------------------------------------------------------------------
+
+const latestReviewApproval = (directory: string, id: string) => pendingApprovals(directory)
+  .filter((item) => item.report.issue === id && item.report.phase === 'review' && item.report.outcome === 'approve').at(-1)
 
 // Commits the child's work, checks it against the guards, merges it into the epic tip in the integration worktree,
 // runs the integrate check, and moves the epic branch only if nobody else moved it meanwhile.
 export async function mergeChild(rt: Runtime, id: string): Promise<void | 'waits'> {
   const state = rt.state
   const child = state.children[id]
-  if (!child || child.merged || child.hold) return
-  const issue = await rt.beads.show(rt.directory, id)
-  const approval = pendingApprovals(rt.directory).find((item) => item.report.issue === id && item.report.phase === 'review' && item.report.outcome === 'approve')
-  const closed = issue.status === 'closed' || phaseOf(issue.labels) === 'done'
-  if (!closed && !approval) return
+  if (!child || child.merged) return
+  if (state.mergeIntent && state.mergeIntent.issue !== id) return
+  if (state.mergeIntent) {
+    if (child.hold && revParse(rt.toplevel, `refs/heads/${state.branch}`) !== state.mergeIntent.newTip) return
+    return reconcileMerge(rt, child, state.mergeIntent)
+  }
+  if (child.hold) return
+  const authorization = await mergeAuthorization(rt, id)
+  if (authorization.problem) return
+  const { approval, closed } = authorization
   const tip = revParse(rt.toplevel, `refs/heads/${state.branch}`)
   if (!tip) return hold(rt, child, `${state.branch} is missing.`)
   if (checkedOutBranches(rt.toplevel).includes(state.branch)) return hold(rt, child, `${state.branch} is checked out; switch that worktree away so Factory can move the branch.`)
 
   let head: string
   try {
+    if (existsSync(child.worktree)) assertOwned(rt.toplevel, child.worktree, child.branch)
     head = existsSync(child.worktree) ? commitAll(child.worktree, `${id}: ${child.title}\n\nBuilt by Factory auto for epic ${state.epic}.`) : (revParse(rt.toplevel, `refs/heads/${child.branch}`) ?? child.base)
   } catch (error) {
     return sendBack(rt, state, child, approval, closed, `Factory could not commit the change: ${errorMessage(error)}`, 'none', tip)
@@ -36,8 +45,11 @@ export async function mergeChild(rt: Runtime, id: string): Promise<void | 'waits
   // No file differs, yet the child may carry commits the epic lacks: a fix round's base merge whose resolution matches
   // the epic's files. Only a head already on the epic branch has nothing to land.
   if (!changed.length && runGit(rt.toplevel, ['merge-base', '--is-ancestor', head, tip]).ok) {
+    if (changedFiles(rt.toplevel, child.base, head).length) {
+      return hold(rt, child, `${state.branch} already contains ${id}'s changes without a checked merge intent. Inspect the branch; ancestry does not authorize the merge.`)
+    }
     rt.log(`${id}: no change to merge.`)
-    return finish(rt, state, child, approval, closed, tip)
+    return finish(rt, state, child, approval, closed, tip, head)
   }
   // A release covers only the commit the person inspected; any later build faces the guards again.
   const waived = child.releasedHead !== undefined ? child.releasedHead === head : child.released === true
@@ -69,7 +81,7 @@ export async function mergeChild(rt: Runtime, id: string): Promise<void | 'waits
   const release = takeSlot(rt, id, 'integrate')
   if (!release) return 'waits'
   try {
-    await land(rt, { id, state, child, approval, closed, tip, head, hard })
+    await land(rt, { id, state, child, approval, closed, tip, head, hard, epicScope: authorization.epicScope, childScope: authorization.childScope })
   } finally {
     release()
   }
@@ -84,25 +96,56 @@ interface Landing {
   tip: string
   head: string
   hard: string[]
+  epicScope: string
+  childScope: string
+}
+
+async function mergeAuthorization(rt: Runtime, id: string) {
+  const { beads, directory, state, config } = rt
+  const [epic, issue, children] = await Promise.all([beads.show(directory, state.epic), beads.show(directory, id), beads.children(directory, state.epic)])
+  const epicScope = epicApprovalScope(epic, config, state.base, state.baseRef)
+  const childScope = issueApprovalScope(issue)
+  const canceled = [epic, issue].some((item) => item.labels?.includes('factory:canceled'))
+  const phase = canceled ? 'canceled' : phaseOf(issue.labels)
+  const closed = issue.status === 'closed' || phase === 'done'
+  const approval = latestReviewApproval(directory, id)
+  const problem = canceled ? 'the issue or epic was canceled.'
+    : epic.id !== state.epic || issue.id !== id || !children.some((entry) => entry.id === id && isWorkItem(entry)) ? 'the epic or child scope no longer matches.'
+    : !config.autoApprove && (epicScope !== state.approvedEpicScope || childScope !== state.approvedScopes?.[id]) ? 'the epic or child scope changed.'
+    : !closed && (phase !== 'review' || !approval) ? 'the review approval changed.' : undefined
+  return { epicScope, childScope, approval, closed, problem }
 }
 
 // Merges the child into the integration worktree, runs the integrate and holdout checks, and moves the epic branch.
-async function land(rt: Runtime, { id, state, child, approval, closed, tip, head, hard }: Landing): Promise<void> {
-  resetIntegration(rt.toplevel, state.integration, tip)
+async function land(rt: Runtime, { id, state, child, approval, closed, tip, head, hard, epicScope, childScope }: Landing): Promise<void> {
+  state.integration = prepareIntegration(rt.toplevel, state.integration, tip, (path, error) => noteCleanupDebt(state, path, error, rt.log), state.integrationTip)
+  state.integrationTip = tip
+  save(rt)
   const merge = mergeInto(state.integration, head, `Merge ${id}: ${child.title}`)
   if (!merge.ok) {
     const files = merge.conflicts.length ? merge.conflicts.join(', ') : merge.output
     return sendBack(rt, state, child, approval, closed,
       `Merging into ${state.branch} conflicts in: ${files}. A merge of ${state.branch} into this worktree is in progress; resolve every conflict so both changes hold, run the checks, then report review. Do not commit.`,
-      'conflict', tip)
+      'conflict', tip, head)
+  }
+  const candidate = mustGit(state.integration, ['rev-parse', 'HEAD']).trim()
+  state.integrationTip = candidate
+  save(rt)
+  const stillChecked = () => {
+    try {
+      assertOwnedTip(rt.toplevel, state.integration, undefined, candidate)
+      return matchesCheckout(state.integration, candidate)
+    } catch { return false }
   }
   const options = { cwd: state.integration, env: commandEnv(rt.config.env), timeoutSeconds: rt.config.timeoutSeconds }
   if (rt.config.setup) {
     const setup = await rt.runCommand(rt.config.setup, options)
     if (setup.exit !== 0) return hold(rt, child, `the setup command failed in ${state.integration}: ${setup.output.slice(-600)}`, 'failure', { retry: true })
+    if (!stillChecked()) return hold(rt, child, 'Setup changed the checked integration checkout, commit or tracked files.')
   }
   const integrate = rt.config.integrate ?? []
   const check = await rt.runCommand(integrate, options)
+  if (!stillChecked()) return hold(rt, child, 'The integration check changed the checked checkout, commit or tracked files.')
   if (!check.timedOut && commandNotFound(check)) {
     // The agent cannot fix a missing tool in the integrate worktree; sending the child back would only repeat it.
     const tail = (check.error ?? check.output).slice(-600)
@@ -111,7 +154,7 @@ async function land(rt: Runtime, { id, state, child, approval, closed, tip, head
   if (check.exit !== 0) {
     return sendBack(rt, state, child, approval, closed,
       `The merged result fails \`${integrate.join(' ')}\`${check.timedOut ? ' (timed out)' : ` (exit ${check.exit ?? 'none'})`}. Factory merged ${state.branch} into this worktree; make the combined code pass. Output tail:\n${check.output.slice(-1500)}`,
-      'merge', tip)
+      'merge', tip, head)
   }
   if (rt.config.holdout) {
     let holdout
@@ -121,43 +164,109 @@ async function land(rt: Runtime, { id, state, child, approval, closed, tip, head
       return hold(rt, child, errorMessage(error))
     }
     const result = await rt.runCommand(holdout.command, { ...options, env: { ...options.env, ...holdout.env } })
+    if (!stillChecked()) return hold(rt, child, 'The holdout changed the checked integration checkout, commit or tracked files.')
     if (!result.timedOut && commandNotFound(result)) return hold(rt, child, `the holdout command could not find a program in ${state.integration} (${result.exit === 127 ? 'exit 127' : 'not found'}). Then run ${autoReleaseCommand(state.epic, id)}.`)
     if (result.exit !== 0) {
       // The tail goes to the auto log only. Prompts, events, holds, and Beads get the count.
       rt.log(`${id}: holdout exit ${result.exit ?? 'none'}${result.timedOut ? ' (timed out)' : ''}. Last lines:\n${holdoutLogTail(result.output)}`)
-      return sendBack(rt, state, child, approval, closed, holdoutFinding(holdoutFailureCount(result.output)), 'merge', tip)
+      return sendBack(rt, state, child, approval, closed, holdoutFinding(holdoutFailureCount(result.output)), 'merge', tip, head)
     }
   }
-  const merged = mustGit(state.integration, ['rev-parse', 'HEAD']).trim()
-  if (!moveBranch(rt.toplevel, state.branch, merged, tip)) {
-    rt.log(`${id}: ${state.branch} moved during the merge; it will retry.`)
-    return
-  }
-  child.merged = merged
-  // A person released these hard-guard files; ship pushes them only at the content recorded here.
-  if (hard.length) {
-    const released = (state.hardReleased ??= {})
-    for (const path of hard) {
-      const blob = runGit(rt.toplevel, ['rev-parse', '--verify', '-q', `${merged}:${path}`])
-      const id = blob.ok ? blob.stdout.trim() : 'deleted'
-      released[path] = [...new Set([...(released[path] ?? []), id])]
+  const released: MergeIntent['released'] = []
+  // Compare the actual landing diff, not just the child's source diff. A release must not authorize different content.
+  for (const path of hardGuardHits(changedFiles(rt.toplevel, tip, candidate), rt.config.hardGuardedPaths)) {
+    const blob = pathObject(rt.toplevel, candidate, path)
+    if (!hard.includes(path) || blob !== pathObject(rt.toplevel, head, path)) {
+      return hold(rt, child, `The checked merge changes hard-guarded ${path} to content outside the child's release. Reconcile the child with ${state.branch} before merging.`)
     }
+    released.push([path, blob])
   }
-  rt.log(`${id} merged into ${state.branch} at ${merged.slice(0, 12)}.`)
-  return finish(rt, state, child, approval, closed, merged)
+  const intent = { issue: id, oldTip: tip, newTip: candidate, childHead: head, released, config: JSON.stringify(rt.config), epicScope, childScope, approval: closed ? undefined : approval?.id }
+  saveAutoState(rt.directory, { ...state, mergeIntent: intent })
+  state.mergeIntent = intent
+  return reconcileMerge(rt, child, intent)
 }
 
-export async function finish(rt: Runtime, state: AutoState, child: ChildState, approval: Approval | undefined, closed: boolean, at: string): Promise<void> {
+function pathObject(directory: string, commit: string, path: string): string {
+  const entry = mustGit(directory, ['ls-tree', '-z', commit, '--', `:(literal)${path}`])
+  if (!entry) return 'deleted'
+  const object = /^\d+ \w+ ([0-9a-f]+)\t/.exec(entry)?.[1]
+  if (!object) throw new Error(`Could not read the checked tree entry for ${path}.`)
+  return object
+}
+
+function matchesCheckout(directory: string, commit: string): boolean {
+  return revParse(directory, 'HEAD') === commit && runGit(directory, ['diff', '--quiet', 'HEAD', '--']).ok
+}
+
+async function reconcileMerge(rt: Runtime, child: ChildState, intent: MergeIntent): Promise<void> {
+  const { state, toplevel } = rt
+  const ref = `refs/heads/${state.branch}`
+  const tip = revParse(toplevel, ref)
+  const block = (reason: string) => hold(rt, child, `Checked merge ${intent.newTip.slice(0, 12)} is pending: ${reason} Inspect the refs and resolve the mismatch before retrying.`)
+  if (tip !== intent.oldTip && tip !== intent.newTip) return block(`${state.branch} moved unexpectedly (now ${tip ?? 'missing'}).`)
+  let approval: Approval | undefined
+  let closed = true
+  if (tip !== intent.newTip) {
+    const latest = await mergeAuthorization(rt, child.issue)
+    const reason = latest.problem ?? (intent.config !== JSON.stringify(rt.config) ? 'the check configuration changed.'
+      : latest.epicScope !== intent.epicScope || latest.childScope !== intent.childScope ? 'the checked epic or child scope changed.'
+      : !latest.closed && latest.approval?.id !== intent.approval ? 'the checked review approval changed.' : undefined)
+    if (reason) {
+      state.mergeIntent = undefined
+      return hold(rt, child, `Checked merge was not landed: ${reason} Review and retry with current approval.`)
+    }
+    approval = latest.approval
+    closed = latest.closed
+    const head = revParse(toplevel, `refs/heads/${child.branch}`)
+    if ((head ?? child.base) !== intent.childHead) return block(`${child.branch} changed.`)
+    if (existsSync(child.worktree)) {
+      try {
+        assertOwnedTip(toplevel, child.worktree, child.branch, intent.childHead)
+        if (mustGit(child.worktree, ['status', '--porcelain', '--untracked-files=normal']).trim()) return block(`${child.worktree} no longer contains only the checked child commit.`)
+      } catch (error) {
+        return block(errorMessage(error))
+      }
+    }
+    if (checkedOutBranches(toplevel).includes(state.branch)) return block(`${state.branch} is checked out.`)
+    if (revParse(toplevel, intent.newTip) !== intent.newTip) return block('the exact checked commit is unavailable.')
+    if (!closed && latestReviewApproval(rt.directory, child.issue)?.id !== approval?.id) return block('the checked review approval changed.')
+    if (intent.config !== JSON.stringify(rt.currentConfig?.() ?? rt.config)) {
+      state.mergeIntent = undefined
+      return hold(rt, child, 'Committed policy changed during integration. Review the current plan and retry with fresh approval.')
+    }
+    if (!moveBranch(toplevel, state.branch, intent.newTip, intent.oldTip)) return block(`${state.branch} could not be advanced from the recorded old tip.`)
+  }
+  if (revParse(toplevel, ref) !== intent.newTip) return block(`${state.branch} did not stay at the checked tip.`)
+  const releases = new Map(Object.entries(state.hardReleased ?? {}))
+  for (const [path, blob] of intent.released) {
+    releases.set(path, [...new Set([...(releases.get(path) ?? []), blob])])
+  }
+  const hardReleased = releases.size ? Object.fromEntries(releases) : undefined
+  saveAutoState(rt.directory, { ...state, mergeIntent: undefined, hardReleased, children: { ...state.children, [child.issue]: { ...child, merged: intent.newTip } } })
+  child.merged = intent.newTip
+  state.hardReleased = hardReleased
+  state.mergeIntent = undefined
+  rt.log(`${child.issue} merged into ${state.branch} at ${intent.newTip.slice(0, 12)}.`)
+  return finish(rt, state, child, approval, closed, intent.newTip, intent.childHead)
+}
+
+export async function finish(rt: Runtime, state: AutoState, child: ChildState, approval: Approval | undefined, closed: boolean, at: string, childHead?: string): Promise<void> {
   child.merged ??= at
   save(rt)
-  removeWorktree(rt.toplevel, child.worktree, child.branch)
+  try {
+    removeWorktree(rt.toplevel, child.worktree, child.branch, true, childHead)
+  } catch (error) {
+    noteCleanupDebt(state, child.worktree, error, rt.log)
+    save(rt)
+  }
   if (approval && !closed) {
     await decideApproval(rt.directory, approval.id, 'approve', { by: `factory auto (epic ${state.epic} approved by ${state.approvedBy})`, channel: 'auto', credential: 'none', beads: rt.beads })
   }
 }
 
 async function sendBack(
-  rt: Runtime, state: AutoState, child: ChildState, approval: Approval | undefined, closed: boolean, finding: string, prepare: 'conflict' | 'merge' | 'none', tip: string,
+  rt: Runtime, state: AutoState, child: ChildState, approval: Approval | undefined, closed: boolean, finding: string, prepare: 'conflict' | 'merge' | 'none', tip: string, head?: string,
 ): Promise<void> {
   child.mergeAttempts += 1
   // The change goes back for another build, so an earlier release no longer describes what will merge.
@@ -179,8 +288,12 @@ async function sendBack(
     const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'request-changes', reason: 'The reviewed change did not land on the epic branch.', blocking: [finding.slice(0, 1000)], summary: finding })
     await moveIssue(rt.directory, report, { beads: rt.beads, actor: autoActor, extra })
   }
-  if (prepare === 'conflict') runGit(child.worktree, ['merge', '--no-ff', '--no-commit', tip])
-  if (prepare === 'merge') runGit(child.worktree, ['merge', '--no-ff', '--no-edit', '-m', `Merge ${state.branch} into ${child.branch}`, tip])
+  if (head) {
+    try { assertOwnedTip(rt.toplevel, child.worktree, child.branch, head) }
+    catch (error) { return hold(rt, child, errorMessage(error)) }
+    if (prepare === 'conflict') runGit(child.worktree, ['merge', '--no-ff', '--no-commit', '--no-overwrite-ignore', tip])
+    if (prepare === 'merge') runGit(child.worktree, ['merge', '--no-ff', '--no-edit', '--no-overwrite-ignore', '-m', `Merge ${state.branch} into ${child.branch}`, tip])
+  }
   rt.log(`${child.issue} went back to building: ${finding.split('\n')[0]}`)
   if (child.mergeAttempts >= rt.config.maxMergeAttempts) {
     hold(rt, child, `failed to merge ${child.mergeAttempts} time(s). Fix it in ${child.worktree}, then run ${autoReleaseCommand(state.epic, child.issue)}.`)

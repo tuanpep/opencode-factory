@@ -427,7 +427,7 @@ test('a single issue builds in its own worktree, ships on review approval, and c
     const create = fake.calls.find((args) => args[1] === 'create')
     assert.deepEqual(create.slice(0, 6), ['pr', 'create', '--base', base, '--head', 'factory/app-1'])
     const merge = fake.calls.find((args) => args[1] === 'merge')
-    assert.deepEqual(merge.slice(0, 5), ['pr', 'merge', '7', '--auto', '--squash'])
+    assert.deepEqual(merge.slice(0, 5), ['pr', 'merge', openView.url, '--auto', '--squash'])
     assert.equal(p.remoteGit('rev-parse', 'refs/heads/factory/app-1'), p.git('rev-parse', 'factory/app-1').trim(), 'the branch is pushed')
     assert.throws(() => p.remoteGit('rev-parse', `refs/heads/${base}`), 'the base branch is never pushed')
     assert.deepEqual(readFactoryEvents(p.directory).filter((event) => event.source === 'ship' && event.issue === 'app-1').map((event) => event.outcome), ['single-worktree', 'ship-pushed', 'pr-opened', 'auto-merge-on'])
@@ -444,6 +444,50 @@ test('a single issue builds in its own worktree, ships on review approval, and c
   } finally {
     p.restore()
   }
+})
+
+test('single shipping persists a failed base sync before disarm, then waits through skipped retries', async () => {
+  const p = shipProject({ path: 'adder.txt', content: 'done\n' })
+  const { watchSingles } = await import('../dist/core/single.js')
+  const { readSingleState, saveSingleState } = await import('../dist/core/single-state.js')
+  const { readFactoryConfig } = await import('../dist/core/config.js')
+  const { realGitNet } = await import('../dist/core/ship.js')
+  const base = p.git('symbolic-ref', '--short', 'HEAD').trim()
+  const fake = fakeGh({ views: [openView] })
+  try {
+    const plan = await toPlanApproval(p)
+    await decideApproval(p.directory, plan.id, 'approve', { by: 'test person', ship: { gh: fake.gh } })
+    await runPhase(p.directory, 'app-1')
+    await runPhase(p.directory, 'app-1')
+    await decideApproval(p.directory, pendingApprovals(p.directory)[0].id, 'approve', { by: 'test person', ship: { gh: fake.gh } })
+    const state = readSingleState(p.directory, 'app-1')
+    delete state.ship.autoMerge
+    saveSingleState(p.directory, state)
+    writeFileSync(join(p.directory, 'bad-base.txt'), 'broken\n')
+    p.git('add', 'bad-base.txt')
+    p.git('commit', '-qm', 'advance base')
+    p.git('push', '-q', 'origin', base)
+    const config = { ...readFactoryConfig(p.directory), integrate: ['node', '-e', 'process.exit(require("fs").existsSync("bad-base.txt") ? 1 : 0)'] }
+    const calls = []
+    let armed = true
+    const gh = async (args) => {
+      calls.push(args)
+      if (args.includes('--disable-auto')) {
+        assert.match(readSingleState(p.directory, 'app-1').ship.baseCheck, /exited 1/, 'the block is durable before remote mutation')
+        armed = false
+      }
+      if (args[1] === 'view') return { exit: 0, stderr: '', stdout: JSON.stringify({ ...openView, mergeStateStatus: armed ? 'BEHIND' : 'CLEAN', autoMergeRequest: armed ? openView.autoMergeRequest : null }) }
+      return { exit: 0, stderr: '', stdout: '' }
+    }
+    await watchSingles(p.directory, { config, gh })
+    assert.equal(armed, false)
+    await watchSingles(p.directory, { config, gh, gitNet: async () => ({ exit: 1, stdout: '', stderr: 'offline' }) })
+    assert.match(readSingleState(p.directory, 'app-1').ship.baseCheck, /exited 1/)
+    assert.deepEqual(calls.filter((args) => args[1] === 'merge'), [['pr', 'merge', openView.url, '--disable-auto']])
+    p.git('-C', state.worktree, 'merge', '--no-edit', 'refs/factory/ship-base/app-1')
+    await watchSingles(p.directory, { config, gh, gitNet: realGitNet })
+    assert.match(readSingleState(p.directory, 'app-1').ship.baseCheck, /exited 1/, 'manual merge must pass the check too')
+  } finally { p.restore() }
 })
 
 test('a single issue that changes a hard-guarded file holds and is not pushed', async () => {

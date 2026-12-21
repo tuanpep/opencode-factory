@@ -2,7 +2,7 @@
 
 Who opencode-factory is for, where it is going, and how to decide what to build next. [PROJECT-SURVEY.md](PROJECT-SURVEY.md) describes the code as it is. This page describes the direction. It changes less often than the survey, and each change here should carry a reason.
 
-- Profile updated: 2026-12-20, at v0.17.1
+- Profile updated: 2026-12-21, at v0.19.0
 - Owner: tuanpep (sole maintainer)
 - Stage: pre-1.0. Interfaces can change between minor versions, and CHANGELOG.md says when they do
 - Keep it current: see [Updating this profile](#updating-this-profile)
@@ -79,6 +79,10 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 | 6. Console usage and launcher | Console phase 3: usage and cost views and an events view are built (Insights and Activity, 0.15.0). Next: a launcher that opens a run's session in OpenCode desktop | In progress |
 | 7. Console redesign | Six operator destinations (Now, Flow, Runs, Ship, Insights, Activity), a run trace, an epic wave diagram, notifications, and a Playwright smoke test. Design in `docs/CONSOLE-REDESIGN.md` | Done in 0.15.0 |
 | 8. Sandbox | An OS boundary around each phase run: bubblewrap on Linux first (optional `sandbox: "bwrap"`, 0.16.0). In 0.17.0: runs can move only their own branch ref, `test`, `integrate`, and `holdout` run under bwrap with no network, a `container` mode (Docker or Podman, not yet run against a real engine), and per-run resource `limits`. Next: provider-only network (of-gci.3). Design in `docs/SANDBOX.md` | In progress |
+
+## Delivery reliability (v0.19.0)
+
+The current changes add recovery records, scoped approval, isolated bug proof, worktree ownership checks, scheduler admission checks, bounded PR observation and offline grading controls. The serial integration queue remains the default. In the two-epic simulation, prioritizing waiting merges increased build wait at every tested capacity. Do not enable that policy or speculative merging without evidence from representative workloads. Live model replay, Windows and Linux integration coverage, and observed delivery outcomes remain release gates.
 
 ## Improvement backlog
 

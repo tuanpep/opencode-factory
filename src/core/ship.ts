@@ -38,6 +38,8 @@ export interface ShipState {
    * Full auto fixes it in a fix round, like a conflict.
    */
   baseCheck?: string
+  /** A local base sync failed; ancestry alone does not clear it. */
+  baseBlocked?: true
   /** The pull request's head commit at the last read; a fix round runs only when it is the commit Factory pushed. */
   head?: string
   /** Fix rounds full auto has started for this pull request; `ship.fixAttempts` bounds them. */
@@ -53,6 +55,8 @@ export interface ShipState {
   updatedAt: string
   mergedAt?: string
   mergeCommit?: string
+  /** True until Beads closure is confirmed; absent on historical shipments. */
+  closePending?: boolean
 }
 
 export interface FailingCheck {
@@ -126,6 +130,10 @@ export interface ShipInput {
   body: string
   config: ShipConfig
   previous?: ShipState | undefined
+  /** Local base sync found a conflict or failed a check that GitHub may not know about. */
+  mergeBlocked?: boolean
+  /** The exact branch tip verified by the base sync. */
+  verifiedTip?: string | undefined
   gh?: Gh
   git?: GitNet
   now?: Clock
@@ -138,6 +146,8 @@ export interface ShipInput {
   hints?: { rerun: string; release: string }
   /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
   settleMs?: number
+  /** Persist the PR before any merge request and the merge before branch cleanup. */
+  persist?: (ship: ShipState) => void
 }
 
 const SHA = /^[0-9a-f]{40}$/
@@ -188,6 +198,12 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
 
   if (SHA.test(input.baseRef)) return fail(`The epic started from a detached HEAD (${input.baseRef.slice(0, 12)}), so there is no branch to open a pull request into. Open one from ${branch} yourself.`)
   const tip = revParse(toplevel, `refs/heads/${branch}`)
+  if (input.mergeBlocked) {
+    const disarmed = await disarmShip(input, { ...state, status: 'waiting' })
+    if (shipDone(disarmed) || disarmed.status === 'failed') return disarmed
+    state.pr = disarmed.pr
+    state.autoMerge = disarmed.autoMerge
+  }
   if (!tip) {
     // The branch goes once the pull request merges (here, or deleted by GitHub after a person merged it): ask GitHub
     // before calling it a failure, so a merged epic is recorded as merged and closed.
@@ -198,6 +214,10 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
     return fail(`${branch} is missing, so there is nothing to push.`)
   }
 
+  if (input.verifiedTip && tip !== input.verifiedTip) {
+    return fail(`${branch} moved after base verification; retry before shipping.`)
+  }
+
   if (state.pushed !== tip) {
     const unreleased = input.hardGuard ? unreleasedHardGuards(toplevel, tip, input.hardGuard) : []
     if (unreleased.length) {
@@ -206,30 +226,31 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
         'ship-waiting',
       )
     }
-    const push = await git(['push', '--porcelain', config.remote, `refs/heads/${branch}:refs/heads/${branch}`], { cwd: toplevel })
+    const push = await git(['push', '--porcelain', config.remote, `${input.verifiedTip ?? `refs/heads/${branch}`}:refs/heads/${branch}`], { cwd: toplevel })
     if (push.exit !== 0) return fail(`git push ${config.remote} ${branch} failed: ${tail(push)}`)
     state.pushed = tip
     event(input, 'ship-pushed', `Pushed ${branch} to ${config.remote} at ${tip.slice(0, 12)}.`, { commit: tip })
   }
 
   if (!state.pr) {
-    const found = await gh(['pr', 'list', '--head', branch, '--base', input.baseRef, '--state', 'open', '--json', 'number,url', '--limit', '1'], { cwd: toplevel })
-    if (found.exit !== 0) return fail(`gh could not list pull requests: ${tail(found)}`)
-    const existing = parseJson(found.stdout)
-    const first = Array.isArray(existing) ? existing[0] : undefined
-    if (isRecord(first) && typeof first.number === 'number' && typeof first.url === 'string') state.pr = { number: first.number, url: first.url }
-    else {
+    if (!input.mergeBlocked) {
+      const found = await findShipPR(input)
+      if ('error' in found) return fail(found.error)
+      state.pr = found.pr
+    }
+    if (!state.pr) {
       const args = ['pr', 'create', '--base', input.baseRef, '--head', branch, '--title', `${input.epic}: ${input.title}`.slice(0, 250), '--body', input.body]
       if (config.pr === 'draft') args.push('--draft')
       const created = await gh(args, { cwd: toplevel })
       const url = /https?:\/\/\S+\/pull\/(\d+)/.exec(created.stdout)
       if (created.exit !== 0 || !url) return fail(`gh pr create failed: ${tail(created)}`)
       state.pr = { number: Number(url[1]), url: url[0] }
+      input.persist?.(state)
       event(input, 'pr-opened', `Opened pull request #${state.pr.number} from ${branch} into ${input.baseRef}.`, { url: state.pr.url, pr: state.pr.number })
-    }
+    } else input.persist?.(state)
   }
 
-  if (config.autoMerge && !state.autoMerge) {
+  if (!input.mergeBlocked && config.autoMerge && !state.autoMerge) {
     if (config.requireChecks) {
       const gate = await requiresChecks(gh, toplevel, input.baseRef)
       if (!gate.required) {
@@ -239,11 +260,11 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
         )
       }
     }
-    let merge = await gh(['pr', 'merge', String(state.pr.number), '--auto', `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel })
+    let merge = await gh(['pr', 'merge', state.pr.url, '--auto', `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel })
     // With nothing required, GitHub may refuse auto-merge ("clean status", or an unprotected base branch).
     // requireChecks: false accepts merging without checks, so merge it directly, still pinned to the pushed commit.
     if (merge.exit !== 0 && !config.requireChecks && NOTHING_TO_WAIT_FOR.test(`${merge.stderr}\n${merge.stdout}`)) {
-      merge = await gh(['pr', 'merge', String(state.pr.number), `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel })
+      merge = await gh(['pr', 'merge', state.pr.url, `--${config.autoMerge}`, '--match-head-commit', tip], { cwd: toplevel })
       if (merge.exit === 0) event(input, 'pr-merge-direct', `Merged #${state.pr.number} (${config.autoMerge}) directly: ${input.baseRef} requires nothing, and requireChecks is off.`, { url: state.pr.url, pr: state.pr.number })
     }
     if (merge.exit !== 0) {
@@ -264,6 +285,46 @@ export async function shipEpic(input: ShipInput): Promise<ShipState> {
   return refreshShip({ ...input, previous: state }, !state.autoMerge)
 }
 
+async function findShipPR(input: ShipInput): Promise<{ pr: ShipState['pr'] } | { error: string }> {
+  const gh = input.gh ?? realGh
+  const found = await gh(['pr', 'list', '--head', input.branch, '--base', input.baseRef, '--state', 'open', '--json', 'number,url', '--limit', '1'], { cwd: input.toplevel })
+  if (found.exit !== 0) return { error: `gh could not list pull requests: ${tail(found)}` }
+  const existing = parseJson(found.stdout)
+  if (!Array.isArray(existing)) return { error: 'gh returned an invalid pull request list.' }
+  const first = existing[0]
+  return { pr: isRecord(first) && typeof first.number === 'number' && typeof first.url === 'string' ? { number: first.number, url: first.url } : undefined }
+}
+
+/** Check the remote request even when the local record never captured it. */
+export async function disarmShip(input: ShipInput, state: ShipState): Promise<ShipState> {
+  if (shipDone(state)) return state
+  let pr = state.pr
+  if (!pr) {
+    const found = await findShipPR(input)
+    if ('error' in found) return { ...state, status: 'failed', note: found.error }
+    if (!found.pr) return state
+    pr = found.pr
+    state = { ...state, pr }
+  }
+  const gh = input.gh ?? realGh
+  const args = { cwd: input.toplevel }
+  const number = String(pr.number)
+  const view = await gh(['pr', 'view', pr.url, '--json', 'state,autoMergeRequest,url'], args)
+  const data = view.exit === 0 ? parseJson(view.stdout) : undefined
+  const fail = (note: string): ShipState => ({ ...state, status: 'failed', note })
+  if (!isRecord(data)) return fail(`Could not check auto-merge on #${number}: ${tail(view)}`)
+  if (data.url !== pr.url) return fail(`Pull request response URL does not match the recorded URL for #${number}.`)
+  if (data.state === 'MERGED' || data.state === 'CLOSED') return refreshShip({ ...input, previous: state })
+  if (data.state !== 'OPEN' || (data.autoMergeRequest !== null && !isRecord(data.autoMergeRequest))) {
+    return fail(`Could not confirm auto-merge state on #${number}.`)
+  }
+  if (isRecord(data.autoMergeRequest)) {
+    const disabled = await gh(['pr', 'merge', pr.url, '--disable-auto'], args)
+    if (disabled.exit !== 0) return fail(`Could not disable auto-merge on #${number}: ${tail(disabled)}`)
+  }
+  return { ...state, autoMerge: undefined }
+}
+
 /**
  * Reads the pull request and records what changed. On merge, cleans up the epic branch if the config says so. With
  * `settle`, reads a few more times while GitHub still reports the mergeability of an open pull request as unknown.
@@ -275,10 +336,12 @@ export async function refreshShip(input: ShipInput, settle = false): Promise<Shi
   const previous = input.previous
   if (!previous?.pr || shipDone(previous)) return previous ?? { status: 'failed', remote: input.config.remote, branch: input.branch, base: input.baseRef, updatedAt: now().toISOString(), note: 'Nothing shipped yet.' }
   const state: ShipState = { ...previous, updatedAt: now().toISOString() }
-  const number = String(previous.pr.number)
+  const { number, url } = previous.pr
   const read = async () => {
-    const view = await gh(['pr', 'view', number, '--json', 'state,mergedAt,mergeCommit,autoMergeRequest,statusCheckRollup,mergeable,mergeStateStatus,headRefOid,url'], { cwd: input.toplevel })
-    return { view, data: view.exit === 0 ? parseJson(view.stdout) : undefined }
+    const view = await gh(['pr', 'view', url, '--json', 'state,mergedAt,mergeCommit,autoMergeRequest,statusCheckRollup,mergeable,mergeStateStatus,headRefOid,url'], { cwd: input.toplevel })
+    const data = view.exit === 0 ? parseJson(view.stdout) : undefined
+    if (isRecord(data) && data.url !== url) throw new Error(`Pull request response URL does not match the recorded URL for #${number}.`)
+    return { view, data }
   }
   let { view, data } = await read()
   for (let left = settle ? SETTLE_READS : 0; left > 0 && isRecord(data) && data.state === 'OPEN' && data.mergeable === 'UNKNOWN'; left--) {
@@ -298,14 +361,25 @@ export async function refreshShip(input: ShipInput, settle = false): Promise<Shi
   state.behind = data.mergeStateStatus === 'BEHIND' && !state.conflict ? true : undefined
   if (data.state === 'MERGED') {
     state.status = 'merged'
+    state.closePending = true
     state.note = undefined
     state.mergedAt = typeof data.mergedAt === 'string' ? data.mergedAt : state.updatedAt
     const commit = isRecord(data.mergeCommit) && typeof data.mergeCommit.oid === 'string' ? data.mergeCommit.oid : undefined
     if (commit) state.mergeCommit = commit
+    input.persist?.(state)
     event(input, 'pr-merged', `Pull request #${previous.pr.number} merged into ${previous.base}.`, { url: previous.pr.url, pr: previous.pr.number, ...(commit ? { commit } : {}) })
-    if (input.config.deleteBranch) {
-      await git(['push', input.config.remote, '--delete', previous.branch], { cwd: input.toplevel })
-      if (!checkedOutBranches(input.toplevel).includes(previous.branch)) runGit(input.toplevel, ['branch', '-D', previous.branch])
+    if (input.config.deleteBranch && input.persist && previous.pushed) {
+      const ref = `refs/heads/${previous.branch}`
+      try {
+        const deleted = await git(['push', `--force-with-lease=${ref}:${previous.pushed}`, input.config.remote, '--delete', previous.branch], { cwd: input.toplevel })
+        if (deleted.exit !== 0 && !/remote ref does not exist/.test(deleted.stderr)) throw new Error(tail(deleted))
+        if (!checkedOutBranches(input.toplevel).includes(previous.branch) && revParse(input.toplevel, ref)
+          && !runGit(input.toplevel, ['update-ref', '-d', ref, previous.pushed]).ok) throw new Error('the local branch changed')
+      } catch (error) {
+        state.note = `Branch cleanup pending: ${errorMessage(error)}`
+        input.persist(state)
+        event(input, 'ship-cleanup-pending', state.note)
+      }
     }
     return state
   }
@@ -479,7 +553,7 @@ export function describeShip(ship: ShipState, epic = '<epic>', rerun = `factory 
   const checks = ship.checks && ship.checks !== 'none' ? `, checks ${ship.checks}` : ''
   switch (ship.status) {
     case 'merged':
-      return `Shipped: ${pr} merged into ${ship.base}${ship.mergeCommit ? ` at ${ship.mergeCommit.slice(0, 12)}` : ''}.`
+      return `Shipped: ${pr} merged into ${ship.base}${ship.mergeCommit ? ` at ${ship.mergeCommit.slice(0, 12)}` : ''}.${ship.note ? ` ${ship.note}` : ''}`
     case 'closed':
       return `Pull request ${pr} was closed without merging.`
     case 'auto-merge':

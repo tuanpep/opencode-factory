@@ -8,7 +8,7 @@ import { approverDir, approverFingerprint, checkApproverDir } from '../core/appr
 import { parseApproveFrom } from '../core/approver-session.js';
 import { pendingApprovals } from '../core/approvals.js';
 import { channelEnabled, channelRequest } from '../core/channel.js';
-import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, startEpic } from '../core/auto.js';
+import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, needsShippingApproval, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, setEpicWatch, startEpic, unapprovedEpicChildren } from '../core/auto.js';
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.js';
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict } from '../core/board.js';
 import { CONFIG_PATH, readFactoryConfig, withConfigNote } from '../core/config.js';
@@ -61,6 +61,9 @@ Epic automation (a Beads epic whose children and dependencies are the plan):
                                              a held child after you confirm; Factory resumes the epic. With
                                              "autoApprove": true, no person is asked for the plan or approval holds.
   factory auto-status [epic]                 show each automated epic and what waits for you
+  factory auto-watch <epic> <minutes>        daemon observes an existing PR for 1–1440 minutes
+  factory auto-stop <epic>                   stop daemon observation and request a build stop
+  factory auto-unstop <epic>                 clear operator stop without starting work
 
 Commands agents run to end a phase:
   factory report <issue> <phase> <outcome> --reason <text> [--summary-file <path>] [--artifact <path>]
@@ -434,6 +437,16 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 throw new Error('Not confirmed; nothing changed.');
             return applyStaged(directory, id);
         }
+        case 'auto-watch':
+        case 'auto-stop':
+        case 'auto-unstop': {
+            if (env.FACTORY_RUN)
+                throw new Error('A phase run cannot control automation.');
+            const [epic, minutes] = command === 'auto-watch' ? need(args, 2, 'factory auto-watch <epic> <minutes>') : need(args, 1, `factory ${command} <epic>`);
+            if (command === 'auto-watch' && !(Number(minutes) > 0))
+                throw new Error('Expected positive watch minutes.');
+            return setEpicWatch(directory, epic, command === 'auto-watch' ? Number(minutes) : command === 'auto-stop' ? 0 : -1);
+        }
         case 'auto-plan': {
             const [epic] = need(args, 1, 'factory auto-plan <epic>');
             return (await previewEpic(directory, epic)).text;
@@ -453,20 +466,23 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 watch: !values['no-watch'],
                 log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
             };
-            const afterBuild = await continueEpicAutoAfterBuild(directory, epic, shipOpts);
-            if (afterBuild !== undefined)
-                return afterBuild;
             const existing = readAutoState(directory, epic);
+            const reapprove = existing?.status === 'finished' && needsShippingApproval(existing, readFactoryConfig(directory, { requireTest: false }));
+            if (!reapprove) {
+                const afterBuild = await continueEpicAutoAfterBuild(directory, epic, shipOpts);
+                if (afterBuild !== undefined)
+                    return afterBuild;
+            }
             const preview = await previewEpic(directory, epic);
             if (preview.problems.length)
                 throw new Error(preview.text);
-            const unapproved = preview.children.filter((child) => !existing?.planned?.includes(child.id));
+            const unapproved = unapprovedEpicChildren(preview, existing);
             if ((!existing || unapproved.length) && preview.autoApprove) {
                 // Full auto: the committed config approves the plan, so no person is asked.
                 console.log(preview.text);
                 await startEpic(directory, epic, { approvedBy: CONFIG_APPROVER });
             }
-            else if (!existing || unapproved.length) {
+            else if (!existing || unapproved.length || reapprove) {
                 // Approving the plan is a person's decision, made once per epic (and again for children added later).
                 if (!interactive(env)) {
                     throw new Error(`${epic} needs a person to approve its plan${existing ? ` (${unapproved.map((child) => child.id).join(', ')} not yet approved)` : ''}. Run factory auto ${epic} at an interactive terminal.`);
@@ -475,7 +491,12 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 const answer = await ask(`\nApprove this plan? Type the epic ID to confirm: `);
                 if (answer !== epic)
                     throw new Error('Not approved; nothing changed.');
-                await startEpic(directory, epic, { approvedBy: 'person (terminal)' });
+                await startEpic(directory, epic, { approvedBy: 'person (terminal)', approvedPreview: preview });
+                if (reapprove) {
+                    const shipped = await continueEpicAutoAfterBuild(directory, epic, shipOpts);
+                    if (shipped !== undefined)
+                        return shipped;
+                }
             }
             const summary = await runAuto(directory, epic, shipOpts);
             return summary.text;

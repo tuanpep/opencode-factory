@@ -32,6 +32,8 @@ export interface ShipState {
      * Full auto fixes it in a fix round, like a conflict.
      */
     baseCheck?: string;
+    /** A local base sync failed; ancestry alone does not clear it. */
+    baseBlocked?: true;
     /** The pull request's head commit at the last read; a fix round runs only when it is the commit Factory pushed. */
     head?: string;
     /** Fix rounds full auto has started for this pull request; `ship.fixAttempts` bounds them. */
@@ -47,6 +49,8 @@ export interface ShipState {
     updatedAt: string;
     mergedAt?: string;
     mergeCommit?: string;
+    /** True until Beads closure is confirmed; absent on historical shipments. */
+    closePending?: boolean;
 }
 export interface FailingCheck {
     name: string;
@@ -78,6 +82,10 @@ export interface ShipInput {
     body: string;
     config: ShipConfig;
     previous?: ShipState | undefined;
+    /** Local base sync found a conflict or failed a check that GitHub may not know about. */
+    mergeBlocked?: boolean;
+    /** The exact branch tip verified by the base sync. */
+    verifiedTip?: string | undefined;
     gh?: Gh;
     git?: GitNet;
     now?: Clock;
@@ -97,6 +105,8 @@ export interface ShipInput {
     };
     /** How long to wait before reading again while GitHub has not worked out whether the pull request merges. */
     settleMs?: number;
+    /** Persist the PR before any merge request and the merge before branch cleanup. */
+    persist?: (ship: ShipState) => void;
 }
 /** Hard-guard files the epic branch changes against `against` that no person released at their current content. */
 export declare function unreleasedHardGuards(toplevel: string, tip: string, guard: NonNullable<ShipInput['hardGuard']>): string[];
@@ -107,6 +117,8 @@ export declare const shipDone: (ship: ShipState | undefined) => boolean;
  * stands. Every step is safe to repeat.
  */
 export declare function shipEpic(input: ShipInput): Promise<ShipState>;
+/** Check the remote request even when the local record never captured it. */
+export declare function disarmShip(input: ShipInput, state: ShipState): Promise<ShipState>;
 /**
  * Reads the pull request and records what changed. On merge, cleans up the epic branch if the config says so. With
  * `settle`, reads a few more times while GitHub still reports the mergeability of an open pull request as unknown.

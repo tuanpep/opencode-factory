@@ -19,15 +19,12 @@ test('collectBoard issues parallel show calls', async () => {
     const show = async (_dir, key) => {
       concurrent++
       peak = Math.max(peak, concurrent)
-      await new Promise((resolve) => setTimeout(resolve, 25))
+      await Promise.resolve()
       concurrent--
       return { id: key, title: key, labels: ['factory:triage'], status: 'open' }
     }
-    const started = Date.now()
     await collectBoard(directory, { show, events, runs: [] })
-    const elapsed = Date.now() - started
-    assert.ok(peak > 1, 'expected parallel show calls')
-    assert.ok(elapsed < 120, `expected ~25ms parallel, got ${elapsed}ms`)
+    assert.equal(peak, events.length, 'all lookups start before the first one resolves')
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }

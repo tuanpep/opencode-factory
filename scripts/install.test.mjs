@@ -57,6 +57,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     for (const tool of tools) {
       await assert.rejects(tool.execute({}, {}), /needs the current factory session/)
     }
+    assert.match(tools.find((tool) => tool.name === 'factory_auto').description, /autoApprove.*hard guards.*injection.suspect.*failures/i)
     assert.equal(hooks.length, 1)
     assert.equal(hooks[0][0], 'context')
     const event = { agent: 'code', system: [{ type: 'text', text: 'existing system' }] }

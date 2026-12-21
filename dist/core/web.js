@@ -240,7 +240,9 @@ export function createApiServer(directory, { port = 4477, portAttempts = 1, host
                     catch (error) {
                         return fail(400, errorMessage(error));
                     }
-                    return json(200, readStats(directory, { since, by }));
+                    // Keep the v1 wire format stable; diagnostic counters belong to the CLI report.
+                    const { diagnostics: _diagnostics, ...stats } = readStats(directory, { since, by });
+                    return json(200, stats);
                 }
                 case 'stream':
                     if (parts.length !== 1)

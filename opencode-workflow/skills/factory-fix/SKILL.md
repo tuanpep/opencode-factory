@@ -6,14 +6,14 @@ disable-model-invocation: true
 
 # Factory fix
 
-The repro receipt binds one test file by its content hash and one committed command. The fix makes that same test pass without changing it.
+The repro receipt binds one test file by its content hash and one committed command. For fix proof, the receipt must also record `expect`: a short output string that identifies the reported failure.
 
 1. Dispatch `@code` with the plan, the proving test path, and the instruction not to edit that test. Product code only, smallest change in the owning module.
-2. Call `factory-fix` with the issue. The person approves the run. It reruns the receipt's command on the working tree and records the candidate commit and diff fingerprint.
-   - `fixed`: the test failed on base and passes now. Run the plan's broader checks, then continue with `factory-build`.
-   - `still-failing`: not fixed. Iterate, then check again.
-   - `unproven`: the test passes even with the non-test changes reverted, so it does not cover the fix. Write a test that fails without the source change, then repeat `factory-repro`.
-   - On `fixed`, the receipt also records a re-proof: in a temporary worktree at the base, with only test files applied the test must fail, and with the whole change it must pass.
-   - The tool refuses if the test changed since the repro. If the test itself was wrong, rerun `factory-repro` first; never weaken a proving test to make it pass.
+2. Call `factory-fix` with the issue. The person approves the run. Factory checks the working tree and records the candidate commit and diff fingerprint, including non-ignored untracked files.
+   - `fixed`: the same check failed with `expect` on the isolated base plus test changes, and passed on both the working tree and the isolated candidate. Run the plan's broader checks, then continue with `factory-build`.
+   - `still-failing`: the local test failed. Iterate, then check again.
+   - `unproven`: the isolated baseline passed or failed for a different reason, or the isolated candidate failed despite the local pass. Investigate the contradiction before claiming a fix.
+   - `inconclusive`: proof could not be completed. Resolve the blocker and rerun; if the repro has no `expect`, rerun `factory-repro` with one.
+   - The tool refuses if the test or committed test or setup command changed since the repro. Never weaken a proving test to make it pass.
 3. Rerun `factory-fix` after any later change to the diff; an old pass does not cover new code.
 4. The `factory-build` skill does the self-review and reports the outcome. Committing or opening a pull request still needs the user's request.

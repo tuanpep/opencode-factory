@@ -5,17 +5,17 @@ import { readFactoryConfig } from './config.js';
 import { isAbsolute } from './git.js';
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from './holdout.js';
 import { realFiles } from './intake.js';
-import { describeShip, realGitNet, refreshShip, shipDone, shipEpic } from './ship.js';
+import { describeShip, disarmShip, realGitNet, refreshShip, shipDone, shipEpic } from './ship.js';
 import { commandEnv, runCommand } from './stations.js';
 import { sandboxedRun } from './check-sandbox.js';
 import { machineRunSlots, RunSlotsBusyError } from './slots.js';
 import { appendFactoryEvent } from './state.js';
 import { errorMessage } from './types.js';
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './auto/guards.js';
-import { applySync, reopened, syncWithBase } from './auto/ship-watch.js';
+import { applySync, blocksBaseMerge, hasBaseBlock, reopened, syncWithBase, verifiedShipTip } from './auto/ship-watch.js';
 import { AUTO_AGENT, autoActor, commandNotFound, readAutoStates, setupWarning } from './auto/epic-state.js';
 import { readSingleState, readSingleStates, saveSingleState } from './single-state.js';
-import { addWorktree, changedFiles, checkRefName, commitAll, epicBranch, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.js';
+import { addWorktree, assertOwned, assertOwnedTip, changedFiles, checkRefName, commitAll, epicBranch, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.js';
 const rerunHint = (issue) => `factory run ${issue}`;
 const releaseHint = (issue) => `factory release ${issue}`;
 /** What approving a single issue's plan lets Factory do, in the text the person approves. */
@@ -81,6 +81,7 @@ export async function prepareSingle(directory, issue, deps = {}) {
                 throw new Error(`${existing.worktree} exists but is not a Git worktree. Remove it, then run the issue again.`);
             addWorktree(toplevel, existing.worktree, existing.branch, existing.base);
         }
+        assertOwned(toplevel, existing.worktree, existing.branch);
         copyPlan(directory, existing.worktree, issue.id);
         return existing;
     }
@@ -160,10 +161,12 @@ export async function landSingle(directory, issue, approvedBy, deps = {}) {
     const log = deps.log ?? (() => { });
     const run = sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log });
     const toplevel = toplevelOf(directory);
-    if (state.landed && state.ship?.pr && !shipDone(state.ship))
+    if (state.landed && state.ship?.pr && state.ship.status !== 'closed')
         return { kind: 'shipped', ship: state.ship, text: describeShip(state.ship, state.issue, rerunHint(state.issue)) };
     let head;
     try {
+        if (existsSync(state.worktree))
+            assertOwned(toplevel, state.worktree, state.branch);
         head = existsSync(join(state.worktree, '.git'))
             ? commitAll(state.worktree, `${issue.id}: ${state.title}\n\nBuilt by Factory.`)
             : (revParse(toplevel, `refs/heads/${state.branch}`) ?? state.base);
@@ -173,7 +176,7 @@ export async function landSingle(directory, issue, approvedBy, deps = {}) {
     }
     const changed = changedFiles(toplevel, state.base, head);
     if (!changed.length && runGit(toplevel, ['merge-base', '--is-ancestor', head, state.base]).ok) {
-        removeWorktree(toplevel, state.worktree, state.branch);
+        removeWorktree(toplevel, state.worktree, state.branch, true, head);
         state.landed = head;
         saveSingleState(directory, state);
         singleEvent(directory, state, now, 'single-empty', `${state.branch} changes nothing against ${state.baseRef}, so there is nothing to ship.`);
@@ -238,15 +241,36 @@ export async function landSingle(directory, issue, approvedBy, deps = {}) {
     })().finally(release);
     if (checked)
         return checked;
+    try {
+        assertOwnedTip(toplevel, state.worktree, state.branch, head);
+        if (!runGit(state.worktree, ['diff', '--quiet', 'HEAD', '--']).ok)
+            throw new Error('Tracked files changed during verification; retained.');
+    }
+    catch (error) {
+        return hold(directory, state, now, errorMessage(error));
+    }
     // The same base-merge gate as an epic, in the worktree that has the branch checked out.
     const git = deps.gitNet ?? realGitNet;
-    const sync = await syncWithBase({ directory, toplevel, state: { epic: issue.id, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship: state.ship }, config, git, runCommand: run, now, log, inPlace: state.worktree });
-    if (sync.kind === 'conflict')
-        return hold(directory, state, now, `merging ${state.baseRef} into ${state.branch} conflicts in: ${sync.files.slice(0, 8).join(', ')}. Resolve it in ${state.worktree}, commit, then approve the review again.`);
-    if (sync.kind === 'check-failed')
-        return hold(directory, state, now, `${state.baseRef} merges into ${state.branch} without a conflict, but the result fails: ${sync.output}`);
-    const pushed = await shipSingle(directory, state, config, { ...deps, gitNet: git, now }, approvedBy, reopened(state.ship));
-    if (!pushed.pr)
+    const sync = await syncWithBase({ directory, toplevel, state: { epic: issue.id, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship: state.ship }, config, git, runCommand: run, now, log, inPlace: state.worktree, expectedTip: head });
+    if (blocksBaseMerge(state.ship, sync)) {
+        await blockSingleShip(directory, state, config, { ...deps, gitNet: git, now }, sync);
+        if (sync.kind === 'conflict')
+            return hold(directory, state, now, `merging ${state.baseRef} into ${state.branch} conflicts in: ${sync.files.slice(0, 8).join(', ')}. Resolve it in ${state.worktree}, commit, then approve the review again.`);
+        if (sync.kind === 'check-failed')
+            return hold(directory, state, now, `${state.baseRef} merges into ${state.branch} without a conflict, but the result fails: ${sync.output}`);
+        if (sync.kind === 'skipped')
+            return hold(directory, state, now, `the previous base failure still blocks shipping: ${sync.reason}`);
+    }
+    if (sync.kind === 'skipped') {
+        try {
+            assertOwnedTip(toplevel, state.worktree, state.branch, head);
+        }
+        catch (error) {
+            return hold(directory, state, now, errorMessage(error));
+        }
+    }
+    const pushed = await shipSingle(directory, state, config, { ...deps, gitNet: git, now }, approvedBy, reopened(state.ship), sync);
+    if (pushed.status === 'failed' || !pushed.pr)
         return hold(directory, state, now, pushed.note ?? `${state.branch} was not pushed.`);
     state.landed = head;
     state.hold = undefined;
@@ -262,11 +286,29 @@ function shipInput(directory, state, config, deps, approvedBy, previous) {
         directory, toplevel, epic: state.issue, title: state.title, branch: state.branch, baseRef: state.baseRef, body: singleBody(state, config, approvedBy),
         config: config.ship, previous, gh: deps.gh, git: deps.gitNet, now: deps.now ?? (() => new Date()), settleMs: 1000,
         hints: { rerun: rerunHint(state.issue), release: releaseHint(state.issue) },
+        persist: (ship) => {
+            state.ship = ship;
+            if (ship.status === 'merged')
+                state.landed ??= ship.pushed;
+            saveSingleState(directory, state);
+        },
         hardGuard: { paths: config.hardGuardedPaths, released: state.hardReleased ?? {}, against: fetched ?? state.base },
     };
 }
-async function shipSingle(directory, state, config, deps, approvedBy, previous) {
-    const input = shipInput(directory, state, config, deps, approvedBy, previous);
+async function blockSingleShip(directory, state, config, deps, sync) {
+    const input = shipInput(directory, state, config, deps, '', state.ship);
+    const blocked = applySync(state.ship ?? {
+        status: 'waiting', remote: input.config.remote, branch: state.branch, base: state.baseRef, updatedAt: (deps.now ?? (() => new Date()))().toISOString(),
+    }, sync, state.ship);
+    state.ship = blocked;
+    saveSingleState(directory, state);
+    const disarmed = await disarmShip(input, blocked);
+    state.ship = disarmed;
+    saveSingleState(directory, state);
+    return disarmed;
+}
+async function shipSingle(directory, state, config, deps, approvedBy, previous, sync) {
+    const input = { ...shipInput(directory, state, config, deps, approvedBy, previous), verifiedTip: verifiedShipTip(sync) };
     let ship = await shipEpic(input);
     if (ship.status === 'open' && config.ship?.autoMerge && !ship.autoMerge)
         ship = await shipEpic({ ...input, previous: ship });
@@ -297,7 +339,16 @@ export function releaseSingle(directory, issue, by, deps = {}) {
     const now = deps.now ?? (() => new Date());
     const toplevel = toplevelOf(directory);
     const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
-    const head = existsSync(join(state.worktree, '.git')) ? commitAll(state.worktree, `${issue}: ${state.title}\n\nBuilt by Factory.`) : revParse(toplevel, `refs/heads/${state.branch}`);
+    const tip = revParse(toplevel, `refs/heads/${state.branch}`);
+    if (existsSync(state.worktree)) {
+        if (!tip)
+            throw new Error(`${state.branch} is missing.`);
+        assertOwnedTip(toplevel, state.worktree, state.branch, state.guardHead ?? tip);
+        if (state.guardHead && mustGit(state.worktree, ['status', '--porcelain', '--untracked-files=normal']).trim()) {
+            throw new Error(`${issue} changed since the guard held it; inspect it again, then approve the review again.`);
+        }
+    }
+    const head = existsSync(state.worktree) ? commitAll(state.worktree, `${issue}: ${state.title}\n\nBuilt by Factory.`) : tip;
     if (!head)
         throw new Error(`${state.branch} is missing.`);
     if (state.guardHead && state.guardHead !== head)
@@ -323,7 +374,7 @@ export function releaseSingle(directory, issue, by, deps = {}) {
  * behind its base gets the base merged in and pushed again. Safe to call on every daemon pass and every run.
  */
 export async function watchSingles(directory, deps = {}, only) {
-    const pending = readSingleStates(directory).filter((state) => state.landed && state.ship?.pr && !shipDone(state.ship) && (!only || state.issue === only));
+    const pending = readSingleStates(directory).filter((state) => state.landed && state.ship?.pr && (!shipDone(state.ship) || state.ship.closePending) && (!only || state.issue === only));
     if (!pending.length)
         return [];
     const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
@@ -337,11 +388,22 @@ export async function watchSingles(directory, deps = {}, only) {
     for (const state of pending) {
         try {
             let ship = await refreshShip({ ...shipInput(directory, state, config, deps, '', state.ship), settleMs: 1000 });
-            if (ship.behind && !shipDone(ship) && existsSync(join(state.worktree, '.git'))) {
-                const sync = await syncWithBase({ directory, toplevel, state: { epic: state.issue, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship }, config, git: deps.gitNet ?? realGitNet, runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log }), now, log, inPlace: state.worktree });
-                if (sync.kind === 'merged')
-                    ship = await shipSingle(directory, state, config, deps, '', reopened(ship));
-                ship = applySync(ship, sync);
+            // A PR read can replace `conflict` with GitHub's view; retain a local block until sync verifies the tip.
+            if (!shipDone(ship) && hasBaseBlock(state.ship)) {
+                ship = { ...ship, baseBlocked: true, conflict: state.ship?.conflict || ship.conflict };
+            }
+            if ((ship.behind || hasBaseBlock(ship)) && !shipDone(ship)) {
+                const sync = existsSync(join(state.worktree, '.git'))
+                    ? await syncWithBase({ directory, toplevel, state: { epic: state.issue, branch: state.branch, baseRef: state.baseRef, integration: state.worktree, ship }, config, git: deps.gitNet ?? realGitNet, runCommand: sandboxedRun(deps.runCommand ?? runCommand, config, { warn: log }), now, log, inPlace: state.worktree, expectedTip: hasBaseBlock(ship) ? undefined : ship.pushed })
+                    : { kind: 'skipped', reason: 'the issue worktree is missing' };
+                if (blocksBaseMerge(ship, sync)) {
+                    state.ship = ship;
+                    ship = await blockSingleShip(directory, state, config, { ...deps, now }, sync);
+                }
+                else if (sync.kind === 'merged' || (sync.kind === 'current' && hasBaseBlock(ship))) {
+                    const pushed = await shipSingle(directory, state, config, deps, '', reopened(ship), sync);
+                    ship = pushed.status === 'failed' && hasBaseBlock(ship) ? { ...ship, note: pushed.note } : applySync(pushed, sync);
+                }
             }
             const changed = JSON.stringify({ ...state.ship, updatedAt: '' }) !== JSON.stringify({ ...ship, updatedAt: '' });
             state.ship = ship;
@@ -352,13 +414,27 @@ export async function watchSingles(directory, deps = {}, only) {
             if (ship.status === 'merged') {
                 try {
                     const current = await beads.show(directory, state.issue);
-                    if (current.status !== 'closed')
+                    if (current.status !== 'closed') {
                         await beads.close(directory, state.issue, `Shipped: ${ship.pr?.url ?? state.branch} merged into ${ship.base}.`);
+                        if ((await beads.show(directory, state.issue)).status !== 'closed')
+                            throw new Error(`${state.issue} is still open in Beads.`);
+                    }
+                    ship.closePending = false;
+                    saveSingleState(directory, state);
                 }
                 catch (error) {
                     log(`The pull request merged, but closing ${state.issue} in Beads failed: ${errorMessage(error)}`);
                 }
-                removeWorktree(toplevel, state.worktree, config.ship.deleteBranch ? state.branch : undefined);
+                try {
+                    if (!ship.pushed)
+                        throw new Error('The pushed tip was not recorded.');
+                    removeWorktree(toplevel, state.worktree, state.branch, config.ship.deleteBranch, ship.pushed);
+                }
+                catch (error) {
+                    ship.note = `Cleanup pending: ${errorMessage(error)}`;
+                    saveSingleState(directory, state);
+                    log(`${state.issue}: ${ship.note}`);
+                }
             }
             results.push({ issue: state.issue, text, merged: ship.status === 'merged' });
         }

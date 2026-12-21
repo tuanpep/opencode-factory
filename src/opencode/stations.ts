@@ -21,7 +21,7 @@ const issue = (description: string): JsonSchemaProperty => ({ type: 'string', de
 const STATIONS: Record<StationID, Station> = {
   'factory-repro': {
     description: 'Prove a bug: run one new test on the unchanged HEAD in a throwaway worktree with the test command committed in factory.json. It must fail there.',
-    usage: 'Usage: /factory-repro <beads-id> <test-file> (no attachments)',
+    usage: 'Usage: /factory-repro <beads-id> <test-file> [--expect <failure text>] (no attachments)',
     args: ['issue', 'test'],
     endpoint: 'repro',
     properties: {
@@ -56,10 +56,13 @@ async function registerStation(ctx: HostContext, id: StationID, overrides: Stati
       name: id,
       description: station.description,
       async execute({ sessionID, prompt }) {
-        const parts = (prompt.text ?? '').trim().split(/\s+/).filter(Boolean)
+        const raw = (prompt.text ?? '').trim()
+        const match = id === 'factory-repro' ? /^(\S+\s+\S+)\s+--expect\s+(.+)$/s.exec(raw) : undefined
+        const parts = (match?.[1] ?? raw).split(/\s+/).filter(Boolean)
         if (parts.length !== station.args.length || hasAttachments(prompt)) throw new Error(station.usage)
         await assertAction(ctx, { sessionID, action: id, resource: 'start' })
-        const message = await run(sessionID, Object.fromEntries(station.args.map((name, index) => [name, parts[index]])))
+        const input = Object.fromEntries(station.args.map((name, index) => [name, parts[index]]))
+        const message = await run(sessionID, match ? { ...input, expect: match[2] } : input)
         await ctx.session.synthetic({ sessionID, text: message })
       },
     }),

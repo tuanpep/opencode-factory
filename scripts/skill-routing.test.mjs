@@ -11,6 +11,13 @@ const skill = (id) => read(`pstack/skills/${id}/SKILL.md`)
 const frontmatter = (text) => text.split(/^---\s*$/m)[1]
 
 // These are asset-contract checks, not model selection or permission-enforcement tests.
+test('factory epic routing describes config approval and the holds that still apply', () => {
+  const text = read('opencode-workflow/opencode/agent/factory.md')
+  assert.match(text, /autoApprove.*without asking/)
+  assert.match(text, /(?:Hard|hard) guards.*injection.suspect.*failures/)
+  assert.doesNotMatch(text, /only repeated failures stop a child/)
+})
+
 test('orchestrated slash commands target factory and preserve their safeguards', () => {
   for (const id of ['learn', 'poteto-mode']) {
     const text = read(`opencode-workflow/opencode/command/${id}.md`)

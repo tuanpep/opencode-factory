@@ -9,7 +9,26 @@ import { TRANSIENT_ERROR } from '../runner.js';
 import { describeShip } from '../ship.js';
 import { runCommand } from '../stations.js';
 import { factoryStatePath } from '../state.js';
-import { errorCode } from '../types.js';
+import { errorCode, errorMessage, isRecord } from '../types.js';
+export function issueApprovalScope(issue) {
+    const dependencies = Array.isArray(issue.dependencies) ? issue.dependencies : Array.isArray(issue.deps) ? issue.deps : [];
+    return JSON.stringify([issue.title ?? '', issue.description ?? '', dependencies.flatMap((dep) => {
+            if (typeof dep === 'string')
+                return [JSON.stringify([dep, 'blocks'])];
+            if (!isRecord(dep))
+                return [];
+            const id = dep.depends_on_id ?? dep.id;
+            return typeof id === 'string' ? [JSON.stringify([id, dep.dependency_type ?? dep.type ?? 'blocks'])] : [];
+        }).sort()]);
+}
+export const epicApprovalScope = (issue, config, base, baseRef) => JSON.stringify([issueApprovalScope(issue), config, base, baseRef]);
+export function noteCleanupDebt(state, path, error, log) {
+    const message = errorMessage(error);
+    if (state.cleanupDebt?.[path] === message)
+        return;
+    state.cleanupDebt = { ...state.cleanupDebt, [path]: message };
+    log(`Cleanup pending at ${path}: ${message}`);
+}
 // Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
 export const realAutoBeads = {
     ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, list: listBeadsIssuesAsync, create: createBeadsChild,
@@ -93,10 +112,27 @@ export function lockEpic(directory, epic) {
         catch (error) {
             if (errorCode(error) !== 'EEXIST')
                 throw error;
-            const pid = Number(readFileSync(path, 'utf8'));
-            if (Number.isInteger(pid) && pid > 0 && processAlive(pid))
-                throw new Error(`Factory auto is already running for ${epic} (process ${pid}).`);
-            rmSync(path, { force: true });
+            // Only one contender may inspect and unlink a dead owner's lock. Never reclaim the recovery guard blindly.
+            const recovery = `${path}.recovery`;
+            try {
+                writeFileSync(recovery, String(process.pid), { flag: 'wx' });
+            }
+            catch (failure) {
+                if (errorCode(failure) !== 'EEXIST')
+                    throw failure;
+                throw new Error(`Lock recovery for ${epic} is busy. Inspect ${recovery} if this persists.`);
+            }
+            try {
+                if (!existsSync(path))
+                    continue;
+                const pid = Number(readFileSync(path, 'utf8'));
+                if (!Number.isInteger(pid) || pid <= 0 || processAlive(pid))
+                    throw new Error(`Factory auto is already running for ${epic} (process ${pid}).`);
+                rmSync(path, { force: true });
+            }
+            finally {
+                rmSync(recovery, { force: true });
+            }
         }
     }
     throw new Error(`Could not lock ${epic} for automation.`);
@@ -248,6 +284,14 @@ export function isApprovalHold(child) {
         return false;
     return child.holdKind ? child.holdKind === 'approval' : APPROVAL_HOLD.test(child.hold);
 }
+export function describeEpicShip(ship, epic) {
+    const text = describeShip(ship, epic);
+    if (ship.status !== 'merged' || ship.closePending === false)
+        return text;
+    return ship.closePending
+        ? `${text}\nBeads closure pending for ${epic}. Run factory auto ${epic} again to reconcile it.`
+        : `${text}\nBeads closure was not recorded for this historical merge. If ${epic} is open, decide whether to close it manually.`;
+}
 export function describeAuto(state, finished = state.status === 'finished', blockers = []) {
     const children = Object.values(state.children);
     const merged = children.filter((child) => child.merged);
@@ -257,8 +301,10 @@ export function describeAuto(state, finished = state.status === 'finished', bloc
         const status = child.merged ? `merged ${child.merged.slice(0, 12)}` : child.dropped ? child.dropped : child.hold ? `waits: ${child.hold}` : 'in progress';
         lines.push(`  ${child.issue}  ${child.title}  — ${status}`);
     }
+    for (const [path, reason] of Object.entries(state.cleanupDebt ?? {}))
+        lines.push(`  Cleanup pending at ${path}: ${reason}`);
     lines.push(finished && state.ship
-        ? describeShip(state.ship, state.epic)
+        ? describeEpicShip(state.ship, state.epic)
         : finished
             ? `Every child landed. Review ${state.branch}, then merge it into ${state.baseRef} yourself; Factory does not push or touch ${state.baseRef}.`
             : held.length

@@ -2,10 +2,18 @@
 
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
-- Surveyed at: v0.18.0 (2026-12-21)
-- Check: `npm run check` passes (374 tests: 363 pass, 11 skipped, the opt-in Beads integration (2), two real OpenCode tests, the four real-bwrap tests, the OpenCode run under bwrap, the real container test, and the real limits test). The real OpenCode tests pass on 2.4.6 and 2.6.4. `npm run console:check` passes (319 tests in 49 files) and `npm run console:build` succeeds
+- Surveyed at: v0.19.0 (2026-12-21)
+- Release check: `npm run check`. Platform-specific and opt-in tests may be skipped. The previous snapshot tested OpenCode 2.4.6 and 2.6.4 and passed `npm run console:check` and `npm run console:build`.
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
+
+## Changes in v0.19.0
+
+- An epic records its approved scope, pending merge and repair operations, and whether Beads closure was confirmed. A missing repair receipt requires manual reconciliation. The scheduler checks blockers and claims on both new and resumed phases. Merge logs distinguish dispatch wait from slot misses.
+- Factory marks its linked worktrees in their Git metadata. Cleanup retains modified, locked, unmarked or substituted checkouts. Inspect older worktrees before resuming them; the marker is not inferred from the path.
+- `factory auto-watch <epic> <minutes>` opts an existing PR into observation by the running daemon for 1–1440 minutes. Each eligible tick reads the PR or reconciles pending closure, at most once a minute. It never builds, pushes, merges or deletes a branch. `auto-stop <epic>` removes that watch and asks the build loop to stop after active work. `auto-unstop <epic>` clears the stop without restarting anything. These commands do not cancel GitHub auto-merge.
+- `/factory-repro <issue> <test> --expect <text>` records the failure signature required for `fixed`. Separate worktrees replay the failure and the candidate. `factory stats` reports failure signals, pending age and range spend per issue reaching done when every run has cost data. These are board metrics, not deployments.
+- `scripts/factory-{schedule,watch,worktree}.test.mjs` cover admission, queue waits, operator control and cleanup. `bench/schedule.mjs` compares policies offline. The model benchmark checks requested review against the candidate diff and reports missing evidence and cost coverage separately.
 
 ## What the project is
 
@@ -37,7 +45,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `turbo.json` | Turborepo tasks for the console: `dev`, `build`, `check`, `test` |
 | `src/index.ts` (90 lines) | Plugin entry. `Plugin.define({ id, setup })`: installs assets, registers the adapters, adds the context hook. The hook sends every `WORKFLOW.md` section to `factory` and `code`. `review` gets every section except **Daily loop** and **Place the change**. Other agents get none. Setup returns the run activity watcher's stop function as the plugin cleanup |
 | `src/install.ts` (479) | Asset installer: config-directory resolution (XDG, Windows, `OPENCODE_CONFIG_DIR`), ownership records, refreshing only unchanged files, JSONC merge |
-| `src/cli/factory.ts` (576) | The `factory` command (argument parsing, actor guard for `FACTORY_RUN`, interactive approvals) |
+| `src/cli/factory.ts` (598) | The `factory` command (argument parsing, actor guard for `FACTORY_RUN`, interactive approvals) |
 | `src/core/` | Board, Beads, config, intake, stations, runner, daemon, auto, harness library, API server (see below) |
 | `src/opencode/` | Thin adapters from core to OpenCode tools, commands, and hooks |
 | `dist/` | Compiled output. Committed, and must match `src/` |
@@ -59,7 +67,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `auto/guards.ts` | 41 | `guardReasons`: guarded paths, deleted tests, test weakening (`weakeningFindings` diffs the child's test, snapshot, and coverage-config files), and changes outside the issue claim; `hardGuardHits` and `hardGuardReason`: `hardGuardedPaths` hits, which hold for a person even under `autoApprove` (a failure hold, so `autoApprove` does not clear it). Only `weakeningFindings` runs git |
 | `test-guard.ts` | 109 | `testGuardFindings(diff, { sourceChanged })`: pure rules over a unified diff of test files. Net removed assertions (JS/TS, Python, Go tables), added skip or focus markers, lowered coverage thresholds (vitest, jest, nyc, c8, coverage.py, `package.json`), and snapshot changes with no source change (`snapshot`, logged only). Heuristics: assertions are counted per line by regex, so a helper that wraps assertions or a refactor into a shared helper reads as removal; a threshold is compared by key (`lines`, `branches`, `statements`, `functions`, `fail_under`) between removed and added lines; other languages use the JS table. Not wired into the review prompt: the review runs before the merge diff exists |
 | `auto/merge-queue.ts` | 202 | The serial merge queue: `mergeChild` (commit, guards, merge into the integration worktree, `setup`/`integrate`/`holdout`, compare-and-swap branch move), `finish`, `sendBack`, and reopen-to-building |
-| `auto/ship-watch.ts` | 500 | Shipping a finished epic: pull request body, `shipAuto` and its watch loop, `syncWithBase`, `startShipFix`, `reviewPass`, `epicShippingPending`, and `continueEpicAutoAfterBuild` |
+| `auto/ship-watch.ts` | 506 | Shipping a finished epic: pull request body, `shipAuto` and its watch loop, `syncWithBase`, `startShipFix`, `reviewPass`, `epicShippingPending`, and `continueEpicAutoAfterBuild`. A conflicting base sync or a failed combined check blocks auto-merge. A skipped retry does not clear that block |
 | `single.ts` | 381 | Single issues that ship: `prepareSingle` (worktree `<root>-factory/<issue>` on `factory/<issue>`, cut at plan approval), `singlePlanNote` (the shipping sentence in the plan approval), `landSingle` (commit, the epic child guards, `integrate`/`holdout`, `syncWithBase` in place, then `shipEpic`), `releaseSingle`, and `watchSingles` (reads the PR, closes the issue and removes the worktree on merge). Loaded by `moveIssue`, `runPhase`, the daemon, and the CLI only when `ship` is set |
 | `single-state.ts` | 76 | `SingleState` files in `.git/factory/single/<issue>.json` (worktree, base, hold, release, `ship`), and `singleWorkdir` |
 | `ship.ts` | 496 | The ship step: push `factory/<epic>`, open the pull request with `gh`, turn on auto-merge only when the base branch requires status checks (`requiresChecks`, rulesets or classic protection), read its state, head, checks, failing checks with their links, conflicts, and a branch behind a base that requires up-to-date branches (`mergeStateStatus` `BEHIND`, `ship-behind`) (`refreshShip`, `checkState`), delete the branch on merge. `shipNeedsFix` says when full auto starts a fix round (a failing check or a conflict on the commit Factory pushed); `failedCheckLogs` reads the failed steps' log tail with `gh run view --log-failed`. `readReviewThreads` reads unresolved review threads with `gh api graphql` and keeps only current threads whose first comment is from a non-bot OWNER, MEMBER, or COLLABORATOR. `gh` and network `git` are injectable |
@@ -105,8 +113,8 @@ Each adapter turns a core function into an OpenCode tool, command, or hook. None
 | `host.ts` | 162 | `HostContext`, the hand-rolled subset of the OpenCode plugin context the adapters use. Tests pass fakes of it |
 | `harness.ts` | 154 | `factory_library_*` and `factory_harness_*` tools |
 | `board.ts` | 151 | `factory_report_outcome` and `factory_record_review_verdict`. In a headless run they act only on `FACTORY_ISSUE` and record the OpenCode session as `hostSession` |
-| `limits.ts` | 132 | Child session limits (4 active, 2 researchers, 3 workers) |
-| `triage.ts` | 91 | `/factory-triage` command and the `factory-triage` agent |
+| `limits.ts` | 134 | Child session limits (4 active, 2 researchers, 3 workers). Stations reserve capacity before calling the host. A failed lookup keeps a child counted unless the host confirms it is absent |
+| `triage.ts` | 95 | `/factory-triage` command and the `factory-triage` agent. Failed creation releases the reservation; a created child stays tracked even when prompting fails |
 | `stations.ts` | 79 | `/factory-repro` and `/factory-fix`. The fix station re-proves the final change in a temporary worktree and records `reproof` in the fix receipt |
 | `auto.ts` | 75 | `factory_auto` |
 | `tool.ts` | 65 | `addFactoryTool`: registers a tool with its allowed agents and an `authorize` step that runs before the handler |
@@ -143,7 +151,7 @@ Lives in `.factory/library/<domain>/`, kept out of git through the exclude list.
 
 ### Approvals
 
-A move marked `approve` becomes a pending approval. A person decides it with `factory approve` or `factory reject` at an interactive terminal. In OpenCode the `factory_approve` permission asks the user. A headless run (`FACTORY_RUN` set) records the approval as pending instead of prompting. Inside a run, `factory` refuses to act on any other issue, start runs, intake, the daemon, or the API server, or approve anything. With `autoApprove`, epic automation decides the approvals for the children it owns.
+A move marked `approve` becomes a pending approval. A person decides it with `factory approve` or `factory reject` at an interactive terminal. In OpenCode the `factory_approve` permission asks the user. A headless run (`FACTORY_RUN` set) records the approval as pending instead of prompting. Inside a run, `factory` refuses to act on any other issue, start runs, intake, the daemon, or the API server, or approve anything. OpenCode requires a current displayed preview for a new human epic approval. Both entry points pass that preview to `startEpic`, which rejects changes during approval before writing state. The scheduler checks stored epic and child scopes before starting or merging work; a dependency closing does not change the approved scope. Older running plans without scope records need approval again. With `autoApprove`, Factory decides approval holds. Hard guards, injection-suspect issues, and unresolved failures can still wait for a person.
 
 ## Interfaces
 
@@ -165,11 +173,11 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 
 | File | Tests | Covers |
 |---|---|---|
-| `install.test.mjs` | 17 | Installer, ownership, config merge, the no-build-script rule |
-| `factory-auto.test.mjs` | 53 | Epic automation, merge queue, holds, scoped releases, resume after a held child is approved, retried Beads failures (startup and during a run), blocked epics, integrate without setup and exit 127, worktree recovery, full auto, shipping with a fake `gh` and a local bare remote, full-auto fix rounds for a failing check, a conflict, and a base merge that fails `integrate`, and their limit, base sync before the push and after a pull request falls behind, a local conflict found before GitHub sees it, unified `factory auto` resume, two epics sharing the run-slot pool, hard guards under `autoApprove`, ship refusing an unreleased hard-guard diff, a child that adds a skipped test holding as `weakens tests`, a failing holdout holding a merge with no holdout text in events, Beads, or state, and an in-repository holdout path stopping the plan |
+| `install.test.mjs` | 17 | Installer, ownership, config merge, the no-build-script rule, and the registered epic tool description |
+| `factory-auto.test.mjs` | 60 | Epic automation, merge queue, holds, scoped releases, startup and worktree recovery, displayed-plan approval, changed queued scope, dependency progress, and full-auto fix rounds. Shipping with a fake `gh` and local bare remote covers failed combined checks, durable blocks across retries, disarming auto-merge, and verifying a manually repaired tip before shipping. Also covers the run-slot pool, hard guards, test weakening, and holdout redaction and paths |
 | `factory-test-guard.test.mjs` | 5 | The four test-guard rules, a positive and a negative diff each (rules 1 and 2 per language), and several files in one diff |
 | `factory-board.test.mjs` | 18 | Board moves, approvals, verdicts |
-| `skill-routing.test.mjs` | 13 | Skill and agent text invariants. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
+| `skill-routing.test.mjs` | 14 | Skill and agent text invariants, including epic approval and holds. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
 | `factory-config.test.mjs` | 4 | Uncommitted `factory.json` edits are flagged and the committed copy still wins; a never-committed factory file is flagged; `hardGuardedPaths` defaults, extension, and `"!"` removal; `holdout` path rules, `{holdout}` substitution, the symlink reach check, and `FACTORY_HOLDOUT` kept out of phase environments |
 | `factory-stats.test.mjs` | 13 | Stats over fixed runs, events, and approvals: result split, percentiles, cost and tokens, day grouping, attempts, rework, lead time, human wait, wait per approval gate, the cost matrix by day and phase, flow, `parseSince` and the range cap, the text report, `factory stats` |
 | `factory-trace.test.mjs` | 5 | The run trace: spans from a recorded events file, repeated tool calls, running spans, the span and preview caps, permission and retry from activity, unknown runs |
@@ -179,8 +187,8 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-session-runner.test.mjs` | 7 | Session runner preset, tool prompt, phase-agent reporting, headless attribution and issue guard, event log parsing |
 | `factory-intake.test.mjs` | 12 | Intake and claims; a flagged issue gets the label, event, and packet heading, a clean one gets none |
 | `factory-untrusted.test.mjs` | 13 | Each sanitize rule and each flag rule (positive and negative), flags through hidden text, the phase prompt note, the approval text for an injection-suspect issue |
-| `factory-limits.test.mjs` | 9 | Child session limits |
-| `factory-e2e.test.mjs` | 15 | CLI flows end to end, with fake Beads and runner; single issues that ship (own worktree to open PR with auto-merge and close on merge, a hard-guard hold that is not pushed and its release, and the main-checkout path without `ship`) |
+| `factory-limits.test.mjs` | 12 | Child session limits, concurrent station starts, creation and prompt failures, and pruning only on confirmed idle or absence for the same tracked generation |
+| `factory-e2e.test.mjs` | 16 | CLI flows with fake Beads and runner; single-issue shipping, including hard-guard release and durable base-check blocks across watch retries |
 | `factory-slots.test.mjs` | 17 | Run-slot pool: limit, stale holders, `maxRuns` and its environment override, daemon gating, `slotUsage` with a stale holder, `collectCapacity`, the daemon pid file; integrate waits for a free slot and then proceeds; `limits` parsing, container flags, the `systemd-run` prefix, `prlimit` fallback, probe, check wrapping, `runPhase` wiring and refusal; the opt-in `FACTORY_TEST_LIMITS=1` runaway-runner kill |
 | `factory-harness.test.mjs` | 10 | Harness library core (suspension, forget) and OpenCode tools |
 | `factory-harness-cli.test.mjs` | 7 | The compiled CLI against a temporary repository: `harness-propose`, `harness-probe` (`--no-outcome`), `harness-compose` (`--edit` parsing and the Harness² rules), `harness-approve` refusal without a terminal, `lesson`, `library` (suspended entries), `library-forget`, `library-reuse`, each with an error case |
@@ -201,6 +209,8 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `init-repo.test.mjs`, `beads-integration.test.mjs` | 1, 2 | Repo init (the Beads file also covers the claim race). Real `bd` (opt-in: `FACTORY_TEST_BEADS=1`) |
 
 ## History in one screen
+
+- **v0.19.0 (12-21):** Scoped approval, checked merge and repair recovery, protected worktree cleanup, opt-in PR observation, stricter fix proof and benchmark grading.
 
 - **2026-08-27:** started as an agent plugin marketplace with pstack and thermos, for Claude Code and OpenCode.
 - **2026-09:** made OpenCode-only, with a configurable workflow and its injection.

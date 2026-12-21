@@ -1,6 +1,6 @@
 import { rmSync, writeFileSync } from 'node:fs'
 import { pendingApprovals } from './approvals.ts'
-import { autoManagedIssues } from './auto.ts'
+import { autoManagedIssues, observeEpic, readAutoStates } from './auto.ts'
 import { boardBeadsShow, readBeadsIssuesAsync } from './beads.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
@@ -102,6 +102,7 @@ export interface Job {
 }
 
 export interface DaemonOverrides {
+  epicWatch?: Parameters<typeof observeEpic>[3]
   config?: FactoryConfig
   collectBoard?: (directory: string) => Promise<Board>
   runPhase?: (directory: string, issue: string, options: { overrides: { config: FactoryConfig }; runSlot: 'held' }) => Promise<RunRecord>
@@ -123,7 +124,14 @@ export interface TickOptions {
 export async function tick(directory: string, { running = new Map(), overrides = {}, log = () => {} }: TickOptions = {}): Promise<{ started: string[]; board: Board }> {
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
   for (const run of recoverOrphanRuns(directory)) log(`${run.issue} ${run.phase}: recorded run ${run.id}, cut off when its Factory process ended (${run.result}).`)
-  // A single issue that shipped waits on its pull request: read it each pass, close the issue when it merges.
+  // A recorded merge can still need local closure after shipping is disabled.
+  for (const state of readAutoStates(directory)) {
+    try {
+      await observeEpic(directory, state.epic, config, overrides.epicWatch)
+    } catch (error) {
+      log(`Epic watch ${state.epic}: ${errorMessage(error)}`)
+    }
+  }
   if (config.ship) {
     try {
       await (await import('./single.ts')).watchSingles(directory, { config, log, ...overrides.ship })

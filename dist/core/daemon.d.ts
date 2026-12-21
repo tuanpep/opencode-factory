@@ -1,3 +1,4 @@
+import { observeEpic } from './auto.ts';
 import { type FactoryConfig } from './config.ts';
 import { type RunSlots } from './slots.ts';
 import { type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts';
@@ -35,6 +36,7 @@ export interface Job {
     promise: Promise<void> | undefined;
 }
 export interface DaemonOverrides {
+    epicWatch?: Parameters<typeof observeEpic>[3];
     config?: FactoryConfig;
     collectBoard?: (directory: string) => Promise<Board>;
     runPhase?: (directory: string, issue: string, options: {

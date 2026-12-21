@@ -47,6 +47,7 @@ export type ReproofOutcome = 'failed' | 'passed' | 'error';
 export type Reproof = {
     withoutFix: ReproofOutcome;
     withFix: ReproofOutcome;
+    signatureMatched: boolean | null;
     at: string;
 } | {
     skipped: string;

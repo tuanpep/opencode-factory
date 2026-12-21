@@ -53,16 +53,41 @@ export interface AutoState {
     approvedAt: string;
     status: 'running' | 'finished';
     integration: string;
-    /** The open children the person approved; a child added later needs a new approval. */
+    integrationTip?: string;
+    /** Retained worktrees needing operator inspection, independent of delivery status. */
+    cleanupDebt?: Record<string, string>;
+    /** Child IDs admitted to the plan, including config-approved additions and ship fixes. */
     planned: string[];
+    /** Approved material scope per child (including any still queued), and shared epic/config scope. */
+    approvedScopes?: Record<string, string> | undefined;
+    approvedEpicScope?: string | undefined;
+    approvedShipping?: string;
     children: Record<string, ChildState>;
     /** The pull request Factory opened for the finished epic, when the committed config ships it. */
     ship?: ShipState;
     /** Hard-guard files a person released into the epic branch: path to the blob ids (or "deleted") that were released. */
     hardReleased?: Record<string, string[]>;
+    /** The serial merge queue's checked commit, not yet acknowledged in epic state. */
+    mergeIntent?: MergeIntent;
     /** The fix round in progress: the child that fixes the pull request, and for a conflict the base commit it merges. */
     shipFix?: ShipFix;
+    /** A create call may have happened. Only an ID received from that call may be confirmed. */
+    shipFixIntent?: ShipFixIntent;
 }
+export interface MergeIntent {
+    issue: string;
+    oldTip: string;
+    newTip: string;
+    childHead: string;
+    released: [path: string, blob: string][];
+    config: string;
+    approval?: string;
+    epicScope?: string;
+    childScope?: string;
+}
+export declare function issueApprovalScope(issue: BeadsIssue): string;
+export declare const epicApprovalScope: (issue: BeadsIssue, config: FactoryConfig, base: string, baseRef: string) => string;
+export declare function noteCleanupDebt(state: AutoState, path: string, error: unknown, log: Log): void;
 export interface ShipFix {
     issue: string;
     kind: 'checks' | 'conflict' | 'base-check' | 'review';
@@ -70,10 +95,21 @@ export interface ShipFix {
     /** The pull request's base branch, fetched; a conflict fix starts with it merged into the child's worktree. */
     baseCommit?: string;
 }
+export interface ShipFixIntent extends Omit<ShipFix, 'issue'> {
+    operation: string;
+    pushed: string;
+    pr: NonNullable<ShipState['pr']>;
+    input: NewChild;
+    /** Present only after a direct response from the create call was saved. Never inferred from issue text. */
+    receipt?: string;
+    reviewThreads?: string[];
+    note: string;
+}
 /** What bringing the epic branch up to date with the pull request's base found. */
 export type BaseSync = {
     kind: 'current';
     base: string;
+    tip: string;
 } | {
     kind: 'merged';
     base: string;
@@ -169,6 +205,7 @@ export interface Runtime {
     toplevel: string;
     epic: string;
     config: FactoryConfig;
+    currentConfig?: () => FactoryConfig;
     beads: AutoBeads;
     runPhase: PhaseRunner;
     runCommand: typeof runCommand;
@@ -198,6 +235,7 @@ export declare function clearHold(child: ChildState): void;
 export declare function retryHold(rt: Runtime, child: ChildState): void;
 /** A hold autoApprove decides by itself: an approval, a guard, or a child that left building. */
 export declare function isApprovalHold(child: ChildState): boolean;
+export declare function describeEpicShip(ship: NonNullable<AutoState['ship']>, epic: string): string;
 export declare function describeAuto(state: AutoState, finished?: boolean, blockers?: Blocker[]): string;
 export declare const releasesPath: (directory: string, epic: string) => string;
 export declare function applyReleases(rt: Runtime): void;

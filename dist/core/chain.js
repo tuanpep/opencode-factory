@@ -99,6 +99,11 @@ function withLogLock(path, fn) {
             break;
         }
         catch (error) {
+            // Windows may deny an exclusive open briefly while the prior writer's lock is being deleted.
+            if (process.platform === 'win32' && errorCode(error) === 'EPERM' && Date.now() < deadline) {
+                Atomics.wait(sleeper, 0, 0, 5);
+                continue;
+            }
             if (errorCode(error) !== 'EEXIST')
                 throw error;
             if (!lockHolderAlive(lock)) {

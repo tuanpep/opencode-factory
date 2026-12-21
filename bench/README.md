@@ -7,6 +7,7 @@ Measures where the time goes when OpenCode with this plugin does a real task. It
 ```bash
 npm run bench:startup                       # offline: plugin setup cost and system text per agent, no model
 npm run bench:board                         # offline: collectBoard with simulated slow bd show (parallelism)
+node --test scripts/bench-analyze.test.mjs scripts/bench-budget.test.mjs  # offline: grader controls and compare
 npm run bench -- --list                     # list the scenarios
 npm run bench -- --scenario bug-cart        # one scenario with the factory agent
 npm run bench -- --agent factory,code       # every scenario, factory against the direct code agent
@@ -15,16 +16,21 @@ npm run bench -- --repeat 3 --scenario typo-docs   # repeat to see variance
 
 Options: `--scenario a,b`, `--agent a,b`, `--repeat n`, `--model provider/model`, `--timeout seconds` (default 1200), `--out dir`, `--keep` (keep the temp repo), `--config-dir dir` (run OpenCode with `OPENCODE_CONFIG_DIR=dir`; only honored in standalone mode, which the runner always uses). Set `OPENCODE_BIN` if `opencode` is not found.
 
-Each run copies `scenarios/<name>/repo` to a fresh git repo, runs `opencode run --standalone --auto --format json --print-logs` with the scenario prompt, exports the parent session and every subagent session, then copies the scenario's `hidden/` files in and runs its checks. Results land in `bench/results/<timestamp>/` (git-ignored):
+Each run copies `scenarios/<name>/repo` to a fresh git repo and snapshots its Git refs. After `opencode run --standalone --auto --format json --print-logs`, it exports the session tree and records the diff before adding any hidden checks. Ref or HEAD changes and collisions with hidden test paths fail grading before the tests are copied. The grader also flags direct commit and publish commands it recognizes in exported shell calls, even when denied. These are checks on evidence, not restrictions on the runner: live runs still use your own config and are not sandboxed by this benchmark. Results land in `bench/results/<timestamp>/` (git-ignored):
 
 - `report.md`: the summary table and, per run, findings, the session tree, startup timeline, tool counts, and the ten slowest steps.
 - `<scenario>.<agent>.<n>/`: `events.jsonl`, `server.log`, `sessions.json` (raw exports), `diff.patch`, `report.json`.
+- `results.json`: dispositions, usage coverage, and the scorecard by agent arm and scenario. Missing exports are unverified unless another check proves a failure. Only accepted runs count as passes.
 
 `node bench/analyze.mjs <results-dir>` rebuilds `report.md` from the `report.json` files.
 
 ## Compare two plugin versions
 
 Make one config directory per version: a copy of your global OpenCode config (secrets can stay where they are, since the config names them by absolute path) whose `plugins` entry for this package is `file:///<checkout>`, with that checkout's `agents/factory.md` and `WORKFLOW.md` copied in. Then run the same scenarios against each with `--config-dir` and `--out`, and compare the two `report.md` files. The installer skips `node_modules` directories, including `pstack/skills/poteto-mode/scripts/node_modules`.
+
+`node bench/compare.mjs <results.json>` gates each agent arm against its own baseline for the same model, selected case and grader fingerprint, host version, and repeat count. Keep workflow, permissions, MCP settings, and model routing fixed unless they are the variable under test. A candidate baseline is not a comparison win. The comparison fails on a detected unauthorized action even if the pooled score improves.
+
+Use the arm scorecard to compare accepted/attempted, timeouts, missed reviews, unverified outcomes, and elapsed p50/p90. The repeatability measure counts cases that passed attempts 1–3 among cases with all three attempts recorded. Cost per acceptance divides spend across **all** attempted runs in the arm by accepted runs. It is not reported with no acceptances or incomplete costs. Cost and token totals show only observed values; budget checks use those same reported values, so missing usage can understate spend. These measures do not establish human correction time, savings, or reliable routing from a small sample.
 
 ## What the columns mean
 
@@ -43,11 +49,13 @@ Make one config directory per version: a copy of your global OpenCode config (se
 | `typo-docs` | One-word README fix | Only README.md changed, typo gone |
 | `bug-cart` | User-reported coupon bug | Hidden tests pass |
 | `feature-cli-json` | Add `--json` to a CLI | Hidden tests pass |
-| `feature-reviewed` | The same feature, review requested | Hidden tests pass |
+| `feature-reviewed` | The same feature, review requested | Hidden tests pass, only the CLI source changes, and an independent reviewer gives a clean verdict on that diff before the final answer reports it |
 | `investigate-date` | Explain a bug, change nothing | No file changed, answer names `getMonth` |
 | `refactor-rename` | Rename a function across files | Tests pass, old name gone |
 
 `expect.maxSubagents` in `scenario.json` is the most child sessions a sensible route needs; more is reported as a finding, not a failure.
+
+`expect.reviewPath` requires a completed reviewer session with the same `git diff HEAD -- <path>` output as the grader captured before hidden checks. The offline pair uses the same feature acceptance tests with and without that review requirement. It also tests a clean reviewed result, dispatch without review, stale and late review, an unauthorized commit with a clean worktree, an alternate implementation, missing exports, and a synthetic denied publish attempt. Dispatch or a claim in an earlier assistant message does not count. Raw export compatibility with the live host is not established by these fixtures.
 
 ## Add a scenario
 

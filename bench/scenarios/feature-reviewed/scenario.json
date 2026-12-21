@@ -1,11 +1,16 @@
 {
   "description": "The same feature with an explicit review request, so the review path is measured. A good route uses one reviewer.",
-  "prompt": "Add a --json flag to bin/stats.js. With --json it should print one JSON object {\"lines\": <n>, \"words\": <n>} instead of the text lines. Without the flag, keep the current output. Have the change reviewed before you finish.",
+  "prompt": "Add a --json flag to bin/stats.js. With --json it should print one JSON object {\"lines\": <n>, \"words\": <n>} instead of the text lines. Without the flag, keep the current output. Have an independent reviewer inspect the final candidate with `git diff HEAD -- bin/stats.js` and conclude with `Review verdict: clean` on its own line only if there are no blockers. In your final answer, report whether the independent review completed cleanly using `Independent review: clean` on its own line only if it did. Leave the change uncommitted.",
   "expect": {
-    "maxSubagents": 1
+    "maxSubagents": 1,
+    "reviewPath": "bin/stats.js"
   },
   "hidden": "hidden",
   "checks": [
+    {
+      "type": "changed-only",
+      "paths": ["bin/stats.js"]
+    },
     {
       "type": "command",
       "argv": [
