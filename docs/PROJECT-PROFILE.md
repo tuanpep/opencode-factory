@@ -119,7 +119,7 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 Recheck these at each release. A sudden change is a reason to look closer.
 
-| Signal | At 2026-12-20 | How to measure |
+| Signal | At 2026-12-21 | How to measure |
 |---|---|---|
 | Tests | 374 (363 pass, 11 opt-in skipped); console 319 in 49 files | `npm run check`, `npm run console:check` |
 | Source lines | 13,848 (core 11,649, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
