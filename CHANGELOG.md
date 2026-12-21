@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1
+
+### Fixed
+
+- CI test fixes. On Windows, the bwrap, container, and limits argv tests that assert POSIX paths or seed a Unix Beads stand-in skip; the limiter probe test pins its platform; the approver test compares a resolved path; the audit test retries its cleanup. In the console Playwright tests, the locale test opens the header's More menu instead of the old language dropdown, and the approve test checks that the decision drops `bd-5` from Now, which also closes its dialog, instead of a success line that unmounts with the row.
+
 ## 0.17.0
 
 ### Added

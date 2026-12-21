@@ -2,7 +2,7 @@
 
 Who opencode-factory is for, where it is going, and how to decide what to build next. [PROJECT-SURVEY.md](PROJECT-SURVEY.md) describes the code as it is. This page describes the direction. It changes less often than the survey, and each change here should carry a reason.
 
-- Profile updated: 2026-12-20, at v0.17.0
+- Profile updated: 2026-12-20, at v0.17.1
 - Owner: tuanpep (sole maintainer)
 - Stage: pre-1.0. Interfaces can change between minor versions, and CHANGELOG.md says when they do
 - Keep it current: see [Updating this profile](#updating-this-profile)
