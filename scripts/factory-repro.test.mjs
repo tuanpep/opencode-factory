@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { moveIssue, parseReport } from '../dist/core/board.js'
 import { computeStats, formatStats } from '../dist/core/stats.js'
 import { factoryStatePath } from '../dist/core/state.js'
-import { commandEnv } from '../dist/core/stations.js'
+import { commandEnv, runCommand } from '../dist/core/stations.js'
 import { registerFactoryFix, registerFactoryRepro } from '../dist/opencode/stations.js'
 import { addFactoryTool } from '../dist/opencode/tool.js'
 
@@ -63,6 +63,36 @@ function handoff(directory, events, issue_type = 'bug', projectDirectory = direc
   }
   return moveIssue(directory, report, { projectDirectory, beads, appendEvent: (_, event) => events.push(event) })
 }
+
+test('Windows npm preserves a native launcher later on PATH than npm.cmd', { skip: process.platform !== 'win32' }, async t => {
+  const cwd = mkdtempSync(join(tmpdir(), 'factory-native-'))
+  t.after(() => rmSync(cwd, { recursive: true, force: true }))
+  const bin = join(cwd, 'bin')
+  mkdirSync(bin)
+  copyFileSync(process.execPath, join(bin, 'npm.exe'))
+  const env = { ...commandEnv([]), PATH: `${dirname(process.execPath)};${bin}` }
+  const result = await runCommand(['npm', '--version'], { cwd, env, timeoutSeconds: 10 })
+  assert.equal(result.output.trim(), process.version)
+})
+
+test('Windows npm ci reaches the regression and npm test verifies the fix without a command shell', { skip: process.platform !== 'win32' }, async t => {
+  const config = { setup: ['npm', 'ci'], test: ['npm', 'test', '--', '{test}'], timeoutSeconds: 60 }
+  const directory = project({ config })
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  writeFileSync(join(directory, 'package.json'), JSON.stringify({ type: 'module', scripts: { test: 'node --test' } }))
+  writeFileSync(join(directory, 'package-lock.json'), JSON.stringify({ lockfileVersion: 3, packages: { '': {} } }))
+  sh(directory, 'add', 'package.json', 'package-lock.json')
+  sh(directory, 'commit', '-qm', 'offline npm project')
+  const s = await stations(directory)
+  await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'Expected values to be strictly equal' })
+  const receipt = JSON.parse(readFileSync(factoryStatePath(directory, 'receipts/app-a1.repro.json'), 'utf8'))
+  assert.equal(receipt.setup.exit, 0, receipt.output)
+  assert.equal(receipt.verdict, 'failing')
+  writeFileSync(join(directory, 'src/add.js'), fixedAdd)
+  await s.call('factory-fix', { issue: 'app-a1' })
+  assert.equal(readFix(directory).exit, 0)
+  assert.equal(readFix(directory).verdict, 'fixed')
+})
 
 test('qualification policy follows project HEAD after a worktree is created', async t => {
   const root = project({ config: { qualification: 'shadow' } })

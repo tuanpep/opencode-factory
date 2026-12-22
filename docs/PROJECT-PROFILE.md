@@ -2,7 +2,7 @@
 
 Who opencode-factory is for, where it is going, and how to decide what to build next. [PROJECT-SURVEY.md](PROJECT-SURVEY.md) describes the code as it is. This page describes the direction. It changes less often than the survey, and each change here should carry a reason.
 
-- Profile updated: 2026-12-21, at v0.19.0
+- Profile updated: 2026-12-22, at v0.20.0
 - Owner: tuanpep (sole maintainer)
 - Stage: pre-1.0. Interfaces can change between minor versions, and CHANGELOG.md says when they do
 - Keep it current: see [Updating this profile](#updating-this-profile)
@@ -150,7 +150,7 @@ Recheck these at each release. A sudden change is a reason to look closer.
 | Source lines | 13,848 (core 11,649, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
 | Largest module | `web.ts`, 697 lines (`auto.ts` split into `auto/*`, 178 to 488 lines each) | same |
 | Runtime dependencies | 2 | `package.json` |
-| Shipped skills | 55 pstack, 3 thermos, 10 workflow | `ls */skills` |
+| Shipped skills | 55 pstack, 3 thermos, 11 workflow | `ls */skills` |
 | Real-host coverage | OpenCode 2.4.6 and 2.6.4, Beads 1.3.4 | `opencode-host` CI job |
 
 ## Updating this profile

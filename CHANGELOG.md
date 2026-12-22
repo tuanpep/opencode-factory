@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.20.0
+
+- This repository restores the default hard guards, requires remote status checks for automatic merge, and records bug proof qualification in shadow mode.
+
+- The `real-world-testing` skill helps agents choose tests that exercise the reported failure and verify the fix at the right boundary.
+
+- Windows stations can run committed `npm` setup and test commands using the npm CLI bundled with Node, without invoking a command shell.
+
+- If an unexpected branch or tag changes during advisory review, Factory preserves the change and pauses before primary review for inspection. Releasing that hold authorizes a retry of the inspected run only.
+
 - `factory stats` and Console Insights report time to the next primary outcome by failure cause, with unresolved episodes and incomplete evidence listed separately.
 
 - Status and Console Now distinguish temporary retry delays from exhausted retries. They identify timeouts and interruptions from primary runs and keep temporary waits out of the attention count.

@@ -118,10 +118,13 @@ function ledgerLast(directory) {
     return last;
 }
 /** The refs that moved or vanished during the run, apart from the ones that may. */
-export function findMovedRefs(directory, before, { own, excuse = [] } = {}) {
+export function findMovedRefs(directory, before, { own, excuse = [], advanceBaseline = false } = {}) {
     const now = listRefs(directory);
-    if (!now)
+    if (!now) {
+        if (advanceBaseline)
+            throw new Error('Cannot verify Git refs before primary review.');
         return { moved: [], worktrees: [] };
+    }
     const ledger = ledgerLast(directory);
     const allowed = new Set([...excuse, ...(own ? [own] : [])]);
     const moved = [];
@@ -131,7 +134,12 @@ export function findMovedRefs(directory, before, { own, excuse = [] } = {}) {
         moved.push({ ref, before: value, ...(now[ref] ? { after: now[ref] } : {}) });
     }
     const nowNames = new Set(worktreeNames(before.directory));
-    return { moved, worktrees: before.worktrees.filter((name) => !nowNames.has(name)) };
+    const worktrees = before.worktrees.filter((name) => !nowNames.has(name));
+    if (advanceBaseline && !moved.length && !worktrees.length) {
+        before.refs = now;
+        before.worktrees = [...nowNames];
+    }
+    return { moved, worktrees };
 }
 /** Puts the moved refs back at their snapshot values. Returns the refs it could not restore. */
 export function restoreRefs(directory, moved) {

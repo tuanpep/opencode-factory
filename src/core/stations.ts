@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
 import { isIssueID, readBeadsIssue } from './beads.ts'
 import { phaseOf } from './board.ts'
@@ -42,15 +42,32 @@ export interface CommandOptions {
   signal?: AbortSignal | undefined
 }
 
+// Windows npm.cmd needs a shell. Launch the bundled CLI with its sibling Node instead.
+function bundledNpm(env: NodeJS.ProcessEnv): string[] | undefined {
+  for (const dir of (env.PATH ?? '').split(delimiter)) {
+    if (!isAbsolute(dir)) continue
+    if (!existsSync(join(dir, 'npm.cmd'))) continue
+    const node = join(dir, 'node.exe')
+    const cli = join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    if (existsSync(node) && existsSync(cli)) return [node, cli]
+  }
+  return undefined
+}
+
 // Runs a committed command and keeps the tail of its output.
 export async function runCommand(command: string[], options: CommandOptions): Promise<CommandResult> {
   let output = ''
-  const result = await spawnGroup(command, {
+  const launch = (argv: string[]) => spawnGroup(argv, {
     ...options,
     onOutput: (chunk) => {
       output = (output + chunk).slice(-OUTPUT_LIMIT * 4)
     },
   })
+  let result = await launch(command)
+  if (process.platform === 'win32' && command[0] === 'npm' && result.error === 'spawn npm ENOENT' && !options.signal?.aborted) {
+    const fallback = bundledNpm(options.env)
+    if (fallback) result = await launch([...fallback, ...command.slice(1)])
+  }
   return { ...result, output: output.slice(-OUTPUT_LIMIT) }
 }
 

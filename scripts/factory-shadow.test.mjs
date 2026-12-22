@@ -10,6 +10,7 @@ import { runHealth } from '../dist/core/monitor.js'
 import { failedAttempts, readActiveRuns, readRuns, runPhase } from '../dist/core/runner.js'
 import { factoryStatePath, readFactoryEvents } from '../dist/core/state.js'
 import { channelRequest } from '../dist/core/channel.js'
+import { noteRefMove } from '../dist/core/refs.js'
 import { selectShadowModel } from '../dist/core/runner-shadow.js'
 import { captureShadowCandidate } from '../dist/core/runner-shadow-candidate.js'
 
@@ -112,10 +113,29 @@ for (const during of ['factory-run-shadow', 'factory-run-review']) {
       assert.match(run.error, /refs\/heads\/independent/)
       assert.match(run.error, /primary review did not start/)
       assert.equal(run.session, undefined)
+      assert.equal(run.advisoryHold, true)
       assert.equal(readRuns(f.directory).at(-1).result, 'tampered')
     }
   })
 }
+
+test('branch protection rolls back to the authorized advisory advance', async (t) => {
+  const f = fixture(t, { shadowReview: true })
+  const ref = 'refs/heads/independent'
+  f.git('branch', 'independent', f.base)
+  const advance = f.git('commit-tree', 'HEAD^{tree}', '-p', f.base, '-m', 'Factory advance')
+  const run = await f.result({ async spawn(_runner, invocation) {
+    if (invocation.agent === 'factory-run-shadow') {
+      f.git('update-ref', ref, advance, f.base)
+      noteRefMove(f.directory, ref)
+    } else {
+      f.git('update-ref', ref, f.git('commit-tree', 'HEAD^{tree}', '-p', advance, '-m', 'unexpected'), advance)
+    }
+    return { exit: 0, timedOut: false }
+  } })
+  assert.equal(run.result, 'tampered')
+  assert.equal(f.git('rev-parse', ref), advance)
+})
 
 test('shadow review is off by default and only committed config enables it', async (t) => {
   const f = fixture(t)

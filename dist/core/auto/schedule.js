@@ -509,6 +509,12 @@ export async function autoTick(rt) {
         if (phase === 'building' || phase === 'review') {
             const maxAttempts = resolvePhaseLimit(rt.config, phase, 'maxAttempts');
             if (failedAttempts(rt.directory, child.issue, phase, { events, runs }) >= maxAttempts) {
+                const latest = runs.filter(run => run.issue === child.issue).at(-1);
+                if (phase === 'review' && latest?.result === 'tampered' && latest.advisoryHold) {
+                    child.advisoryRun = latest.id;
+                    hold(rt, child, `Inspect Git changes from advisory run ${latest.id} before retrying review. See factory status.`);
+                    continue;
+                }
                 hold(rt, child, `${maxAttempts} ${phase} run(s) ended without an outcome; see factory status for logs.`);
                 continue;
             }

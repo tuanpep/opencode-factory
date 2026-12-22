@@ -10,6 +10,9 @@ const withBundleAnalyzer = bundleAnalyzer({
 const withNextIntl = createNextIntlPlugin("./lib/i18n/request.ts");
 
 const nextConfig: NextConfig = {
+  ...(process.env.FACTORY_CONSOLE_STANDALONE === "1"
+    ? { output: "standalone" }
+    : {}),
   cacheComponents: true,
   partialPrefetching: true,
   experimental: {

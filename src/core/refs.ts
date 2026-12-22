@@ -161,6 +161,8 @@ function ledgerLast(directory: string): Map<string, string> {
 }
 
 export interface FindOptions {
+  /** Compare and start the next interval from this exact read, including authorized moves. */
+  advanceBaseline?: boolean
   /** The run's own branch, `refs/heads/...`. */
   own?: string | undefined
   /** Other refs allowed to move, such as the branches of other active runs. */
@@ -168,9 +170,12 @@ export interface FindOptions {
 }
 
 /** The refs that moved or vanished during the run, apart from the ones that may. */
-export function findMovedRefs(directory: string, before: RefSnapshot, { own, excuse = [] }: FindOptions = {}): RefProblems {
+export function findMovedRefs(directory: string, before: RefSnapshot, { own, excuse = [], advanceBaseline = false }: FindOptions = {}): RefProblems {
   const now = listRefs(directory)
-  if (!now) return { moved: [], worktrees: [] }
+  if (!now) {
+    if (advanceBaseline) throw new Error('Cannot verify Git refs before primary review.')
+    return { moved: [], worktrees: [] }
+  }
   const ledger = ledgerLast(directory)
   const allowed = new Set([...excuse, ...(own ? [own] : [])])
   const moved: MovedRef[] = []
@@ -179,7 +184,12 @@ export function findMovedRefs(directory: string, before: RefSnapshot, { own, exc
     moved.push({ ref, before: value, ...(now[ref] ? { after: now[ref] } : {}) })
   }
   const nowNames = new Set(worktreeNames(before.directory))
-  return { moved, worktrees: before.worktrees.filter((name) => !nowNames.has(name)) }
+  const worktrees = before.worktrees.filter((name) => !nowNames.has(name))
+  if (advanceBaseline && !moved.length && !worktrees.length) {
+    before.refs = now
+    before.worktrees = [...nowNames]
+  }
+  return { moved, worktrees }
 }
 
 /** Puts the moved refs back at their snapshot values. Returns the refs it could not restore. */
