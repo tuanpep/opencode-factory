@@ -81,6 +81,10 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 | 7. Console redesign | Six operator destinations (Now, Flow, Runs, Ship, Insights, Activity), a run trace, an epic wave diagram, notifications, and a Playwright smoke test. Design in `docs/CONSOLE-REDESIGN.md` | Done in 0.15.0 |
 | 8. Sandbox | An OS boundary around each phase run: bubblewrap on Linux first (optional `sandbox: "bwrap"`, 0.16.0). In 0.17.0: runs can move only their own branch ref, `test`, `integrate`, and `holdout` run under bwrap with no network, a `container` mode (Docker or Podman, not yet run against a real engine), and per-run resource `limits`. Next: provider-only network (of-gci.3). Design in `docs/SANDBOX.md` | In progress |
 
+## Mastra Factory alignment
+
+Start with [operator attention and recovery](MASTRA-ALIGNMENT.md) (Beads `of-l0b`). The CLI, API and Console should agree on why work stopped and who can act. The read-only session view is the first part of roadmap item 5, not a second bridge. OpenCode remains the runtime.
+
 ## Delivery reliability (v0.19.0)
 
 Output qualification is rolling out in stages. Offline controls and role-specific guidance come first. Bug proof at handoff is opt-in, with shadow counts in Insights before local enforcement. Compare active human effort and missed defects on matched work before expanding enforcement. Neither approval latency nor a passing benchmark measures recipient effort.
