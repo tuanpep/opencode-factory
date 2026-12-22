@@ -9,9 +9,9 @@ import { autoTick } from '../dist/core/auto/schedule.js'
 import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { runSlotsAt } from '../dist/core/slots.js'
-import { appendFactoryEvent, readFactoryEvents } from '../dist/core/state.js'
+import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from '../dist/core/state.js'
 
-async function fixture(t, children, max = 3) {
+async function fixture(t, children, max = 3, phaseLimits) {
   const root = mkdtempSync(join(tmpdir(), 'factory-schedule-'))
   const directory = join(root, 'repo')
   let drain = async () => {}
@@ -46,7 +46,7 @@ async function fixture(t, children, max = 3) {
     removeLabel: (_dir, id, label) => { get(id).labels = get(id).labels.filter((item) => item !== label) },
     swarm: () => ({ epic_id: 'ep', swarmable: true, total_issues: children.length, max_parallelism: max }),
   }
-  const config = parseFactoryConfig(JSON.stringify({ autoApprove: true, autoConcurrency: max, runner: { command: ['unused', '{prompt}'] }, integrate: ['unused'] }), { requireTest: false })
+  const config = parseFactoryConfig(JSON.stringify({ autoApprove: true, autoConcurrency: max, runner: { command: ['unused', '{prompt}'] }, integrate: ['unused'], phaseLimits }), { requireTest: false })
   const calls = []
   const finish = new Map()
   const lines = []
@@ -104,6 +104,27 @@ test('new work and resumed phases share overlap and exclusivity admission', asyn
   await autoTick(rt)
   assert.deepEqual(calls, ['ep.1', 'ep.2', 'ep.2', 'ep.2'], 'exclusive retry starts alone')
   assert.deepEqual([...rt.running.keys()], ['ep.2'])
+})
+
+test('phase limits bound Auto retries without changing the auto-return budget', async (t) => {
+  const { rt, get, calls, stop } = await fixture(t, [
+    { id: 'ep.1', description: 'Files: src/a.ts' },
+    { id: 'ep.2', description: 'Files: src/b.ts' },
+    { id: 'ep.3', description: 'Files: src/c.ts' },
+  ], 3, { review: { maxAttempts: 1 }, planning: { maxAttempts: 1 } })
+  await autoTick(rt)
+  assert.deepEqual(calls, ['ep.1', 'ep.2', 'ep.3'])
+  for (const id of calls) await stop(id)
+  get('ep.1').labels = ['factory:review']
+  get('ep.3').labels = ['factory:planning']
+  rt.state.children['ep.3'].autoReturns = 1
+  const failure = (issue, phase) => ({ issue, phase, startedAt: rt.now().toISOString(), result: 'no-outcome' })
+  writeFileSync(factoryStatePath(rt.directory, 'runs.jsonl'), [failure('ep.1', 'review'), failure('ep.2', 'building')].map(run => JSON.stringify(run)).join('\n') + '\n')
+  await autoTick(rt)
+  assert.match(rt.state.children['ep.1'].hold, /1 review run\(s\) ended without an outcome/)
+  assert.deepEqual(calls, ['ep.1', 'ep.2', 'ep.3', 'ep.2'])
+  assert.equal(rt.state.children['ep.3'].autoReturns, 2)
+  assert.deepEqual(get('ep.3').labels, ['factory:building'])
 })
 
 test('launch rechecks fresh blockers even after ready selection and after claiming', async (t) => {
@@ -244,6 +265,8 @@ test('review budget holds on the second rejection, survives restart and grants b
   await autoTick(rt)
   await stop(id)
   assert.doesNotMatch(prompts.at(-1), /Focused re-review/)
+  assert.match(prompts.at(-1), /## Engineering principles/)
+  assert.match(prompts.at(-1), /Never reuse approval for changed intent/)
   await reject('src/a.ts:1: wrong result')
   await autoTick(rt)
   await stop(id)

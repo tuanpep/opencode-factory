@@ -457,6 +457,11 @@ body {
   padding: 6px var(--mantine-spacing-md);
 }
 
+.attention-link:focus-visible {
+  outline: 2px solid var(--mantine-primary-color-filled);
+  outline-offset: -2px;
+}
+
 .attention-actions {
   padding-right: var(--mantine-spacing-md);
 }
@@ -464,6 +469,15 @@ body {
 @media (width < 36em) {
   .attention-link {
     flex-basis: 100%;
+  }
+
+  .attention-link[data-attention="phase-wait"] .attention-reason {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .attention-link[data-attention="phase-wait"] .attention-content {
+    flex-wrap: wrap;
   }
 
   .attention-actions {

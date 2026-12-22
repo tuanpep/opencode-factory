@@ -47,6 +47,18 @@ Use these to settle a design question before asking the user.
 9. **Plain writing.** Docs, skills, and agent prompts use short, declarative sentences.
 10. **Qualify the outcome.** The result must advance the user's goal without making the recipient reconstruct the work. Check the artifact separately from the handoff. Calibrate new gates against bad work, valid alternatives and honest uncertainty before enabling them.
 
+## Engineering principles
+
+Protect correctness, permissions and proof before simplifying. Prefer simplicity over reuse when the two conflict.
+
+- **KISS:** Choose the simplest safe path to the requested behavior, not the fewest lines. Keep security checks explicit.
+- **YAGNI:** Name the current consumer before adding a switch, dependency or extension point. Keep existing compatibility promises.
+- **DRY:** Give each decision one owner. For example, the daemon and epic scheduler must agree on phase limits, not on how to schedule work.
+- **Avoid the wrong abstraction:** If two policies can legitimately change independently, keep them separate. Similar sandbox setup does not imply identical permissions.
+- **Least privilege:** Enforce permissions at the phase boundary. Check both the required action and the nearest forbidden action.
+- **Idempotency:** A lost reply does not mean a write failed. Reconcile the recorded state with the original intent before retrying. Never carry consent over to changed work.
+- **End-to-end verification:** Check the requested outcome on the final candidate. A completed session or proof for an earlier diff is not enough.
+
 ## Definition of done
 
 A change is done when:
@@ -70,6 +82,8 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 
 ## Roadmap
 
+The reviewer pilot keeps Factory as the only dispatcher. Phase skills use test-first checks where practical and compare behavior with the approved plan before judging maintainability. An explicit local `OpenSpec:` reference can supply scenarios. The [offline reviewer benchmark](../bench/README.md#evaluate-reviewers-offline) separates synthetic controls from historical comparisons. Compare confirmed incremental catches, false blocks, human effort and cost on matched changes before replacing a reviewer. No live winner has been established.
+
 | Phase | Goal | Status |
 |---|---|---|
 | 1. Session runner | Each phase runs as its own OpenCode session under a hidden phase agent with enforced permissions; outcomes through tools; JSON event logs | Done in 0.10.0 |
@@ -83,7 +97,7 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 
 ## Mastra Factory alignment
 
-Start with [operator attention and recovery](MASTRA-ALIGNMENT.md) (Beads `of-l0b`). The CLI, API and Console should agree on why work stopped and who can act. The read-only session view is the first part of roadmap item 5, not a second bridge. OpenCode remains the runtime.
+See [operator attention and recovery](MASTRA-ALIGNMENT.md) (Beads `of-l0b`). CLI, API and Console share attention decisions. The first part of item 5, read-only inspection of recorded OpenCode session metadata, is available in Runs. Live permission replies and interrupts remain future work. OpenCode remains the runtime.
 
 ## Delivery reliability (v0.19.0)
 

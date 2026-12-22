@@ -16,8 +16,8 @@ import {
   type EpicPreview,
 } from './auto.ts'
 import { phaseOf } from './board.ts'
-import { readFactoryConfig, type FactoryConfig } from './config.ts'
-import { readActiveRuns, readRuns, type ActiveRun } from './runner.ts'
+import { readFactoryConfig, resolvePhaseLimit, type FactoryConfig } from './config.ts'
+import { isWorkingPhase, readActiveRuns, readRuns, type ActiveRun } from './runner.ts'
 import { machineRunSlots, slotUsage, type SlotHolder } from './slots.ts'
 import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsIssue, type FactoryEvent, type RunRecord } from './types.ts'
@@ -95,8 +95,9 @@ export function runHealth(directory: string, deps: MonitorDeps = {}): RunHealth[
   const config = configFor(directory, deps)
   const now = (deps.now ?? (() => new Date()))().getTime()
   return readActiveRuns(directory).map((run) => {
-    const activity = readRunActivity(directory, run.id)
-    let touched = Date.parse(run.startedAt)
+    const primary = run.primaryStartedAt !== null
+    const activity = primary ? readRunActivity(directory, run.id) : undefined
+    let touched = Date.parse(run.primaryStartedAt ?? run.startedAt)
     try {
       touched = Math.max(touched, statSync(run.log).mtimeMs)
     } catch {}
@@ -104,9 +105,11 @@ export function runHealth(directory: string, deps: MonitorDeps = {}): RunHealth[
     if (Number.isFinite(updated)) touched = Math.max(touched, updated)
     const idleSeconds = Math.max(0, Math.round((now - touched) / 1000))
     const elapsedSeconds = Math.max(0, Math.round((now - Date.parse(run.startedAt)) / 1000))
+    const timeoutSeconds = resolvePhaseLimit(config, isWorkingPhase(run.phase) ? run.phase : undefined, 'phaseTimeoutSeconds')
+    const pastTimeout = now - Date.parse(run.primaryStartedAt ?? run.startedAt) > timeoutSeconds * 1000
     const stuck =
-      elapsedSeconds > config.phaseTimeoutSeconds
-        ? `running past its ${Math.round(config.phaseTimeoutSeconds / 60)}-minute limit`
+      !primary ? undefined : pastTimeout
+        ? `running past its ${Math.round(timeoutSeconds / 60)}-minute limit`
         : activity?.state === 'blocked'
           ? `waiting on permission ${activity.permission?.action ?? 'request'}, which nobody can answer in a headless run`
           : activity?.state === 'retrying'
@@ -114,7 +117,7 @@ export function runHealth(directory: string, deps: MonitorDeps = {}): RunHealth[
             : idleSeconds > config.stuckMinutes * 60
               ? `no output for ${Math.round(idleSeconds / 60)} minutes`
               : undefined
-    return { ...run, idleSeconds, elapsedSeconds, stuck, activity }
+    return { ...run, ...(!primary && run.session ? { session: undefined } : {}), idleSeconds, elapsedSeconds, stuck, activity }
   })
 }
 
@@ -485,7 +488,7 @@ export interface Capacity {
     stale: SlotHolder[]
   }
   /** Limits from factory.json the console shows next to counts. */
-  limits: { maxAttempts: number; maxMergeAttempts: number; fixAttempts: number }
+  limits: { maxAttempts: number; maxMergeAttempts: number; fixAttempts: number; phaseLimits?: FactoryConfig['phaseLimits'] }
   epics: { running: number; stopped: number; total: number }
   daemon: { alive: boolean; pid: number | undefined }
 }
@@ -522,7 +525,10 @@ export function collectCapacity(directory: string, deps: MonitorDeps & { env?: N
   const alive = pid !== undefined && pidAlive(pid)
   return {
     slots: { limit: usage.limit, used: usage.used, holders, stale: usage.stale },
-    limits: { maxAttempts: config.maxAttempts, maxMergeAttempts: config.maxMergeAttempts, fixAttempts: config.ship?.fixAttempts ?? 0 },
+    limits: {
+      maxAttempts: config.maxAttempts, maxMergeAttempts: config.maxMergeAttempts, fixAttempts: config.ship?.fixAttempts ?? 0,
+      ...(config.phaseLimits ? { phaseLimits: config.phaseLimits } : {}),
+    },
     epics: { running: summaries.filter((item) => item.running).length, stopped: summaries.filter((item) => item.stopped).length, total: summaries.length },
     daemon: { alive, pid: alive ? pid : undefined },
   }

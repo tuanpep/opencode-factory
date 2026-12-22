@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { BOARD, OPEN_PHASES, PLAN_SECTIONS, checkPlan, currentPhase, parseReport, parseVerdict, phaseOf } from '../dist/core/board.js'
+import { isPhaseMove } from '../dist/core/api.js'
+import { pendingApprovals, readApprovals } from '../dist/core/approvals.js'
+import { BOARD, OPEN_PHASES, PLAN_SECTIONS, checkPlan, currentPhase, decideApproval, moveIssue, parseReport, parseVerdict, phaseOf } from '../dist/core/board.js'
 import { collectBoard } from '../dist/core/daemon.js'
-import { cachedBeads } from '../dist/core/monitor.js'
+import { cachedBeads, collectIssue } from '../dist/core/monitor.js'
 import { appendFactoryEvent, factoryStatePath } from '../dist/core/state.js'
 import { registerFactoryBoard } from '../dist/opencode/board.js'
 
@@ -151,6 +153,109 @@ test('a verdict must agree with its findings', () => {
   assert.throws(() => parseVerdict({ issue: 'a-1', verdict: 'request-changes', reason: 'x' }), /at least one blocking/)
   assert.throws(() => parseVerdict({ issue: 'a-1', verdict: 'maybe', reason: 'x' }), /approve or request-changes/)
   assert.throws(() => parseVerdict({ issue: 'a-1', verdict: 'approve', reason: 'x', followUps: [''] }), /followUps must be a list/)
+})
+
+test('an inline approval refusal is history, not a pending approval or a board move', async () => {
+  const h = harness({ labels: ['factory:planning'], plan: fullPlan, deny: ['factory_approve'] })
+  await h.ready
+  await assert.rejects(h.use('submit_plan', { issue: 'app-a1', plan: '.factory/plans/app-a1.md', reason: 'x' }), /factory_approve denied/)
+  assert.deepEqual(h.issue.labels, ['factory:planning'])
+  const [event] = h.events
+  assert.equal(h.events.length, 1)
+  assert.equal(isPhaseMove(event), false)
+  for (const key of ['phase', 'outcome', 'to', 'approval']) assert.equal(Object.hasOwn(event, key), false, key)
+  assert.deepEqual(event.explanation, {
+    rule: 'approval-required', phase: 'planning', outcome: 'advance', decision: 'not-granted',
+    evidence: { kind: 'approval-prompt', resource: 'planning:advance' },
+  })
+})
+
+test('issue history explains approval waits, rejections and apply failures without rewriting legacy events', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-history-'))
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: directory })
+    const id = 'app-1'
+    const issue = { id, labels: ['factory:planning'] }
+    const beads = { show: () => issue, addLabel: () => assert.fail('must not move'), removeLabel: () => assert.fail('must not move') }
+    const legacy = [
+      { issue: id, at: '2026-12-08T00:00:00Z', phase: 'triage', outcome: 'advance', to: 'planning' },
+      { issue: id, at: '2026-12-08T00:01:00Z', station: 'qualification', mode: 'shadow', verdict: 'unverified', blocked: false },
+    ]
+    const statePath = factoryStatePath(directory, '.')
+    mkdirSync(statePath)
+    writeFileSync(factoryStatePath(directory, 'events.jsonl'), legacy.map(event => JSON.stringify(event)).join('\n') + '\n')
+    const report = parseReport({ issue: id, phase: 'planning', outcome: 'advance', reason: 'The plan', artifact: '.factory/plans/app-1.md' }, undefined, 'submit_plan')
+    await moveIssue(directory, report, { beads })
+    const [approval] = pendingApprovals(directory)
+    const snapshot = () => readdirSync(statePath).sort().map(name => [name, readFileSync(join(statePath, name), 'utf8')])
+    const before = snapshot()
+    const pending = await collectIssue(directory, id, { beads })
+    assert.deepEqual(snapshot(), before)
+    assert.equal(pending.approvals[0].id, approval.id)
+    const wait = pending.events.at(-1)
+    assert.deepEqual(pending.events.slice(0, -1), legacy)
+    assert.deepEqual(pending.events.map(isPhaseMove), [true, false, false])
+    const explains = {
+      rule: 'approval-required', phase: 'planning', outcome: 'advance',
+      evidence: { kind: 'approval', id: approval.id },
+    }
+    assert.equal(isPhaseMove(wait), false)
+    assert.deepEqual(wait.explanation, { ...explains, decision: 'pending' })
+
+    await decideApproval(directory, approval.id, 'reject', { beads, by: 'test person' })
+    const after = snapshot()
+    const rejected = await collectIssue(directory, id, { beads })
+    assert.deepEqual(snapshot(), after)
+    assert.equal(rejected.phase, 'planning')
+    assert.deepEqual(rejected.approvals, [])
+    assert.equal(isPhaseMove(rejected.events.at(-1)), false)
+    assert.deepEqual(rejected.events.at(-1).explanation, { ...explains, decision: 'rejected' })
+
+    await moveIssue(directory, report, { beads })
+    const [retry] = pendingApprovals(directory)
+    issue.labels = ['factory:triage']
+    await assert.rejects(decideApproval(directory, retry.id, 'approve', { beads }), /is in phase triage, not planning/)
+    assert.equal(readApprovals(directory).find(item => item.id === retry.id).status, 'failed')
+    const failed = (await collectIssue(directory, id, { beads })).events.at(-1)
+    for (const key of ['phase', 'outcome', 'to']) assert.equal(Object.hasOwn(failed, key), false, key)
+    assert.equal(isPhaseMove(failed), false)
+    assert.deepEqual(failed.explanation, { ...explains, decision: 'apply-failed', evidence: { kind: 'approval', id: retry.id } })
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
+})
+
+test('shadow qualification is advisory and its history cannot match a phase outcome', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-shadow-proof-'))
+  try {
+    const git = (...args) => execFileSync('git', args, { cwd: directory })
+    git('init', '-q')
+    writeFileSync(join(directory, 'factory.json'), '{"qualification":"shadow"}')
+    git('add', 'factory.json')
+    git('-c', 'user.name=Factory', '-c', 'user.email=factory@example.invalid', 'commit', '-qm', 'Shadow mode')
+    writeFileSync(join(directory, 'factory.json'), '{"qualification":"enforce"}')
+    const issue = { id: 'app-1', issue_type: 'bug', labels: ['factory:building'] }
+    const beads = {
+      show: () => issue,
+      addLabel: (_dir, _id, label) => issue.labels.push(label),
+      removeLabel: (_dir, _id, label) => { issue.labels = issue.labels.filter(value => value !== label) },
+    }
+    const report = parseReport({ issue: issue.id, phase: 'building', outcome: 'review', reason: 'Try the handoff' })
+    await moveIssue(directory, report, { beads })
+    const { events: [proof, move] } = await collectIssue(directory, issue.id, { beads })
+    assert.deepEqual(issue.labels, ['factory:review'])
+    assert.equal(proof.verdict, 'unverified')
+    assert.equal(proof.blocked, false)
+    assert.deepEqual(proof.explanation, {
+      rule: 'qualification', mode: 'shadow', phase: 'building', outcome: 'review', decision: 'advisory',
+      evidence: { kind: 'bug-proof-receipts', repro: 'receipts/app-1.repro.json', fix: 'receipts/app-1.fix.json' },
+    })
+    for (const key of ['phase', 'outcome', 'to']) assert.equal(Object.hasOwn(proof, key), false, key)
+    assert.equal(isPhaseMove(proof), false)
+    assert.equal(isPhaseMove(move), true)
+  } finally {
+    rmSync(directory, { recursive: true, force: true })
+  }
 })
 
 test('the triage station cannot report other phases and other agents cannot report at all', async () => {

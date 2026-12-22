@@ -1,8 +1,9 @@
 import type { RunActivity } from './activity.ts'
 import type { AutoState, ChildState } from './auto.ts'
-import type { Board, Card } from './daemon.ts'
+import type { Board, Card, boardAttention } from './daemon.ts'
 import type { Capacity, CapacityHolder, EpicSummary, EpicView, IssueView, OpenEpic, RunHealth } from './monitor.ts'
 import type { ActiveRun } from './runner.ts'
+import type { RunSession } from './session-log.ts'
 import type { ShipState } from './ship.ts'
 import type { Gate, GateWait, RunCounts, Stats, StatsBy, StatsGroup } from './stats.ts'
 import type { RunTrace, SpanKind, SpanStatus, TraceSpan } from './trace.ts'
@@ -74,7 +75,11 @@ export interface DecideResponse {
   message: string
 }
 
-export type BoardResponse = Board
+type BoardAttentionItem = ReturnType<typeof boardAttention>[number]
+export type AttentionItem = Pick<BoardAttentionItem, 'issue' | 'phase' | 'reason' | 'action'> &
+  Partial<Pick<BoardAttentionItem, 'cause' | 'retryAt'>> & { runId?: string }
+/** GET /api/v1/board?attention=1 scopes lastRun to the current phase, except for integrity holds. */
+export type BoardResponse = Board & { attention?: AttentionItem[] }
 export type ActiveRunsResponse = RunHealth[]
 /** Newest first. */
 export type RunsResponse = RunRecord[]
@@ -85,6 +90,8 @@ export type EpicResponse = EpicView
 export type IssueResponse = IssueView
 /** GET /api/v1/runs/{id}/trace: the run's model steps and tool calls as spans, oldest first, capped at `MAX_SPANS`. */
 export type RunTraceResponse = RunTrace
+/** GET /api/v1/runs/{id}/session: redacted event metadata for the primary session, when recorded. */
+export type RunSessionResponse = RunSession
 /** GET /api/v1/capacity: run slots used and the limit (with the run holding each), epics running or stopped, and the daemon. */
 export type CapacityResponse = Capacity
 /** GET /api/v1/stats?since=7d&by=phase|day: run counts, durations, cost, attempts, rework, lead time, and flow over a range. */

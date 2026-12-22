@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- `factory stats` and Console Insights report time to the next primary outcome by failure cause, with unresolved episodes and incomplete evidence listed separately.
+
+- Status and Console Now distinguish temporary retry delays from exhausted retries. They identify timeouts and interruptions from primary runs and keep temporary waits out of the attention count.
+
+- In Console Runs, open **Session** to inspect recorded OpenCode steps and tool statuses without exposing transcript text in that view. It is read-only and requires no live host connection.
+
+- Issue history now records why proof was blocked, a reviewer requested changes, or approval was pending, denied or could not be applied. These explanations do not grant approval.
+
+- Console Now links retry and integrity holds to the affected run, epic or issue. Older servers can still supply the existing queue without these extra rows.
+
+- Set `phaseLimits` in committed `factory.json` to adjust automatic retry limits and run timeouts for individual working phases.
+
+- `GET /api/v1/board?attention=1` returns actionable retry and integrity holds with primary run references. Existing board requests are unchanged.
+
+- `factory status` shows exhausted retries and integrity holds. Retry advice links to the current phase attempt, not a late result from a previous visit to the same phase.
+
+- Automated epic children can opt into `shadowReview` under native OpenCode and `bwrap`. This experimental second session records advisory findings separately from the primary verdict.
+
+- Factory owns dispatch across Poteto and Thermos. Phase skills guide test-first development and check optional local `OpenSpec:` requirements before code quality.
+- `node bench/review.mjs` exports blind review packets, scores human adjudications and builds a private historical HTML dashboard. The [delivery rehearsal](bench/README.md#delivery-rehearsal) exercises a partial cart fix, review rework and epic holds.
+
 - Factory agents tie claims to the requested outcome and distinguish blocked work from proven results. Offline controls test whether the benchmark accepts shallow answers.
 - Projects can observe (`qualification: "shadow"`) or block (`"enforce"`) Beads bug handoffs without current station proof. The default is `"off"`. `factory stats` and Console Insights report check counts.
 

@@ -82,6 +82,36 @@ test("seeds from events and reads stream events", () => {
   ).toMatchObject({ kind: "ship", epic: "bd-100", href: "/epics/bd-100" });
 });
 
+test.each([
+  ["console", "rejected", "person (console)", "person"],
+  ["terminal", "failed", "person (terminal)", "person"],
+  ["auto", "rejected", "factory-auto", "automation"],
+])(
+  "keeps the %s decision actor and evidence on refresh",
+  (channel, status, agent, actor) => {
+    const live = fromStreamEntry(
+      entry("approval.decided", {
+        ...approval,
+        channel,
+        status,
+        decidedBy: agent,
+      }),
+    )!;
+    const stored = fromFactoryEvent({
+      issue: approval.report.issue,
+      approval: approval.id,
+      agent,
+      status,
+      channel,
+    });
+    expect(live.actor).toBe(actor);
+    expect(stored.actor).toBe(actor);
+    expect(stored.decision?.evidence).toEqual([approval.id]);
+    expect(mergeFeed([live], [stored])).toEqual([stored]);
+    expect(mergeFeed([stored], [live])).toEqual([stored]);
+  },
+);
+
 test("a board move seen in events and on the stream is one item", () => {
   const live = fromStreamEntry(
     entry("phase.moved", { ...move, from: "building" }, "7"),
@@ -89,6 +119,30 @@ test("a board move seen in events and on the stream is one item", () => {
   const seeded = fromFactoryEvent(move);
   expect(live.key).toBe(seeded.key);
   expect(mergeFeed([seeded], [live])).toHaveLength(1);
+});
+
+test("deduplicates live moves and approvals without dropping stored findings or decision evidence", () => {
+  const rework = {
+    ...move,
+    phase: "review",
+    to: "building",
+    outcome: "request-changes",
+    blocking: ["Missing regression test"],
+  };
+  const storedMove = fromFactoryEvent(rework);
+  const liveMove = fromStreamEntry(
+    entry("phase.moved", { ...rework, from: rework.phase }, "8"),
+  )!;
+  expect(mergeFeed([liveMove], [storedMove])).toEqual([storedMove]);
+
+  const storedWait = fromFactoryEvent({
+    ...move,
+    approval: approval.id,
+    status: "pending",
+  });
+  const liveWait = fromStreamEntry(entry("approval.requested", approval, "9"))!;
+  expect(mergeFeed([liveWait], [storedWait])).toEqual([storedWait]);
+  expect(storedWait.decision?.evidence).toEqual([approval.id]);
 });
 
 test("live items append without duplicates after a resync, newest first", () => {

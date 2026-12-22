@@ -1,7 +1,7 @@
 import { readApprovals } from './approvals.js';
-import { PHASES } from './board.js';
+import { isPhase, PHASES } from './board.js';
 import { formatCost } from './activity.js';
-import { isTransientRun, readRuns } from './runner.js';
+import { failureCause, isTransientRun, isWorkingPhase, readRuns } from './runner.js';
 import { readFactoryEvents } from './state.js';
 /** The approval gates a person decides at. */
 export const GATES = ['intake', 'plan', 'review', 'done', 'cancel'];
@@ -81,6 +81,173 @@ function group(key, runs) {
     };
 }
 const isMove = (event) => typeof event.to === 'string' && event.status !== 'pending' && event.status !== 'rejected';
+const PRIMARY_RUN_ID = /^run-\d{14}-[0-9a-f]{6}$/;
+const primaryReport = (event) => !event.station && (event.source === 'factory_report_outcome' || event.source === 'submit_plan' || event.source === 'factory_record_review_verdict');
+const completedMove = (event) => isPhase(event.to) && !event.station
+    && (!event.status || event.status === 'approved') && event.phase !== event.to;
+const approvalMove = (event) => Boolean(event.approvedBy || event.approval || event.status === 'approved' || event.source === 'approval');
+function recoveryOutcome(run) {
+    if (run.result === 'tampered')
+        return 'integrity';
+    if (run.result === 'moved' || run.result === 'pending-approval')
+        return 'reported';
+    if (run.result === 'no-outcome')
+        return failureCause(run);
+    return 'incomplete';
+}
+function recoveryStats({ runs, events }, from, to) {
+    const byIssue = new Map();
+    const undatedMoves = new Set();
+    const pendingReports = new Map();
+    for (const event of events) {
+        if (event.status === 'pending' && event.session && primaryReport(event) && isPhase(event.to)) {
+            const reports = pendingReports.get(event.session) ?? [];
+            reports.push(event);
+            pendingReports.set(event.session, reports);
+        }
+        if (!completedMove(event))
+            continue;
+        const at = eventTime(event);
+        if (!Number.isFinite(at)) {
+            undatedMoves.add(event.issue);
+            continue;
+        }
+        if (at > to)
+            continue;
+        const moves = byIssue.get(event.issue) ?? new Map();
+        const move = { at, from: event.phase, to: event.to, session: event.session, approval: event.approval, decision: approvalMove(event) };
+        moves.set(JSON.stringify(move), move);
+        byIssue.set(event.issue, moves);
+    }
+    // runs.jsonl contains primary records, not advisory sessions. Match their canonical IDs and
+    // deduplicate the fields used here (ledger links, usage and error wording are not identity).
+    const byId = new Map();
+    for (const run of runs) {
+        if (!PRIMARY_RUN_ID.test(run.id) || !isWorkingPhase(run.phase))
+            continue;
+        const start = ms(run.startedAt);
+        const end = ms(run.endedAt);
+        const outcome = recoveryOutcome(run);
+        const variants = byId.get(run.id) ?? new Map();
+        variants.set(JSON.stringify([run.issue, run.phase, start, end, outcome, run.result, run.to]), { run, start, end, outcome });
+        byId.set(run.id, variants);
+    }
+    const timelines = new Map();
+    const enqueue = (row, conflict = false) => {
+        const timeline = timelines.get(row.run.issue) ?? [];
+        timeline.push({ ...row, conflict });
+        timelines.set(row.run.issue, timeline);
+    };
+    for (const variants of byId.values()) {
+        const observed = [...variants.values()].filter(({ start, end }) => !(end > to || start > to));
+        for (const row of observed)
+            enqueue(row, observed.length > 1);
+    }
+    // A surviving runner failure or primary report can reveal a missing run record,
+    // but cannot supply a run duration or failure cause.
+    for (const event of events) {
+        if (!event.session || !PRIMARY_RUN_ID.test(event.session) || !isWorkingPhase(event.phase) || byId.has(event.session))
+            continue;
+        const beforeMove = completedMove(event);
+        const isReport = primaryReport(event) && ((event.status === 'pending' && isPhase(event.to)) || (beforeMove && !approvalMove(event)));
+        const isFailure = event.source === 'runner' && (event.outcome === 'no-outcome' || event.outcome === 'tampered');
+        if (!isReport && !isFailure)
+            continue;
+        const end = eventTime(event);
+        if (end > to)
+            continue;
+        // Assess missing reports before equal-time moves too: a pending report and its
+        // approval can share a millisecond, but the report belongs to the source visit.
+        enqueue({ run: { id: event.session, issue: event.issue, phase: event.phase }, start: NaN, end, outcome: 'incomplete', beforeMove: isReport });
+    }
+    const incomplete = new Set();
+    const buckets = new Map();
+    const bucket = (cause) => {
+        const item = buckets.get(cause) ?? { unresolved: 0, seconds: [] };
+        buckets.set(cause, item);
+        return item;
+    };
+    for (const [issue, timeline] of timelines) {
+        const moves = [...(byIssue.get(issue)?.values() ?? [])].sort((a, b) => a.at - b.at);
+        let visit = -1;
+        let previousEnd = -Infinity;
+        let uncertain = false;
+        let open;
+        const unresolved = () => {
+            if (open && !uncertain && open.end >= from)
+                bucket(open.cause).unresolved++;
+            open = undefined;
+        };
+        // An undated primary run cannot be placed in any visit of its issue.
+        const undated = timeline.some(({ start, end }) => !Number.isFinite(start) && !Number.isFinite(end));
+        const position = ({ start, end }) => Number.isFinite(start) ? start : Number.isFinite(end) ? end : from;
+        const sortEnd = ({ end }) => Number.isFinite(end) ? end : -Infinity;
+        timeline.sort((a, b) => position(a) - position(b) || Number(Boolean(b.beforeMove)) - Number(Boolean(a.beforeMove)) || sortEnd(a) - sortEnd(b));
+        for (const row of timeline) {
+            const { run, start, end, outcome, conflict } = row;
+            let nextMove = moves[visit + 1];
+            while (nextMove && (nextMove.at < position(row) || (nextMove.at === position(row) && (!row.beforeMove || nextMove.from !== run.phase)))) {
+                unresolved();
+                visit++;
+                previousEnd = -Infinity;
+                uncertain = false;
+                nextMove = moves[visit + 1];
+            }
+            const entry = moves[visit];
+            const exit = moves[visit + 1];
+            // Intake sets the initial triage label without recording a move.
+            const inVisit = (entry?.to ?? 'triage') === run.phase;
+            // A primary report can itself move the issue before the runner finishes. Only that
+            // run may use this boundary as its outcome; a manual/approval move is never a recovery.
+            const ownMove = exit && run.result === 'moved' && exit.from === run.phase && exit.to === run.to
+                && exit.session === run.id && !exit.decision && exit.at <= end && moves[visit + 2]?.at !== exit.at;
+            const pending = outcome === 'reported' && (pendingReports.get(run.id) ?? []).some((event) => {
+                const at = eventTime(event);
+                if (event.issue !== run.issue || event.phase !== run.phase || !(at >= start && at <= end))
+                    return false;
+                if (!exit || end < exit.at)
+                    return true;
+                // The decision itself isn't a report. A matched approval may move the card
+                // before the primary run ends, but the earlier pending report is still evidence.
+                return at <= exit.at && exit.decision && exit.from === run.phase && exit.to === event.to
+                    && exit.session === run.id && Boolean(event.approval) && exit.approval === event.approval && moves[visit + 2]?.at !== exit.at;
+            });
+            if (conflict || !inVisit || undated || undatedMoves.has(issue) || outcome === 'incomplete'
+                || !Number.isFinite(start) || !Number.isFinite(end) || end < start || start < previousEnd
+                || (entry && moves[visit - 1]?.at === entry.at)
+                || (!ownMove && !pending && ((exit && end >= exit.at) || run.result === 'moved'))) {
+                // Don't guess whether an unusable attempt started or ended an episode. A later
+                // valid report resets the streak, but cannot supply a duration for the uncertain part.
+                if (inVisit)
+                    uncertain = true;
+                if (Math.max(position(row), Number.isFinite(end) ? end : -Infinity) >= from)
+                    incomplete.add(run.id);
+                continue;
+            }
+            previousEnd = end;
+            if (outcome === 'reported') {
+                if (open && !uncertain && open.end >= from)
+                    bucket(open.cause).seconds.push(Math.round((end - open.end) / 1000));
+                open = undefined;
+                uncertain = false;
+            }
+            else {
+                open ??= { cause: outcome, end };
+            }
+        }
+        unresolved();
+    }
+    if (!buckets.size && !incomplete.size)
+        return undefined;
+    return {
+        incompleteRuns: incomplete.size,
+        byCause: [...buckets].sort(([a], [b]) => a.localeCompare(b)).map(([cause, { unresolved, seconds }]) => ({
+            cause,
+            unresolved,
+            recoverySeconds: { ...percentiles(seconds), totalSeconds: seconds.reduce((sum, value) => sum + value, 0) },
+        })),
+    };
+}
 function flowDays(events, from, to) {
     const moves = new Map();
     for (const event of events) {
@@ -266,8 +433,10 @@ export function computeStats(input, options) {
         const age = to - ms(approval.requestedAt);
         return approval.status === 'pending' && age >= 0 ? [Math.round(age / 1000)] : [];
     }));
+    const recovery = recoveryStats(input, from, to);
     return {
         ...(qualification.qualified || qualification.needsRework || qualification.unverified ? { qualification } : {}),
+        ...(recovery ? { recovery } : {}),
         diagnostics: { failures, pendingAgeSeconds, pricedRuns, spendPerDone: runs.length && pricedRuns === runs.length && doneAt.size ? round6(total.cost / doneAt.size) : null },
         since: new Date(from).toISOString(),
         until: until.toISOString(),
@@ -321,6 +490,11 @@ export function formatStats(stats) {
             `Range spend per issue reaching done: ${stats.diagnostics.spendPerDone === null ? 'unknown' : formatCost(stats.diagnostics.spendPerDone)} (${stats.diagnostics.pricedRuns}/${stats.total.runs.total} runs priced)`,
             `Pending approval age p90: ${duration(stats.diagnostics.pendingAgeSeconds.p90)}`,
             `Failure signals: ${Object.entries(stats.diagnostics.failures).map(([kind, count]) => `${kind}=${count}`).join(', ') || 'none'}`,
+        ] : []),
+        ...(stats.recovery ? [
+            'Operational recovery (failed run end to next primary outcome, not human time):',
+            ...stats.recovery.byCause.map(({ cause, unresolved, recoverySeconds: { count, totalSeconds, p50, p90 } }) => `  ${cause}: ${count} recovered, ${unresolved} unresolved; total ${duration(count ? totalSeconds : null)}, p50 ${duration(p50)}, p90 ${duration(p90)}`),
+            `  Incomplete run evidence: ${stats.recovery.incompleteRuns}`,
         ] : []),
         '',
         `Attempts: ${stats.attempts.total} over ${stats.attempts.issues} issues (mean ${stats.attempts.mean}, most ${stats.attempts.max}${stats.attempts.top[0] ? ` on ${stats.attempts.top[0].issue}` : ''})`,

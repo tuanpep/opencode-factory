@@ -9,6 +9,8 @@
   "clearFilter": "Xóa bộ lọc",
   "kind_move": "Chuyển giai đoạn",
   "kind_approval": "Duyệt",
+  "kind_qualification": "Bằng chứng sửa lỗi",
+  "kind_event": "Sự kiện khác",
   "kind_run": "Lượt chạy",
   "kind_stuck": "Bị kẹt",
   "kind_permission": "Quyền",
@@ -18,6 +20,25 @@
   "actor_agent": "Agent",
   "actor_person": "Người",
   "actor_automation": "Tự động",
+  "history": {
+    "approvalPending": "Chờ duyệt",
+    "approvalRejected": "Đã từ chối duyệt",
+    "approvalNotGranted": "Chưa được duyệt",
+    "approvalApplyFailed": "Không thể áp dụng quyết định duyệt",
+    "proofBlocked": "Chưa thể chuyển sang review vì bằng chứng không đạt",
+    "proofAdvisory": "Kiểm tra bằng chứng để tham khảo",
+    "proofPassed": "Bằng chứng sửa lỗi đạt yêu cầu",
+    "proofChecked": "Đã kiểm tra bằng chứng sửa lỗi",
+    "reportedOutcome": "Kết quả báo cáo: {outcome}",
+    "evidence": "Bằng chứng: {reference}",
+    "blockingFindings": "Vấn đề cần xử lý",
+    "reviewBlockingFindings": "Vấn đề reviewer yêu cầu xử lý",
+    "verdict": {
+      "qualified": "Đã xác minh bằng chứng",
+      "needsRework": "Kiểm tra vẫn thất bại",
+      "unverified": "Chưa xác minh được bằng chứng"
+    }
+  },
   "item": {
     "move": "{issue} chuyển sang {to}{hasOutcome, select, yes {: {outcome}} other {}}{hasReason, select, yes {. {reason}} other {}}",
     "event": "{issue}: {what}{hasReason, select, yes {. {reason}} other {}}",

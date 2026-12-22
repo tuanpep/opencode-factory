@@ -74,6 +74,96 @@ test("filters by actor and kind from the URL", async () => {
   ).toBeInTheDocument();
 });
 
+test("stored decisions do not appear under the Phase move filter", async () => {
+  const history = [
+    {
+      at: when(15),
+      issue: "bd-9",
+      phase: "planning",
+      outcome: "advance",
+      to: "building",
+      status: "pending",
+      approval: "plan-id",
+    },
+    {
+      at: when(14),
+      issue: "bd-9",
+      phase: "planning",
+      outcome: "advance",
+      status: "rejected",
+      approval: "plan-id",
+    },
+    {
+      at: when(13),
+      issue: "bd-9",
+      station: "qualification",
+      mode: "shadow",
+      verdict: "needsRework",
+      blocked: false,
+    },
+    {
+      at: when(13),
+      issue: "bd-9",
+      station: "qualification",
+      mode: "enforce",
+      verdict: "unverified",
+      blocked: true,
+    },
+    {
+      at: when(13),
+      issue: "bd-9",
+      station: "approval",
+      explanation: {
+        rule: "approval-required",
+        decision: "not-granted",
+        phase: "review",
+        outcome: "approve",
+        evidence: { kind: "approval-prompt", resource: "review:approve" },
+      },
+    },
+    {
+      at: when(13),
+      issue: "bd-9",
+      station: "approval",
+      status: "failed",
+      approval: "apply-id",
+      explanation: {
+        rule: "approval-required",
+        decision: "apply-failed",
+        phase: "planning",
+        outcome: "advance",
+        evidence: { kind: "approval", id: "apply-id" },
+      },
+    },
+    {
+      at: when(12),
+      issue: "bd-9",
+      phase: "review",
+      outcome: "request-changes",
+      to: "building",
+      source: "factory_record_review_verdict",
+      blocking: ["The coupon is applied twice"],
+    },
+  ];
+  mockFactory({ "events?limit=200": history, events: history, epics });
+  render(<ActivityScreen />);
+  expect(await screen.findByText("Approval pending")).toBeInTheDocument();
+  expect(screen.getByText("Approval rejected")).toBeInTheDocument();
+  expect(screen.getByText("Advisory bug proof check")).toBeInTheDocument();
+  expect(screen.getByText("Bug proof blocked the handoff")).toBeInTheDocument();
+  expect(screen.getByText("Approval not granted")).toBeInTheDocument();
+  expect(screen.getByText("Approval could not be applied")).toBeInTheDocument();
+  expect(screen.queryByText(/moved to building: advance/)).toBeNull();
+  cleanup();
+  render(<ActivityScreen />, { search: "kind=move" });
+  expect(
+    await screen.findByText(/moved to building: request-changes/),
+  ).toBeInTheDocument();
+  expect(screen.getByText("The coupon is applied twice")).toBeInTheDocument();
+  expect(screen.getByText("Reviewer’s blocking findings")).toBeInTheDocument();
+  expect(document.querySelectorAll("[data-activity]")).toHaveLength(1);
+});
+
 test("filters by epic using the epics list", async () => {
   mockFactory({ "events?limit=200": events, events, epics });
   render(<ActivityScreen />, { search: "epic=bd-100" });

@@ -127,7 +127,7 @@ A child starts with none of this conversation. Write every brief so it stands al
 - **Goal:** the outcome in one or two sentences, and why it matters.
 - **Scope:** the known home or the bounded search area if it is unknown. For writers, name the allowed paths and what is out of scope.
 - **Known facts:** what you already read, ran, or ruled out, with file paths and commands. Do not make the child rediscover it.
-- **Constraints:** the user's limits, the plan or practice file if any, and anything it must not touch.
+- **Constraints:** the user's limits, the plan or practice file if any, and anything it must not touch. For `@deep` and `@worker`, include the applicable engineering principles from the shared workflow in the brief. They do not receive it directly.
 - **Done:** what would establish the requested outcome, with the command when you know it. For read-only work, name the decision the evidence must support.
 - **Return:** home and edit or finding; exact check, baseline and candidate exit status or timeout, decisive evidence location, and any blocker or unverified scope. Keep the handoff short; do not paste logs.
 

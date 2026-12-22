@@ -10,6 +10,8 @@ Design before implementing. Sketch types, function signatures, class shapes, and
 
 Most changes should not reach Phase B fan-out. Sketch in this session when surrounding code already shows the shape, the change is mechanical, or only one viable approach survives grounding. Parallel candidates exist to exhaust a genuinely open design space, not to decorate a settled one.
 
+Only interactive Factory may dispatch, within its existing limits. A leaf or headless phase sketches within its assigned scope and reports unresolved one-way-door decisions. Do not write a decision file if your phase does not permit it.
+
 ## Start
 
 Open a todolist with one entry per phase before starting. Autonomous mode without checkpoints needs the list to show phase position and keep phases from silently disappearing.

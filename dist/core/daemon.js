@@ -3,12 +3,14 @@ import { pendingApprovals } from './approvals.js';
 import { autoManagedIssues, observeEpic, readAutoStates } from './auto.js';
 import { boardBeadsShow, readBeadsIssuesAsync } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
-import { readFactoryConfig } from './config.js';
+import { readFactoryConfig, resolvePhaseLimit } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
-import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
+import { failedAttempts, failureCause, isTransientRun, isWorkingPhase, phaseRuns, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
 import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
 const emptyColumns = () => Object.fromEntries(PHASES.map((phase) => [phase, []]));
+// Keep the retry deadline with phase-scoped cards without changing the serialized board columns.
+const retryDeadlines = new WeakMap();
 function groupByIssue(items, issueOf) {
     const groups = new Map();
     for (const item of items) {
@@ -24,7 +26,7 @@ function groupByIssue(items, issueOf) {
     return groups;
 }
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
-export async function collectBoard(directory, { show, showMany, events = readFactoryEvents(directory), runs = readRuns(directory) } = {}) {
+export async function collectBoard(directory, { show, showMany, runScope = 'issue', events = readFactoryEvents(directory), runs = readRuns(directory), nowMs = Date.now() } = {}) {
     const eventsByIssue = groupByIssue(events, (event) => event.issue);
     const ids = [...eventsByIssue.keys()];
     // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
@@ -58,17 +60,22 @@ export async function collectBoard(directory, { show, showMany, events = readFac
                 return undefined;
             const issueEvents = eventsByIssue.get(id) ?? [];
             const issueRuns = runsByIssue.get(id) ?? [];
-            return {
-                phase,
-                card: {
-                    id, title: issue.title ?? '', status: issue.status, phase,
-                    labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
-                    approvals: approvalsByIssue.get(id) ?? [],
-                    attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events: issueEvents, runs: issueRuns }) : 0,
-                    lastEvent: issueEvents.at(-1),
-                    lastRun: issueRuns.at(-1),
-                },
+            const history = { events: issueEvents, runs: issueRuns };
+            const latest = issueRuns.at(-1);
+            const card = {
+                id, title: issue.title ?? '', status: issue.status, phase,
+                labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
+                approvals: approvalsByIssue.get(id) ?? [],
+                attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, history) : 0,
+                lastEvent: issueEvents.at(-1),
+                lastRun: runScope === 'phase' && latest?.result !== 'tampered' ? phaseRuns(id, phase, history).at(-1) : latest,
             };
+            if (runScope === 'phase' && isWorkingPhase(phase) && card.lastRun && isTransientRun(card.lastRun)) {
+                const delay = retryDelay(directory, id, phase, nowMs, history);
+                if (delay > 0)
+                    retryDeadlines.set(card, nowMs + delay);
+            }
+            return { phase, card };
         }
         catch (error) {
             problems.push({ id, error: errorMessage(error) });
@@ -81,11 +88,44 @@ export async function collectBoard(directory, { show, showMany, events = readFac
     }
     return { columns, approvals, problems, runs: runs.slice(-20).reverse() };
 }
+/** Use a phase-scoped board for primary evidence and transient deadlines. */
+export function boardAttention(board, active, config, managed, nowMs = Date.now()) {
+    return PHASES.flatMap(phase => board.columns[phase]).flatMap((card) => {
+        if (card.status === 'closed' || active.has(card.id))
+            return [];
+        const run = card.lastRun;
+        const phase = isWorkingPhase(card.phase) ? card.phase : undefined;
+        const maxAttempts = resolvePhaseLimit(config, phase, 'maxAttempts');
+        const common = { issue: card.id, phase: card.phase, attempts: card.attempts, maxAttempts };
+        const epic = managed.has(card.id);
+        if (run?.result === 'tampered')
+            return [{ ...common, reason: 'tampered', cause: 'integrity', action: epic ? 'inspect-epic' : 'inspect', evidence: run }];
+        if (!phase || card.approvals.length)
+            return [];
+        const current = run?.phase === phase ? run : undefined;
+        // The approval store above tells us whether the request is still pending. A historical
+        // request (for example after rejection) is neither a successful move nor failure evidence.
+        if (current?.result === 'moved')
+            return [];
+        const evidence = current?.result === 'no-outcome' ? current : undefined;
+        const cause = failureCause(evidence);
+        const deadline = retryDeadlines.get(card);
+        if (card.attempts < maxAttempts) {
+            if (!evidence || (cause !== 'interrupted' && cause !== 'transient') || deadline === undefined || deadline <= nowMs)
+                return [];
+            return [{ ...common, reason: 'backoff', cause, action: 'wait', evidence, retryAt: new Date(deadline).toISOString() }];
+        }
+        return [{
+                ...common, reason: 'retry-limit', cause, action: epic ? 'inspect-epic' : 'retry', evidence,
+            }];
+    });
+}
 // Issues a daemon tick may run now: working phase, no pending approval, attempts left, not stalled by a person.
-export function runnable(board, { maxAttempts }) {
-    return PHASES.filter((phase) => isWorkingPhase(phase))
-        .flatMap((phase) => board.columns[phase])
-        .filter((card) => card.status !== 'closed' && card.approvals.length === 0 && card.attempts < maxAttempts);
+export function runnable(board, config) {
+    return PHASES.filter(isWorkingPhase).flatMap((phase) => {
+        const maxAttempts = resolvePhaseLimit(config, phase, 'maxAttempts');
+        return board.columns[phase].filter((card) => card.status !== 'closed' && card.approvals.length === 0 && card.attempts < maxAttempts);
+    });
 }
 async function watchEpics(directory, epics, config, deps, log) {
     // A recorded merge can still need local closure after shipping is disabled.

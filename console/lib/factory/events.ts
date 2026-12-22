@@ -71,9 +71,15 @@ export function planEvent<K extends ApiEventName>(
         keys.epic(),
       );
       // Slots are taken and freed by these two; a stuck run holds its slot.
-      if (event !== "run.stuck") plan.invalidate.push(keys.capacity());
+      if (event !== "run.stuck")
+        plan.invalidate.push(keys.capacity(), keys.board());
       if (event === "run.ended") {
-        plan.invalidate.push(keys.board(), keys.stats());
+        plan.invalidate.push(
+          keys.stats(),
+          keys.session(
+            typeof payload.run === "string" ? payload.run : undefined,
+          ),
+        );
       }
       break;
     case "run.permission":

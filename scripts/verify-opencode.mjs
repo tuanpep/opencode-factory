@@ -371,7 +371,8 @@ for (const relativePath of new Set(supportedFiles)) {
   }
 }
 
-if (runTests() !== 0) {
+const focused = process.argv[2] === '--focused'
+if (runTests(focused ? process.argv.slice(3) : undefined) !== 0) {
   errors.push('OpenCode plugin install tests failed')
 }
 

@@ -10,6 +10,11 @@
     "holdFailure": "Held: {detail}",
     "holdApproval": "Held for approval: {detail}",
     "holdRetry": "Held, Factory will retry: {detail}",
+    "tampered": "{phase}: integrity hold. {action, select, epic {Inspect the epic.} other {Inspect before retrying.}}",
+    "retryLimit": "{phase}: retry limit reached. {cause, select, timeout {Primary run timed out. } interrupted {Primary run was interrupted. } transient {Transient primary failure. } unknown {Primary failure cause unknown. } other {}}{action, select, epic {Inspect the epic.} retry {Fix the cause, then retry from the terminal.} other {Inspect the failure.}}",
+    "backoff": "{phase}: {cause, select, interrupted {Primary run was interrupted.} other {Transient primary failure.}} Waiting before retry.",
+    "primaryEvidence": "Primary run",
+    "primaryEvidenceFor": "Primary run for {issue}",
     "ship": "Pull request for {epic}: {failing, select, yes {checks failing{checks, select, none {} other {: {checks}}}. } other {}}{conflict, select, yes {Conflicts with its base. } other {}}{base, select, yes {Fails after merging its base.} other {}}"
   },
   "tile": {

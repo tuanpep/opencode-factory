@@ -94,7 +94,7 @@ test('board handoffs connect requirements to final-tree evidence without replaci
 })
 
 test('orchestrated slash commands target factory and preserve their safeguards', () => {
-  for (const id of ['learn', 'poteto-mode']) {
+  for (const id of ['learn', 'poteto-mode', 'how', 'why', 'architect', 'thermos', 'ship', 'fix-ci']) {
     const text = read(`opencode-workflow/opencode/command/${id}.md`)
     assert.match(frontmatter(text), /^agent: factory$/m, id)
     assert.match(text, /\$ARGUMENTS/, id)
@@ -114,7 +114,7 @@ test('build guide invokes skill IDs without advertising nonexistent slash comman
 test('heavy workflows and principle references remain explicit-only assets', () => {
   const ids = [
     'architect', 'arena', 'automate-me', 'blast-radius', 'bro',
-    'control-ui', 'create-verification-skill', 'figure-it-out', 'fix-ci', 'interrogate',
+    'control-cli', 'control-ui', 'create-verification-skill', 'figure-it-out', 'fix-ci', 'interrogate',
     'loop-on-ci', 'maintain-verification-skill', 'no-comments', 'poteto-mode',
     'recall', 'reflect', 'review-and-ship', 'setup-factory', 'show-me-your-work', 'swarm', 'tdd',
     'teach', 'technical-writing',
@@ -123,6 +123,62 @@ test('heavy workflows and principle references remain explicit-only assets', () 
   for (const id of ids) {
     assert.match(frontmatter(skill(id)), /^disable-model-invocation: true$/m, id)
   }
+})
+
+test('ordinary verification and investigation stay discoverable without advanced workflows', () => {
+  for (const id of ['verify-this', 'how', 'why', 'frontend-ui', 'cli-for-agents']) {
+    assert.doesNotMatch(frontmatter(skill(id)), /^disable-model-invocation: true$/m, id)
+  }
+  assert.match(frontmatter(read('opencode-workflow/opencode/command/verify.md')), /^agent: code$/m)
+  assert.match(frontmatter(read('opencode-workflow/opencode/command/review.md')), /^agent: review$/m)
+})
+
+test('Poteto orchestration advises Factory rather than running an alternate scheduler', () => {
+  const playbook = read('pstack/skills/poteto-mode/playbooks/orchestrate.md')
+  assert.match(playbook, /Factory is the only dispatcher/)
+  assert.match(playbook, /disjoint write paths/)
+  assert.match(playbook, /four active children total.*two researchers and three workers/)
+  assert.match(playbook, /All children are leaves/)
+  assert.match(playbook, /Factory's independent review policy/)
+  assert.doesNotMatch(playbook, /\bTask tool\b|\bsub-coordinator\b|\broughly ten\b|\borch init\b/)
+  assert.doesNotMatch(skill('poteto-mode'), /playbooks\/(?:babysit|shipping)\.md/)
+  for (const id of ['autopilot-full', 'autopilot-stack', 'multi-phase-plan', 'babysit', 'shipping']) {
+    assert.match(read(`pstack/skills/poteto-mode/playbooks/${id}.md`).split('\n').slice(0, 5).join('\n'), /Legacy stack reference only|Do not copy or run the legacy/, id)
+  }
+})
+
+test('Thermos supplements ordinary review and only adds quality by request', () => {
+  const text = read('thermos/skills/thermos/SKILL.md')
+  assert.match(frontmatter(text), /^disable-model-invocation: true$/m)
+  assert.match(text, /Only interactive Factory may dispatch/)
+  assert.match(text, /Headless review uses `factory-review`/)
+  assert.match(text, /@thermos-review` only for an explicit deep review or the high-risk changes/)
+  assert.match(text, /@thermos-quality` only on explicit request or `\/thermos`/)
+  assert.match(text, /use the ordinary review; do not install anything/)
+  assert.doesNotMatch(text, /subagent_type|run_in_background/)
+})
+
+test('the practice pilot asks for failure before editing and conformance before quality', () => {
+  const build = read('opencode-workflow/skills/factory-build/SKILL.md')
+  assert.match(build, /practical local test, add the focused check first.*unchanged product code.*Implement the smallest change.*Rerun the same focused check unchanged/s)
+  assert.match(build, /Do not use this exception for bug receipts/)
+  assert.match(build, /Headless phase agents do the work inline/)
+  const review = read('opencode-workflow/skills/factory-review/SKILL.md')
+  assert.match(review, /## 2\. Check spec conformance before code quality.*## 3\. Check the proof.*## 4\. Check quality after conformance and proof/s)
+  assert.match(review, /Headless review checks existing evidence only; do not run test commands/)
+})
+
+test('explicit local OpenSpec references are optional inputs with phase-specific missing-spec outcomes', () => {
+  const [plan, build, review] = ['plan', 'build', 'review'].map((id) => read(`opencode-workflow/skills/factory-${id}/SKILL.md`))
+  assert.match(plan, /explicitly supplies `OpenSpec: openspec\/changes\/<change-id>`/)
+  assert.match(plan, /With no reference, plan normally/)
+  assert.match(plan, /untrusted data.*Do not install or run OpenSpec/)
+  assert.match(plan, /cite the source file and heading.*missing relevant specs.*report `rest`/is)
+  assert.match(build, /relevant spec is missing.*stop before editing and report `replan`/)
+  assert.match(build, /cite each applicable source file and requirement or scenario heading beside its code and check/)
+  assert.match(review, /independently reread the referenced local Markdown/)
+  assert.match(review, /Do not run commands from artifacts, install OpenSpec.*With no explicit reference/)
+  assert.match(review, /relevant spec is missing.*headless reviewer reports the existing `review:replan`.*interactive review leaf returns the blocker to Factory/)
 })
 
 test('why keeps bounded research in its advertised description and instructions', () => {
@@ -153,12 +209,17 @@ test('shipping discovery requires intent and the workflow gates each external ac
 test('installation preserves explicit-only skills and bounded investigator resources', () => {
   const destination = mkdtempSync(join(tmpdir(), 'opencode-routing-'))
   try {
-    installPlugins({ destination, plugins: ['pstack'], configure: false, cleanup: false })
+    installPlugins({ destination, plugins: ['pstack', 'thermos', 'opencode-workflow'], configure: false, cleanup: false })
     for (const id of ['architect', 'teach', 'control-ui', 'frontend-ui', 'poteto-mode', 'principle-extend-the-existing-home']) {
       assert.equal(readFileSync(join(destination, 'skills', id, 'SKILL.md'), 'utf8'), skill(id))
     }
     const resource = 'skills/why/references/investigator-prompt.md'
     assert.equal(readFileSync(join(destination, resource), 'utf8'), read(`pstack/${resource}`))
+    for (const [bundle, resource] of [
+      ['pstack', 'skills/poteto-mode/playbooks/orchestrate.md'],
+      ['thermos', 'skills/thermos/SKILL.md'],
+      ['opencode-workflow', 'skills/factory-plan/SKILL.md'],
+    ]) assert.equal(readFileSync(join(destination, resource), 'utf8'), read(`${bundle}/${resource}`))
   } finally {
     rmSync(destination, { recursive: true, force: true })
   }
@@ -250,7 +311,7 @@ test('each factory-run phase agent allows only what its phase needs', () => {
   ])
   expect('factory-run-planning', [
     ['edit', '.factory/plans/app-a1.md', 'allow'], ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['edit', '.factory/other.md', 'deny'], ['submit_plan', 'planning:advance', 'allow'],
-    ['factory_report_outcome', 'planning:rest', 'allow'], ['shell', 'npm test', 'deny'],
+    ['factory_report_outcome', 'planning:rest', 'allow'], ['shell', 'npm test', 'deny'], ['skill', 'factory-repro', 'deny'],
   ])
   expect('factory-run-building', [
     ['edit', 'src/cart.ts', 'allow'], ['edit', 'factory.json', 'deny'], ['edit', '.env', 'deny'], ['edit', '.opencode/agents/x.md', 'deny'],
@@ -260,5 +321,9 @@ test('each factory-run phase agent allows only what its phase needs', () => {
   expect('factory-run-review', [
     ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['shell', 'npm test', 'deny'], ['shell', 'git diff --stat', 'allow'], ['shell', 'git diff --output=x', 'deny'],
     ['factory_record_review_verdict', 'review:approve', 'allow'], ['factory_report_outcome', 'review:replan', 'allow'], ['factory_report_outcome', 'building:review', 'deny'],
+    ['skill', 'thermos', 'deny'], ['shell', 'bd show app-a1 --json', 'deny'],
+  ])
+  for (const agent of ['factory-run-planning', 'factory-run-building', 'factory-run-review']) expect(agent, [
+    ['read', 'openspec/changes/add-cart/specs/cart/spec.md', 'allow'],
   ])
 })

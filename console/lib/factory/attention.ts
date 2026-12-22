@@ -5,14 +5,14 @@ import type {
   RunHealth,
 } from "opencode-factory/api";
 
-import { epicHasActiveRun } from "./epic";
+import { epicHasActiveRun, epicOfIssue } from "./epic";
 
 /**
  * What needs a person, in the order to look at it. One pure function: the Now
  * screen, the tab badge, and notifications all read it. Runs may carry the
  * optional `permission` and `retry` activity fields; nothing here needs them.
  */
-export type AttentionKind =
+type ExistingKind =
   | "permission"
   | "stuck"
   | "epic-stopped"
@@ -21,6 +21,8 @@ export type AttentionKind =
   | "hold-approval"
   | "ship"
   | "hold-retry";
+
+export type AttentionKind = ExistingKind | "phase-wait";
 
 /** Lower comes first. A retry hold is last: Factory clears it itself. */
 const ORDER: Record<AttentionKind, number> = {
@@ -31,24 +33,37 @@ const ORDER: Record<AttentionKind, number> = {
   "hold-failure": 4,
   "hold-approval": 5,
   ship: 6,
-  "hold-retry": 7,
+  "phase-wait": 7,
+  "hold-retry": 8,
 };
 
-export interface AttentionItem {
+type PhaseWait = NonNullable<BoardResponse["attention"]>[number];
+
+interface AttentionRow {
   /** Stable key, unique across kinds. */
   id: string;
-  kind: AttentionKind;
   issue?: string;
   epic?: string;
-  /** One line. Text from runs, holds, and checks is untrusted: render it as text. */
-  reason: string;
   /** ISO time the item began waiting, when known. */
   since?: string;
   href: string;
 }
 
+export type AttentionItem = AttentionRow &
+  (
+    | {
+        kind: ExistingKind;
+        /** Text from runs, holds, and checks is untrusted: render it as text. */
+        reason: string;
+      }
+    | ({ kind: "phase-wait" } & Pick<
+        PhaseWait,
+        "issue" | "phase" | "reason" | "action" | "cause" | "runId"
+      >)
+  );
+
 export interface AttentionInput {
-  board?: Pick<BoardResponse, "approvals"> | undefined;
+  board?: Pick<BoardResponse, "approvals" | "attention"> | undefined;
   runs?: readonly RunHealth[] | undefined;
   epics?: readonly EpicSummary[] | undefined;
   /** `autoApprove` in the committed config: Factory decides approvals and fixes pull requests itself. */
@@ -114,7 +129,7 @@ function approvalItems(approvals: BoardResponse["approvals"]): AttentionItem[] {
     });
 }
 
-function holdKind(child: ChildState): AttentionKind {
+function holdKind(child: ChildState): ExistingKind {
   if (child.holdRetry) return "hold-retry";
   return child.holdKind === "approval" ? "hold-approval" : "hold-failure";
 }
@@ -194,23 +209,89 @@ function epicItems(
 }
 
 /** Ranked attention items. Same input gives the same output; ties break by wait time, then id. */
-export function rankAttention(input: AttentionInput): AttentionItem[] {
+export function rankAttention(
+  input: AttentionInput,
+  nowMs = Date.now(),
+): AttentionItem[] {
+  const runs = input.runs ?? [];
   const items = [
-    ...runItems(input.runs ?? []),
-    ...epicItems(
-      input.epics ?? [],
-      input.autoApprove ?? false,
-      input.runs ?? [],
-    ),
+    ...runItems(runs),
+    ...epicItems(input.epics ?? [], input.autoApprove ?? false, runs),
     ...approvalItems(input.board?.approvals ?? []),
   ];
+  const waits = input.board?.attention ?? [];
+  if (waits.length > 0) {
+    // The queries refresh independently. Prefer existing rows and suppress waits while a run is active.
+    const covered = new Set(runs.map((run) => run.issue));
+    const genericHolds = new Map<string, number>();
+    items.forEach((item, index) => {
+      const key = item.issue ?? item.epic;
+      // Legacy Auto records have no typed retry-limit hold; match only the scheduler's generic copy.
+      if (
+        item.issue &&
+        item.kind === "hold-failure" &&
+        /^\d+ (building|review) run\(s\) ended without an outcome; see factory status for logs\.$/.test(
+          item.reason,
+        )
+      ) {
+        genericHolds.set(item.issue, index);
+      } else if (key) {
+        covered.add(key);
+      }
+    });
+    const epicByIssue = epicOfIssue(input.epics);
+    for (const {
+      issue,
+      phase,
+      reason,
+      action,
+      cause,
+      retryAt,
+      runId,
+    } of waits) {
+      if (covered.has(issue)) continue;
+      if (reason === "backoff" && !(retryAt && Date.parse(retryAt) > nowMs))
+        continue;
+      const index = genericHolds.get(issue);
+      const hold = index === undefined ? undefined : items[index];
+      if (hold && (action !== "inspect-epic" || reason === "backoff")) continue;
+      const epic =
+        action === "inspect-epic"
+          ? (hold?.epic ?? epicByIssue.get(issue))
+          : undefined;
+      // Only use evidence selected by the server; do not infer it from run history or session text.
+      const row: AttentionItem = {
+        id: hold?.id ?? `phase-wait:${issue}`,
+        kind: "phase-wait",
+        issue,
+        phase,
+        reason,
+        action,
+        ...(hold ? { epic: hold.epic, since: hold.since } : {}),
+        ...(cause ? { cause } : {}),
+        ...(runId ? { runId } : {}),
+        href: epic ? epicHref(epic) : runId ? runHref(runId) : issueHref(issue),
+      };
+      if (index === undefined) items.push(row);
+      else items[index] = row;
+      covered.add(issue);
+    }
+  }
   return items.sort(
     (a, b) =>
-      ORDER[a.kind] - ORDER[b.kind] ||
+      priority(a) - priority(b) ||
       // Oldest wait first; an item with no time sorts after the ones that have one.
       time(a.since) - time(b.since) ||
       a.id.localeCompare(b.id),
   );
+}
+
+function priority(item: AttentionItem): number {
+  if (item.kind === "phase-wait") {
+    if (item.reason === "backoff") return ORDER["hold-retry"];
+    if (item.epic) return ORDER["hold-failure"];
+  }
+  return ORDER[item.kind];
 }
 
 /** How long an item has waited, in whole seconds, or undefined without a start time. */

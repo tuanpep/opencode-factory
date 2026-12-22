@@ -29,7 +29,7 @@ import { OpenEpics } from "./open-epics";
 export function FlowScreen() {
   const t = useTranslations("Flow");
   const [params, setParams] = useQueryStates(flowSearchParams);
-  const board = useBoard();
+  const board = useBoard("unscoped");
   const epics = useEpics();
   const active = useActiveRuns();
   const [cfdOpen, setCfdOpen] = useState(false);

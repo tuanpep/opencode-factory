@@ -10,6 +10,11 @@
     "holdFailure": "Đang giữ: {detail}",
     "holdApproval": "Đang giữ chờ duyệt: {detail}",
     "holdRetry": "Đang giữ, Factory sẽ thử lại: {detail}",
+    "tampered": "{phase}: tạm dừng do vấn đề về tính toàn vẹn. {action, select, epic {Kiểm tra epic.} other {Kiểm tra trước khi thử lại.}}",
+    "retryLimit": "{phase}: đã hết lượt thử lại. {cause, select, timeout {Lượt chạy chính đã quá thời gian. } interrupted {Lượt chạy chính bị gián đoạn. } transient {Lượt chạy chính gặp lỗi tạm thời. } unknown {Chưa rõ nguyên nhân lỗi của lượt chạy chính. } other {}}{action, select, epic {Kiểm tra epic.} retry {Khắc phục nguyên nhân rồi thử lại từ terminal.} other {Kiểm tra lỗi.}}",
+    "backoff": "{phase}: {cause, select, interrupted {Lượt chạy chính bị gián đoạn.} other {Lượt chạy chính gặp lỗi tạm thời.}} Đang chờ trước khi thử lại.",
+    "primaryEvidence": "Lượt chạy chính",
+    "primaryEvidenceFor": "Lượt chạy chính của {issue}",
     "ship": "Pull request của {epic}: {failing, select, yes {kiểm tra thất bại{checks, select, none {} other {: {checks}}}. } other {}}{conflict, select, yes {Xung đột với nhánh gốc. } other {}}{base, select, yes {Lỗi sau khi gộp nhánh gốc.} other {}}"
   },
   "tile": {

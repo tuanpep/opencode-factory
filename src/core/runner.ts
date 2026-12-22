@@ -5,16 +5,17 @@ import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path
 import { fileURLToPath } from 'node:url'
 import { isIssueID, readBeadsIssue } from './beads.ts'
 import { BOARD, phaseOf } from './board.ts'
-import { readFactoryConfig, type FactoryConfig, type Runner } from './config.ts'
+import { readFactoryConfig, resolvePhaseLimit, type FactoryConfig, type Runner } from './config.ts'
 import { appendChained } from './chain.ts'
 import { startRunChannel, type RunChannel } from './channel.ts'
 import { git as runGit } from './git.ts'
 import { STATUS_ARGS } from './intake.ts'
-import { killProcessGroup, spawnGroup } from './process.ts'
+import { killProcessGroup, spawnGroup, type SpawnResult } from './process.ts'
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity, type RunActivity } from './activity.ts'
 import { createSessionLog } from './session-log.ts'
 import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
 import { phaseEnvironment } from './run-env.ts'
+import { runShadowReview, type shadowModel } from './runner-shadow.ts'
 import { approverDir } from './approver.ts'
 import { holdoutReach, resolveHoldoutPath } from './holdout.ts'
 import { containerArgs, containerEnvNames, decideContainer, probeContainer, wrapContainer, CONTAINER_CONFIG_HOME, type ContainerProbe } from './container.ts'
@@ -71,6 +72,13 @@ export function cliCommand(): string {
 }
 
 const quote = (text: string) => text.split(/\r?\n/).map((line) => `> ${line}`).join('\n')
+
+function engineeringPrinciples(): string {
+  const workflow = readFileSync(join(PACKAGE_ROOT, 'opencode-workflow', 'WORKFLOW.md'), 'utf8')
+  const section = workflow.split(/(?=^## )/m).find((part) => /^## Engineering principles\r?\n/.test(part))
+  if (!section) throw new Error('Missing Engineering principles in WORKFLOW.md')
+  return section.trim()
+}
 
 function skillSection(skills: readonly string[]): string {
   const primary = skills[0]
@@ -166,6 +174,8 @@ ${outcomes}
 
 ${ending}
 ${history ? `\n## Recent Factory events for this issue\n\n${history}\n` : ''}
+${engineeringPrinciples()}
+
 ${skillSection(skills)}
 `
 }
@@ -207,6 +217,8 @@ export interface ActiveRun {
   issue: string
   phase: string
   startedAt: string
+  /** Null until the primary starts; absent on active markers written by earlier versions. */
+  primaryStartedAt?: string | null
   log: string
   workdir: string
   pid: number
@@ -268,7 +280,13 @@ export function isTransientRun(run: RunRecord): boolean {
   return run.transient === true || run.interrupted === true || TRANSIENT_ERROR.test(run.error ?? '')
 }
 
-function phaseRuns(issue: string, phase: string, { events, runs }: Required<History>): RunRecord[] {
+export function failureCause(run: RunRecord | undefined): 'timeout' | 'interrupted' | 'transient' | 'unknown' {
+  if (run?.timedOut) return 'timeout'
+  if (run?.interrupted) return 'interrupted'
+  return run && isTransientRun(run) ? 'transient' : 'unknown'
+}
+
+export function phaseRuns(issue: string, phase: string, { events, runs }: Required<History>): RunRecord[] {
   const entered = events.filter((event) => event.issue === issue && event.to === phase).map((event) => event.at ?? '').sort().at(-1) ?? ''
   return runs.filter((run) => run.issue === issue && run.phase === phase && run.startedAt >= entered)
 }
@@ -354,6 +372,11 @@ export function recoverOrphanRuns(directory: string, { now = () => new Date(), k
     }
     // Its PID may belong to another program by now: kill only a process that is still this run's runner.
     if (Number.isInteger(active.childPid) && (active.childPid as number) > 0 && isRunner(active.childPid as number, active.id, active.startedAt)) kill(active.childPid as number)
+    // Startup and advisory work are not primary attempts, even if Factory dies during them.
+    if (active.primaryStartedAt === null) {
+      rmSync(claimed, { force: true })
+      continue
+    }
     const last = readFactoryEvents(directory).filter((event) => event.session === active.id && event.issue === active.issue && event.phase === active.phase).at(-1)
     const result: RunResult = last ? (last.status === 'pending' ? 'pending-approval' : 'moved') : 'no-outcome'
     const endedAt = now().toISOString()
@@ -409,6 +432,7 @@ export interface RunnerInvocation extends Slots {
 
 export interface RunnerResult {
   exit: number | null
+  signal?: SpawnResult['signal']
   timedOut: boolean
   error?: string
   /** The OpenCode session the run used, for the session runner. */
@@ -439,7 +463,7 @@ export async function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath
   if (native && process.platform === 'win32' && !wrap && !sandboxArgs && command[0] === 'opencode') {
     command[0] = windowsOpenCode(env)
   }
-  const { exit, timedOut, error } = await spawnGroup(wrapLimits(limitPrefix, wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command), {
+  const { exit, signal, timedOut, error } = await spawnGroup(wrapLimits(limitPrefix, wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command), {
     cwd: slots.directory,
     env,
     timeoutSeconds,
@@ -456,7 +480,7 @@ export async function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath
   events?.end()
   live?.flush()
   const session = events?.session()
-  return { exit, timedOut, ...(error === undefined ? {} : { error }), ...(session ? { session } : {}), ...(live ? { activity: live.current() } : {}) }
+  return { exit, timedOut, ...(signal ? { signal } : {}), ...(error === undefined ? {} : { error }), ...(session ? { session } : {}), ...(live ? { activity: live.current() } : {}) }
 }
 
 export interface RunPhaseOverrides {
@@ -474,6 +498,8 @@ export interface RunPhaseOverrides {
   limiterProbe?: () => LimiterProbe
   /** Tests replace the per-run store seed; it returns a warning, or undefined when the credentials were copied. */
   seedStore?: typeof seedStore
+  /** Tests replace the offline OpenCode agent inspection. */
+  shadowModel?: typeof shadowModel
 }
 
 export interface RunPhaseOptions {
@@ -570,7 +596,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     mkdirSync(runs, { recursive: true })
     writeFileSync(promptFile, prompt)
     writeFileSync(logPath, '')
-    const active: ActiveRun = { id, issue: issueID, phase, startedAt, log: logPath, workdir, pid: process.pid }
+    const active: ActiveRun = { id, issue: issueID, phase, startedAt, primaryStartedAt: null, log: logPath, workdir, pid: process.pid }
     writeFileSync(activePath(directory, issueID), JSON.stringify(active))
     let current: ActiveRun = active
     const updateActive = (change: Partial<ActiveRun>) => {
@@ -600,6 +626,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     }
     if (limits.warning) appendFileSync(logPath, `factory: ${limits.warning}\n`)
     let sandboxArgs: string[] | undefined
+    let bwrap: Parameters<typeof bwrapArgs>[0] | undefined
     let wrap: RunnerInvocation['wrap']
     const ownBranch = currentBranchRef(workdir)
     let store: string | undefined
@@ -649,26 +676,42 @@ export async function runPhase(directory: string, issueID: string, { overrides =
         })
         const engine = container.engine
         wrap = (command) => wrapContainer(engine, args, command)
-      } else sandboxArgs = bwrapArgs({
-        worktree: resolve(workdir), gitCommonDir, gitDir, branch: ownBranch, home,
-        ...(channel && process.platform !== 'win32' ? { channelDir: dirname(channel.socketPath) } : {}),
-        ...(store ? { store, dataDir } : {}),
-        configDir: runEnv.OPENCODE_CONFIG_DIR || join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode'),
-        cacheDir: join(xdg('XDG_CACHE_HOME', '.cache'), 'opencode'),
-        holdout, approverDir: approverDir(env),
-        readOnly: [...sandboxReadOnlyPaths({ env: runEnv, home, packageRoot: PACKAGE_ROOT, program: runner.command[0] as string }), ...config.sandbox.readOnly],
-        readWrite: config.sandbox.readWrite,
-      })
+      } else {
+        bwrap = {
+          worktree: resolve(workdir), gitCommonDir, gitDir, branch: ownBranch, home,
+          ...(channel && process.platform !== 'win32' ? { channelDir: dirname(channel.socketPath) } : {}),
+          ...(store ? { store, dataDir } : {}),
+          configDir: runEnv.OPENCODE_CONFIG_DIR || join(xdg('XDG_CONFIG_HOME', '.config'), 'opencode'),
+          cacheDir: join(xdg('XDG_CACHE_HOME', '.cache'), 'opencode'),
+          holdout, approverDir: approverDir(env),
+          readOnly: [...sandboxReadOnlyPaths({ env: runEnv, home, packageRoot: PACKAGE_ROOT, program: runner.command[0] as string }), ...config.sandbox.readOnly],
+          readWrite: config.sandbox.readWrite,
+        }
+        sandboxArgs = bwrapArgs(bwrap)
+      }
     }
     const before = snapshotFactoryState(directory)
     const refsBefore = snapshotRefs(directory)
-    const result = await (overrides.spawn ?? spawnRunner)(runner, {
-      prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: config.phaseTimeoutSeconds, logPath,
+    const invocation: RunnerInvocation = {
+      prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: resolvePhaseLimit(config, phase, 'phaseTimeoutSeconds'), logPath,
       eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
       ...(sandboxArgs ? { sandboxArgs } : {}),
       ...(wrap ? { wrap } : {}),
       ...(limits.prefix ? { limitPrefix: limits.prefix } : {}),
-    })
+    }
+    const spawn = overrides.spawn ?? spawnRunner
+    if (config.shadowReview && phase === 'review' && extraEnv.FACTORY_EPIC) {
+      if (runner.host === 'opencode' && bwrap) {
+        await runShadowReview({ invocation, issue, projectDirectory: directory, epic: extraEnv.FACTORY_EPIC, bwrap, operatorEnv: env, spawn,
+          ...(overrides.seedStore ? { seed: overrides.seedStore } : {}),
+          ...(overrides.shadowModel ? { model: overrides.shadowModel } : {}),
+        })
+        // Neither the operator's live session nor the primary record should point at the advisory session.
+        updateActive({ childPid: undefined })
+      } else appendFileSync(logPath, 'factory: shadow review requires the native OpenCode runner and an active bwrap sandbox; skipped.\n')
+    }
+    updateActive({ primaryStartedAt: now().toISOString() })
+    const result = await spawn(runner, invocation)
     const used: RunRecord['sandbox'] = container.mode === 'container' ? 'container' : 'none'
     const why = config.sandbox.mode === 'container' ? container.reason : sandbox.reason
     const sandboxFields: Pick<RunRecord, 'sandbox' | 'sandboxNote'> = config.sandbox.mode === 'bwrap' || config.sandbox.mode === 'container'
@@ -704,9 +747,11 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     const reported = readFactoryEvents(directory).filter((event) => event.session === id && event.issue === issueID && event.phase === phase)
     const last = reported.at(-1)
     const outcome: RunResult = last ? (last.status === 'pending' ? 'pending-approval' : 'moved') : 'no-outcome'
+    const interrupted = outcome === 'no-outcome' && !result.timedOut && Boolean(result.signal)
     const run: RunRecord = {
       id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(),
       exit: result.exit, timedOut: result.timedOut,
+      ...(interrupted ? { interrupted: true } : {}),
       ...(result.error ?? sessionError ? { error: result.error ?? sessionError } : {}),
       result: outcome,
       ...(last ? { outcome: last.outcome, to: last.to } : {}),
@@ -722,7 +767,9 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     if (outcome === 'no-outcome') {
       appendFactoryEvent(directory, {
         at: run.endedAt, issue: issueID, session: id, agent: 'runner', source: 'runner', phase, outcome: 'no-outcome',
-        reason: result.timedOut ? 'The run timed out without reporting an outcome.' : `The runner exited (${result.error ?? `exit ${result.exit}`}${sessionError && sessionError !== result.error ? `; session error: ${sessionError}` : ''}) without reporting an outcome.`,
+        reason: result.timedOut ? 'The run timed out without reporting an outcome.'
+          : interrupted ? `The runner was interrupted (${result.signal}) without reporting an outcome.`
+          : `The runner exited (${result.error ?? `exit ${result.exit}`}${sessionError && sessionError !== result.error ? `; session error: ${sessionError}` : ''}) without reporting an outcome.`,
       })
     }
     return run

@@ -7,6 +7,8 @@ description: "Use for /how or a question about how a subsystem runs. Not a pre-e
 
 Explore the codebase to answer "how does X work?" questions. Produce clear architectural explanations at the level of a senior engineer onboarding onto a subsystem. Enough to build a working mental model, not annotated source code.
 
+Only interactive Factory may dispatch. A leaf or headless phase reads and explains its assigned slice inline; when asked to critique, apply the rubric inline and state the limits.
+
 Two modes:
 
 1. **Explain** (default). Explore the codebase and produce a clear explanation
@@ -42,10 +44,7 @@ Decompose the question into at most two parallel exploration angles, each a dist
 
 The right decomposition depends on the question. Two explorers is the cap. If the question is one slice, use one explorer or stay in this session. Do not add a third or fourth explorer for completeness. Do not spawn an explainer after them.
 
-Spawn all explorers in a single message:
-
-- `subagent_type`: `research` on OpenCode, or the host's configured research agent elsewhere
-- `readonly`: `true`
+Factory may brief up to two parallel read-only `@research` leaves within its child caps.
 
 Each explorer gets the same base prompt from `references/explorer-prompt.md` plus a specific exploration angle naming its slice. Each explorer should:
 - Start broad: Glob for relevant directories, Grep for key types/interfaces/class names
@@ -96,11 +95,7 @@ Run the full explain flow above (Steps 1-4). You must understand the architectur
 
 ### Step 2. Spawn Critics
 
-After the explanation is complete, spawn the configured architectural critics in one message. On OpenCode, use `research` for a normal read-only critique and `expert` only where the risk warrants a judgment.
-
-For each critic:
-- `subagent_type`: `research` or `expert` on OpenCode, chosen by risk. Use the configured critic model on hosts that support per-Task model selection.
-- `readonly`: `true`
+After the explanation is complete, Factory may route a read-only critique to `@research` or a high-risk judgment to `@expert` under its normal rules. Otherwise critique inline.
 
 Read `references/critic-prompt.md` for the prompt template. Each critic gets:
 1. The explanation from Step 1 (so they don't re-explore)

@@ -16,6 +16,9 @@ export const RUNNER_PRESETS = {
     },
 };
 const PLACEHOLDERS = ['{prompt}', '{promptFile}'];
+export function resolvePhaseLimit(config, phase, key) {
+    return (phase ? config.phaseLimits?.[phase]?.[key] : undefined) ?? config[key];
+}
 // Changes that wait for a person before `factory auto` merges them: lockfiles, CI, migrations, auth, the Factory
 // config itself. A project replaces the list with `guardedPaths`.
 export const DEFAULT_GUARDED_PATHS = [
@@ -42,10 +45,17 @@ const envNames = (path, name) => {
     const error = `${path} ${name} must list variable names to pass through.`;
     return orDefault(z.array(z.string({ error }).regex(/^[A-Za-z_][A-Za-z0-9_]*$/, { error }), { error }), []);
 };
-const integer = (path, name, min, max, fallback) => {
+const boundedInteger = (path, name, min, max) => {
     const error = `${path} ${name} must be an integer from ${min} to ${max}.`;
-    return orDefault(z.number({ error }).int({ error }).min(min, { error }).max(max, { error }), fallback);
+    return z.number({ error }).int({ error }).min(min, { error }).max(max, { error });
 };
+const integer = (path, name, min, max, fallback) => orDefault(boundedInteger(path, name, min, max), fallback);
+function phaseLimitsSchema(path, name) {
+    return {
+        maxAttempts: boundedInteger(path, `${name}maxAttempts`, 1, 10),
+        phaseTimeoutSeconds: boundedInteger(path, `${name}phaseTimeoutSeconds`, 60, 86400),
+    };
+}
 /** Throws the first problem zod found, as a plain Error with the schema's message. */
 function parseWith(schema, value) {
     const result = schema.safeParse(value);
@@ -161,14 +171,25 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
     const test = argv(path, 'test').refine((parts) => parts.filter((part) => part.includes('{test}')).length === 1, {
         error: `${path} test must contain {test} exactly once, where the test file path goes.`,
     });
+    const globalPhaseLimits = phaseLimitsSchema(path, '');
+    const override = (phase) => {
+        const name = `phaseLimits.${phase}`;
+        const limits = phaseLimitsSchema(path, `${name}.`);
+        return z.strictObject({ maxAttempts: limits.maxAttempts.optional(), phaseTimeoutSeconds: limits.phaseTimeoutSeconds.optional() }, {
+            error: `${path} ${name} must be an object with optional maxAttempts and phaseTimeoutSeconds.`,
+        }).optional();
+    };
     const schema = z.object({
         test: requireTest ? test : test.optional(),
         setup: argv(path, 'setup').optional(),
         timeoutSeconds: integer(path, 'timeoutSeconds', 1, 3600, 600),
         env: envNames(path, 'env'),
         concurrency: integer(path, 'concurrency', 1, 8, 1),
-        maxAttempts: integer(path, 'maxAttempts', 1, 10, 2),
-        phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
+        maxAttempts: orDefault(globalPhaseLimits.maxAttempts, 2),
+        phaseTimeoutSeconds: orDefault(globalPhaseLimits.phaseTimeoutSeconds, 3600),
+        phaseLimits: z.strictObject({ triage: override('triage'), planning: override('planning'), building: override('building'), review: override('review') }, {
+            error: `${path} phaseLimits must be an object keyed by triage, planning, building, or review.`,
+        }).optional(),
         runEnv: orDefault(z.enum(['scrub', 'allowlist'], { error: `${path} runEnv must be "scrub" or "allowlist".` }), 'scrub'),
         integrate: argv(path, 'integrate').optional(),
         holdout: z.object({
@@ -182,11 +203,13 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
         autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
         qualification: orDefault(z.enum(['off', 'shadow', 'enforce'], { error: `${path} qualification must be off, shadow or enforce.` }), 'off'),
+        shadowReview: orDefault(z.boolean({ error: `${path} shadowReview must be true or false.` }), false),
         guardedPaths: orDefault(z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }), DEFAULT_GUARDED_PATHS),
         hardGuardedPaths: orDefault(z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }), []).transform((entries) => resolveHardGuardedPaths(entries)),
     });
-    const parsed = parseWith(schema, config);
-    return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
+    const { phaseLimits, shadowReview, ...parsed } = parseWith(schema, config);
+    // Do not change approval fingerprints for projects that do not opt in.
+    return { path, ...parsed, ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
 }
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });

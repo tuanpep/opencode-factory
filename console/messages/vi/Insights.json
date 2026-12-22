@@ -54,6 +54,20 @@
     "waitTotal": "Tổng thời gian chờ",
     "pending": "{count} lần duyệt đang chờ"
   },
+  "recovery": {
+    "title": "Phục hồi sau lỗi",
+    "scope": "Đo khoảng cách giữa thời điểm kết thúc của hai lượt chạy: lượt thất bại đầu tiên và lượt chạy chính tiếp theo báo kết quả trong cùng lần vào giai đoạn. Chỉ tính đợt lỗi bắt đầu trong khoảng đã chọn, không đo thời gian làm việc của con người.",
+    "names": {
+      "integrity": "Vi phạm tính toàn vẹn",
+      "interrupted": "Bị gián đoạn",
+      "timeout": "Hết thời gian",
+      "transient": "Lỗi tạm thời",
+      "unknown": "Chưa rõ nguyên nhân"
+    },
+    "counts": "{cause}: {recovered, number} lượt đã phục hồi, {unresolved, number} lượt chưa phục hồi",
+    "timing": "Tổng {total}, trung vị {p50}, p90 {p90}",
+    "incomplete": "{count, number} lượt chạy không đủ dữ liệu"
+  },
   "tools": {
     "title": "Lỗi công cụ",
     "rate": "Tỉ lệ lỗi",

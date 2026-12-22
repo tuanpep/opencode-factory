@@ -17,6 +17,14 @@ Every model call resends the whole context, so calls cost more than commands. Is
 
 When the owning module is not obvious, follow **principle-extend-the-existing-home**. A new project, package, or top-level module has no home yet. Stop. Run `/architect` and write no module files until that skill has written its Practice section.
 
+## Engineering principles
+
+- **KISS and YAGNI:** Choose the simplest safe change that meets today's request. Omit speculative options, layers and dependencies.
+- **DRY:** Share decisions that must agree. Keep independently changing policies separate, even when the code looks alike.
+- **Least privilege:** Use only the authority needed. When permissions change, check an allowed action and a forbidden one.
+- **Idempotency:** Before retrying a write, check whether it took effect. If uncertain, stop and report. Never reuse approval for changed intent.
+- **End-to-end verification:** Match proof to the final candidate and requested outcome. Flag stale evidence. In review, explain the consequence; optional simplifications are not blockers.
+
 ## Compact evidence
 
 Before handing off, check that the work serves the requested purpose, is correct to the extent claimed, has evidence for that claim, stays proportionate, and is usable by the recipient. Fix material gaps within scope or say what remains unchecked, why, and what would resolve it. A clear handoff does not make incomplete work complete. Use the checks already required by the route; this is not a separate phase or report.

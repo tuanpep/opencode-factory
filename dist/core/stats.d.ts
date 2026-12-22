@@ -1,3 +1,4 @@
+import { failureCause } from './runner.ts';
 import type { Approval, FactoryEvent, RunRecord } from './types.ts';
 export type StatsBy = 'phase' | 'day';
 export interface StatsInput {
@@ -72,6 +73,18 @@ export interface Stats {
         needsRework: number;
         unverified: number;
         blocked: number;
+    };
+    /** Episodes whose first failed primary run ended in range. Not approval wait or human effort. */
+    recovery?: {
+        byCause: {
+            cause: 'integrity' | ReturnType<typeof failureCause>;
+            unresolved: number;
+            recoverySeconds: Percentiles & {
+                totalSeconds: number;
+            };
+        }[];
+        /** Distinct runs with unusable recovery evidence, not a count of unresolved episodes. */
+        incompleteRuns: number;
     };
     /** Observed process signals, not production deployment or inferred defect counts. */
     diagnostics?: {

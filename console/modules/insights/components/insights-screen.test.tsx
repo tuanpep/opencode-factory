@@ -20,7 +20,7 @@ const routes = {
 const panel = (id: string) =>
   within(document.querySelector(`[data-panel="${id}"]`) as HTMLElement);
 
-test("renders the existing panels without proof counts from an older server", async () => {
+test("renders the existing panels without proof or recovery counts from an older server", async () => {
   mockFactory(routes);
   render(<InsightsScreen />);
   await screen.findByRole("region", { name: "Cost and tokens" });
@@ -36,6 +36,9 @@ test("renders the existing panels without proof counts from an older server", as
     expect(screen.getByRole("region", { name })).toBeInTheDocument();
   expect(
     screen.queryByRole("region", { name: "Bug fix proof checks" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Operational recovery" }),
   ).not.toBeInTheDocument();
 
   const cost = panel("cost");
@@ -163,4 +166,66 @@ test("localizes proof counts and distinguishes zero blocks from missing data", a
   expect(proof).toHaveTextContent(
     "Trong số này, 0 lượt đã chặn việc chuyển sang review. Chế độ shadow vẫn ghi nhận kết quả nhưng không chặn.",
   );
+});
+
+test("localizes operational recovery and separates unresolved episodes from incomplete runs", async () => {
+  mockFactory({
+    ...routes,
+    "stats?since=7d&by=phase": {
+      ...statsByPhase,
+      recovery: {
+        incompleteRuns: 1234,
+        byCause: [
+          {
+            cause: "timeout",
+            unresolved: 1,
+            recoverySeconds: {
+              count: 2,
+              totalSeconds: 540,
+              p50: 120,
+              p90: 420,
+            },
+          },
+          {
+            cause: "integrity",
+            unresolved: 3,
+            recoverySeconds: {
+              count: 0,
+              totalSeconds: 0,
+              p50: null,
+              p90: null,
+            },
+          },
+        ],
+      },
+    },
+  });
+  render(<InsightsScreen />, { locale: "vi" });
+  const recovery = await screen.findByRole("region", {
+    name: "Phục hồi sau lỗi",
+  });
+  expect(recovery).toHaveTextContent(
+    "Hết thời gian: 2 lượt đã phục hồi, 1 lượt chưa phục hồi",
+  );
+  expect(recovery).toHaveTextContent("Tổng 9m 0s, trung vị 2m 0s, p90 7m 0s");
+  expect(recovery).toHaveTextContent(
+    "Vi phạm tính toàn vẹn: 0 lượt đã phục hồi, 3 lượt chưa phục hồi",
+  );
+  expect(recovery).toHaveTextContent("1.234 lượt chạy không đủ dữ liệu");
+  expect(recovery).not.toHaveTextContent("Tổng 0s");
+});
+
+test("shows incomplete recovery evidence even without chartable runs", async () => {
+  mockFactory({
+    "stats?since=7d&by=phase": {
+      ...statsEmpty,
+      recovery: { incompleteRuns: 2, byCause: [] },
+    },
+    "stats?since=7d&by=day": { ...statsEmpty, by: "day" },
+  });
+  render(<InsightsScreen />);
+  expect(
+    await screen.findByRole("region", { name: "Operational recovery" }),
+  ).toHaveTextContent("2 runs with incomplete evidence");
+  expect(screen.getByText("No runs in this range.")).toBeInTheDocument();
 });

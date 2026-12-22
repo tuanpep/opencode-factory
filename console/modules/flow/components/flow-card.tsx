@@ -29,6 +29,15 @@ export function FlowCard({
 }) {
   const t = useTranslations("Flow");
   const limits = useLimits();
+  const { phase } = card;
+  const phaseLimit =
+    phase === "triage" ||
+    phase === "planning" ||
+    phase === "building" ||
+    phase === "review"
+      ? limits?.phaseLimits?.[phase]?.maxAttempts
+      : undefined;
+  const maxAttempts = phaseLimit ?? limits?.maxAttempts;
   const pendingApproval = card.approvals.find(
     (approval) => approval.status === "pending",
   );
@@ -66,10 +75,10 @@ export function FlowCard({
           {showResult && <StatusBadge status={lastResult} />}
           {card.attempts > 0 && (
             <VariantBadge variant={attemptsVariant(card.attempts)}>
-              {limits
+              {maxAttempts !== undefined
                 ? t("attemptsOf", {
                     count: card.attempts,
-                    max: limits.maxAttempts,
+                    max: maxAttempts,
                   })
                 : t("attempts", { count: card.attempts })}
             </VariantBadge>

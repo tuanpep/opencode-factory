@@ -1,5 +1,6 @@
 import type {
   Approval,
+  BoardResponse,
   ChildState,
   EpicSummary,
   RunHealth,
@@ -117,6 +118,165 @@ describe("rankAttention", () => {
         board: { approvals: [] },
       }),
     ).toEqual([]);
+  });
+
+  it("keeps existing waits first and adds one phase wait per uncovered issue", () => {
+    const attention = [
+      ...[
+        "bd-perm",
+        "bd-stuck",
+        "bd-active",
+        "bd-approval",
+        "bd-held",
+        "bd-new",
+        "bd-new",
+      ].map((issue): NonNullable<BoardResponse["attention"]>[number] => ({
+        issue,
+        phase: "building",
+        reason: "retry-limit",
+        action: "retry",
+      })),
+      {
+        issue: "bd-managed",
+        phase: "review",
+        reason: "tampered",
+        action: "inspect-epic",
+      },
+      {
+        issue: "bd-unmapped",
+        phase: "review",
+        reason: "retry-limit",
+        action: "inspect-epic",
+      },
+    ] satisfies BoardResponse["attention"];
+    const items = rankAttention({
+      board: {
+        approvals: [approval("a1", "bd-approval", ago(3))],
+        attention,
+      },
+      runs: [
+        run({
+          id: "r1",
+          issue: "bd-perm",
+          activity: {
+            run: "r1",
+            updatedAt: ago(1),
+            state: "blocked",
+            steps: 0,
+            tools: 0,
+            toolErrors: 0,
+          },
+        }),
+        run({ id: "r2", issue: "bd-stuck", stuck: "no output" }),
+        run({ id: "r3", issue: "bd-active" }),
+      ],
+      epics: [
+        epic("e1", {
+          stopped: true,
+          children: [
+            child("bd-held", { hold: "tests fail" }),
+            child("bd-managed"),
+          ],
+        }),
+      ],
+    });
+    expect(items.map((item) => [item.kind, item.issue, item.href])).toEqual([
+      ["permission", "bd-perm", "/runs/r1"],
+      ["stuck", "bd-stuck", "/runs/r2"],
+      ["epic-stopped", undefined, "/epics/e1"],
+      ["approval", "bd-approval", "/issues/bd-approval"],
+      ["hold-failure", "bd-held", "/issues/bd-held"],
+      ["phase-wait", "bd-managed", "/epics/e1"],
+      ["phase-wait", "bd-new", "/issues/bd-new"],
+      ["phase-wait", "bd-unmapped", "/issues/bd-unmapped"],
+    ]);
+  });
+
+  it("merges classified Auto failures into the generic hold slot only", () => {
+    const generic =
+      "2 review run(s) ended without an outcome; see factory status for logs.";
+    const items = rankAttention({
+      board: {
+        approvals: [approval("a1", "bd-pending", ago(5))],
+        attention: [
+          {
+            issue: "bd-timeout",
+            phase: "review",
+            reason: "retry-limit",
+            action: "inspect-epic",
+            cause: "timeout",
+            runId: "r-timeout",
+          },
+          {
+            issue: "bd-integrity",
+            phase: "review",
+            reason: "tampered",
+            action: "inspect-epic",
+            cause: "integrity",
+            runId: "r-integrity",
+          },
+          {
+            issue: "bd-pending",
+            phase: "review",
+            reason: "tampered",
+            action: "inspect-epic",
+            cause: "integrity",
+          },
+          {
+            issue: "bd-guard",
+            phase: "review",
+            reason: "retry-limit",
+            action: "inspect-epic",
+            cause: "timeout",
+          },
+        ],
+      },
+      epics: [
+        epic("e1", {
+          children: [
+            child("bd-timeout", {
+              hold: generic,
+              holdKind: "failure",
+              heldAt: ago(4),
+            }),
+            child("bd-integrity", {
+              hold: generic,
+              holdKind: "failure",
+              heldAt: ago(3),
+            }),
+            child("bd-guard", {
+              hold: "Guarded path needs release",
+              holdKind: "failure",
+              heldAt: ago(2),
+            }),
+          ],
+        }),
+      ],
+    });
+    expect(items.map(({ issue }) => issue)).toEqual([
+      "bd-pending",
+      "bd-timeout",
+      "bd-integrity",
+      "bd-guard",
+    ]);
+    expect(items[0]).toMatchObject({ kind: "approval" });
+    expect(items[1]).toMatchObject({
+      kind: "phase-wait",
+      cause: "timeout",
+      href: "/epics/e1",
+      runId: "r-timeout",
+      since: ago(4),
+    });
+    expect(items[2]).toMatchObject({
+      kind: "phase-wait",
+      cause: "integrity",
+      href: "/epics/e1",
+      runId: "r-integrity",
+    });
+    expect(items[3]).toMatchObject({
+      kind: "hold-failure",
+      reason: "Guarded path needs release",
+    });
   });
 
   it("flags a permission wait in a headless run", () => {

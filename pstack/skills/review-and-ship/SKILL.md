@@ -14,7 +14,7 @@ Use when the user requests shipping preparation or invokes `/ship`. Close key is
 
 1. Gather context: diff against base branch, uncommitted changes, recent commits, changed files, and user intent from recent relevant chats if useful.
 2. Run targeted tests for changed behavior. If no focused tests exist, decide whether to add them or document the gap.
-3. Review for correctness, regressions, security, and intent fit in this session. Delegate only when a slice would flood this context.
+3. Check intended behavior and proof before code quality. Only interactive Factory may dispatch under its Review policy; a leaf reviews its assigned slice without delegation.
 4. Fix critical issues before finalizing and re-run affected tests.
 5. If the user explicitly asked for a commit, commit only the intended files with a concise message.
 6. If the user explicitly asked to push or open or update a PR, perform only those requested actions.

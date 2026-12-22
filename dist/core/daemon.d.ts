@@ -1,6 +1,7 @@
 import { observeEpic } from './auto.ts';
 import { type FactoryConfig } from './config.ts';
 import { type RunSlots } from './slots.ts';
+import { failureCause } from './runner.ts';
 import { type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts';
 export interface Card {
     id: string;
@@ -23,14 +24,45 @@ export interface Board {
     runs: RunRecord[];
 }
 export interface CollectOptions {
+    /** Limit lastRun to evidence for the current phase entry, except unresolved integrity holds. */
+    runScope?: 'issue' | 'phase';
     show?: BeadsClient['show'];
     /** Every card's issue in one read. Used when given, and by default when no `show` is passed either. */
     showMany?: (directory: string, keys: string[]) => MaybePromise<Map<string, BeadsIssue>>;
     events?: FactoryEvent[];
     runs?: RunRecord[];
+    nowMs?: number;
 }
-export declare function collectBoard(directory: string, { show, showMany, events, runs }?: CollectOptions): Promise<Board>;
-export declare function runnable(board: Board, { maxAttempts }: Pick<FactoryConfig, 'maxAttempts'>): Card[];
+export declare function collectBoard(directory: string, { show, showMany, runScope, events, runs, nowMs }?: CollectOptions): Promise<Board>;
+export type AttentionCause = 'integrity' | 'timeout' | 'interrupted' | 'transient' | 'unknown';
+type PrimaryFailure = ReturnType<typeof failureCause>;
+type BoardAttentionItem = {
+    issue: string;
+    phase: Phase;
+    attempts: number;
+    maxAttempts: number;
+} & ({
+    reason: 'tampered';
+    cause: 'integrity';
+    action: 'inspect' | 'inspect-epic';
+    evidence: RunRecord;
+    retryAt?: never;
+} | {
+    reason: 'backoff';
+    cause: 'interrupted' | 'transient';
+    action: 'wait';
+    evidence: RunRecord;
+    retryAt: string;
+} | {
+    reason: 'retry-limit';
+    cause: PrimaryFailure;
+    action: 'retry' | 'inspect-epic';
+    evidence: RunRecord | undefined;
+    retryAt?: never;
+});
+/** Use a phase-scoped board for primary evidence and transient deadlines. */
+export declare function boardAttention(board: Board, active: ReadonlySet<string>, config: Pick<FactoryConfig, 'maxAttempts' | 'phaseLimits'>, managed: ReadonlySet<string>, nowMs?: number): BoardAttentionItem[];
+export declare function runnable(board: Board, config: Pick<FactoryConfig, 'maxAttempts' | 'phaseLimits'>): Card[];
 export interface Job {
     phase: Phase;
     promise: Promise<void> | undefined;
@@ -72,3 +104,4 @@ export declare const BOARD_PHASES: {
     name: string;
     kind: PhaseKind;
 }[];
+export {};

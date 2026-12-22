@@ -54,13 +54,13 @@ describe("planEvent", () => {
       expect(plan.invalidate).toContainEqual(keys.issues("bd-3"));
       expect(plan.invalidate).toContainEqual(keys.epic());
     }
-    // The last run and failed attempts on a Flow card move when a run ends.
+    // Board attention can change when a run starts or ends.
     expect(
       planEvent("run.ended", { issue: "bd-3", run: "r" } as never).invalidate,
     ).toContainEqual(keys.board());
     expect(
       planEvent("run.started", { issue: "bd-3", run: "r" } as never).invalidate,
-    ).not.toContainEqual(keys.board());
+    ).toContainEqual(keys.board());
   });
 
   it("refetches capacity when a run starts or ends, not when it is stuck", () => {
@@ -71,6 +71,15 @@ describe("planEvent", () => {
     expect(
       planEvent("run.stuck", { issue: "bd-3", run: "r" } as never).invalidate,
     ).not.toContainEqual(keys.capacity());
+  });
+
+  it("refetches the ended run's session for its final events", () => {
+    const plan = planEvent("run.ended", {
+      run: "r",
+      issue: "bd-3",
+      record: undefined,
+    });
+    expect(plan.invalidate).toContainEqual(keys.session("r"));
   });
 
   it("refetches the trace of the run and any epic detail for permission and retry events", () => {
@@ -166,6 +175,7 @@ describe("applyEvent", () => {
     const client = new QueryClient();
     client.setQueryData(keys.activeRuns(), activeRuns);
     client.setQueryData(keys.board(), { columns: {} });
+    client.setQueryData(keys.boardUnscoped(), { columns: {} });
     const run = activeRuns[0] as RunHealth;
     applyEvent(client, "run.activity", {
       run: run.id,
@@ -180,6 +190,9 @@ describe("applyEvent", () => {
     ).toBe(7);
     applyEvent(client, "phase.moved", { issue: "bd-1", to: "review" } as never);
     expect(client.getQueryState(keys.board())?.isInvalidated).toBe(true);
+    expect(client.getQueryState(keys.boardUnscoped())?.isInvalidated).toBe(
+      true,
+    );
   });
 
   it("invalidates everything on resync", () => {

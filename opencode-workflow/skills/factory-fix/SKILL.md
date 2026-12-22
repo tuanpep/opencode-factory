@@ -8,8 +8,8 @@ disable-model-invocation: true
 
 The repro receipt binds one test file by its content hash and one committed command. For fix proof, the receipt must also record `expect`: a short output string that identifies the reported failure.
 
-1. Dispatch `@code` with the plan, the proving test path, and the instruction not to edit that test. Product code only, smallest change in the owning module.
-2. Call `factory-fix` with the issue. The person approves the run. Factory checks the working tree and records the candidate commit and diff fingerprint, including non-ignored untracked files.
+1. Implement the smallest change in the owning module without editing the proving test. Only interactive Factory may delegate that slice to `@code`; a headless builder implements it inline within its permissions.
+2. Call `factory-fix` with the issue. Follow the station's existing permission flow; do not ask for interactive approval in a headless phase. Factory checks the working tree and records the candidate commit and diff fingerprint, including non-ignored untracked files.
    - `fixed`: the same check failed with `expect` on the isolated base plus test changes, and passed on both the working tree and the isolated candidate. Run the plan's broader checks, then continue with `factory-build`.
    - `still-failing`: the local test failed. Iterate, then check again.
    - `unproven`: the isolated baseline passed or failed for a different reason, or the isolated candidate failed despite the local pass. Investigate the contradiction before claiming a fix.

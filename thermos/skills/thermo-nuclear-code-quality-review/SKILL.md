@@ -16,7 +16,7 @@ An unusually strict review of the branch's changes for implementation quality, a
 4. **Clean design over working code.** Do not rubber-stamp "it works" if behavior can stay the same while the structure becomes meaningfully cleaner.
 5. **Direct over magical.** Flag brittle or "magic" handling, generic mechanisms that hide simple data shapes, and thin, identity, or pass-through wrappers that add indirection without clarity.
 6. **Types and boundaries.** Question needless optionality, `unknown`, `any`, casts, loosely shaped objects, and silent fallbacks that paper over an unclear invariant. Prefer an explicit typed model or shared contract.
-7. **Canonical layer and helpers.** Flag feature logic leaking into shared paths, implementation details leaking through APIs, copy-pasted logic, and bespoke helpers that duplicate an existing canonical one. Move code to the layer that owns the concept.
+7. **Canonical layer and helpers.** Flag feature logic leaking into shared paths, implementation details leaking through APIs, and competing implementations of a decision that must stay consistent. Name the rule and its owner. Similar syntax alone is not a reason to merge independent policies. Challenge abstractions that add modes or privileges without a current consumer.
 8. **Orchestration.** Flag independent work serialized for no reason and related updates that can leave state half-applied, when the cleaner structure is obvious. Do not chase micro-optimizations.
 
 ## Remedies

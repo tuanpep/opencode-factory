@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Continual learning
 
-Keep project `AGENTS.md` current from OpenCode transcripts. Orchestration only. Delegate mining and edits to `@learn`.
+Keep project `AGENTS.md` current from OpenCode transcripts. Only interactive Factory delegates mining and edits to `@learn`. A leaf or headless phase must not start it.
 
 ## Trigger
 

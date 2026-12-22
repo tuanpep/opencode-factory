@@ -16,8 +16,8 @@ import {
   writeOptIn,
 } from "./notify";
 
-const item = (kind: AttentionItem["kind"], id = kind): AttentionItem => ({
-  id,
+const item = (kind: "stuck" | "approval" | "hold-retry"): AttentionItem => ({
+  id: kind,
   kind,
   reason: "",
   href: "/",
@@ -31,10 +31,24 @@ const entry = (event: StreamEntry["event"], data: unknown): StreamEntry => ({
 });
 
 describe("the attention count", () => {
-  it("counts what needs a person and skips retry holds", () => {
+  it("counts what needs a person and skips retry holds and phase backoff", () => {
     expect(attentionCount([])).toBe(0);
     expect(
-      attentionCount([item("stuck"), item("approval"), item("hold-retry")]),
+      attentionCount([
+        item("stuck"),
+        item("approval"),
+        item("hold-retry"),
+        {
+          id: "phase-wait:bd-4",
+          kind: "phase-wait",
+          issue: "bd-4",
+          phase: "building",
+          reason: "backoff",
+          cause: "transient",
+          action: "wait",
+          href: "/issues/bd-4",
+        },
+      ]),
     ).toBe(2);
   });
 

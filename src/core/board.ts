@@ -201,10 +201,19 @@ export async function moveIssue(directory: string, input: Report, options: MoveO
       const config = project === directory ? policy : readFactoryConfig(directory, { requireTest: false })
       const verdict = qualifyBugProof(directory, report.issue, config)
       const blocked = mode === 'enforce' && verdict !== 'qualified'
-      // This observation is not a phase outcome, even when it stops the handoff.
-      appendEvent(directory, { at: now().toISOString(), issue: report.issue, ...actorFields(actor),
-        station: 'qualification', mode, verdict, blocked })
-      if (blocked) throw new Error(`Bug proof ${verdict === 'needsRework' ? 'still fails' : 'is missing, stale or inconclusive'}. Check the repro and rerun factory-fix on this candidate before requesting review.`)
+      const refusal = `Bug proof ${verdict === 'needsRework' ? 'still fails' : 'is missing, stale or inconclusive'}. Check the repro and rerun factory-fix on this candidate before requesting review.`
+      // Keep the attempted phase and outcome nested: the runner treats a matching top-level phase as a report.
+      appendEvent(directory, {
+        at: now().toISOString(), issue: report.issue, ...actorFields(actor),
+        station: 'qualification', mode, verdict, blocked, ...(blocked ? { reason: refusal } : {}),
+        explanation: {
+          rule: 'qualification', mode, phase: 'building', outcome: 'review',
+          decision: mode === 'shadow' ? 'advisory' : blocked ? 'blocked' : 'passed',
+          // These state-relative slots may be missing or replaced by later attempts. The verdict above is historical.
+          evidence: { kind: 'bug-proof-receipts', repro: `receipts/${report.issue}.repro.json`, fix: `receipts/${report.issue}.fix.json` },
+        },
+      })
+      if (blocked) throw new Error(refusal)
     }
   }
   if (report.approve && !actor.approvedBy) {
@@ -213,7 +222,27 @@ export async function moveIssue(directory: string, input: Report, options: MoveO
       const note = await (await import('./single.ts')).singlePlanNote(directory, issue, options.ship)
       if (note) report = { ...report, reason: `${report.reason} ${note}` }
     }
-    const answer = approve ? await approve(report) : 'pending'
+    const recordNotGranted = () => {
+      try {
+        appendEvent(directory, {
+          at: now().toISOString(), issue: report.issue, ...actorFields(actor), station: 'approval',
+          reason: 'The approval prompt did not grant this move.',
+          explanation: {
+            rule: 'approval-required', phase: report.phase, outcome: report.outcome, decision: 'not-granted',
+            evidence: { kind: 'approval-prompt', resource: `${report.phase}:${report.outcome}` },
+          },
+        })
+      } catch {
+        // Keep the original prompt failure if history is unavailable. No move or approval was made.
+      }
+    }
+    let answer: Awaited<ReturnType<Approver>>
+    try {
+      answer = approve ? await approve(report) : 'pending'
+    } catch (error) {
+      recordNotGranted()
+      throw error
+    }
     if (answer === 'pending') {
       // A person decides this move; tell them when intake flagged the issue text.
       const flags = (issue.labels ?? []).includes(INJECTION_LABEL) ? issueInjectionFlags(issue) : []
@@ -224,10 +253,17 @@ export async function moveIssue(directory: string, input: Report, options: MoveO
       appendEvent(directory, {
         at: now().toISOString(), issue: report.issue, ...actorFields(actor), source: report.source,
         phase: report.phase, outcome: report.outcome, to: report.to, reason: report.reason, approval: id, status: 'pending',
+        explanation: {
+          rule: 'approval-required', phase: report.phase, outcome: report.outcome, decision: 'pending',
+          evidence: { kind: 'approval', id },
+        },
       })
       return `${report.issue} stays in ${report.phase}: ${report.phase} → ${report.outcome} waits for a person's approval (${id}). Approve it with \`factory approve ${id}\`.`
     }
-    if (answer !== 'approved') throw new Error(`Approval for ${report.phase}:${report.outcome} was not given.`)
+    if (answer !== 'approved') {
+      recordNotGranted()
+      throw new Error(`Approval for ${report.phase}:${report.outcome} was not given.`)
+    }
   }
   const labels = issue.labels ?? []
   for (const { name, value } of report.ratings) {
@@ -254,6 +290,13 @@ export async function moveIssue(directory: string, input: Report, options: MoveO
     ...(report.summary ? { summary: report.summary } : {}),
     ...(actor.approvedBy ? { approvedBy: actor.approvedBy } : {}),
     ...extra,
+    // Auto's merge queue uses the same verdict parser for send-backs. Match the actor pair excluded by reviewerRejection.
+    ...(report.source === 'factory_record_review_verdict' && report.phase === 'review' && report.outcome === 'request-changes'
+      && !(actor.agent === 'factory-auto' && actor.session === 'auto')
+      ? {
+          explanation: { rule: 'review-rework', phase: 'review', outcome: 'request-changes', decision: 'rework', evidence: { kind: 'event-field', field: 'blocking' } },
+        }
+      : {}),
   })
   if (report.phase === 'planning' && report.to === 'building') {
     try {
@@ -332,6 +375,10 @@ export async function decideApproval(directory: string, id: string, decision: un
     appendEvent(directory, {
       at: at(), issue: report.issue, session: item.actor?.session ?? 'cli', agent: by, source: 'approval',
       phase: report.phase, outcome: report.outcome, approval: id, status: 'rejected', ...audit, ...(note ? { reason: note } : {}),
+      explanation: {
+        rule: 'approval-required', phase: report.phase, outcome: report.outcome, decision: 'rejected',
+        evidence: { kind: 'approval', id },
+      },
     })
     return `Rejected ${report.phase} → ${report.outcome} for ${report.issue}; it stays in ${report.phase}.`
   }
@@ -342,6 +389,18 @@ export async function decideApproval(directory: string, id: string, decision: un
     return message
   } catch (error) {
     settleApproval(directory, id, 'failed', { by, note: errorMessage(error), channel })
+    try {
+      appendEvent(directory, {
+        at: at(), issue: report.issue, session: item.actor?.session ?? 'cli', agent: by, station: 'approval',
+        approval: id, status: 'failed', ...audit, reason: `Could not complete approval ${id}.`,
+        explanation: {
+          rule: 'approval-required', phase: report.phase, outcome: report.outcome, decision: 'apply-failed',
+          evidence: { kind: 'approval', id },
+        },
+      })
+    } catch {
+      // The failed approval already holds the error; an unavailable history must not replace it.
+    }
     throw error
   }
 }

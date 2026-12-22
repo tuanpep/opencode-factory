@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { useBoard } from "@/lib/factory/queries";
 import {
   activeRuns,
   board,
@@ -68,6 +69,61 @@ test("filters with ?q= and shows canceled on request", async () => {
   const building = screen.getByRole("group", { name: "Building" });
   expect(within(building).queryAllByTestId("flow-card")).toHaveLength(0);
   expect(screen.getByRole("group", { name: "Canceled" })).toBeInTheDocument();
+});
+
+test("keeps issue-wide run results and shows the current phase's attempt limit", async () => {
+  mockFactory({
+    ...routes,
+    board: {
+      ...aged,
+      columns: {
+        ...aged.columns,
+        building: aged.columns.building.map((card) =>
+          card.lastRun
+            ? {
+                ...card,
+                lastRun: {
+                  ...card.lastRun,
+                  phase: "planning",
+                  result: "no-outcome",
+                },
+              }
+            : card,
+        ),
+      },
+    },
+    "board?attention=1": {
+      ...aged,
+      attention: [],
+      columns: {
+        ...aged.columns,
+        building: aged.columns.building.map((card) => ({
+          ...card,
+          lastRun: undefined,
+        })),
+      },
+    },
+    capacity: {
+      ...capacity,
+      limits: {
+        ...capacity.limits,
+        phaseLimits: { building: { maxAttempts: 5 } },
+      },
+    },
+  });
+  function ScopedBoard() {
+    const scoped = useBoard();
+    return scoped.data?.attention ? <span>Scoped board loaded</span> : null;
+  }
+  render(
+    <>
+      <ScopedBoard />
+      <FlowScreen />
+    </>,
+  );
+  expect(await screen.findByText("Scoped board loaded")).toBeInTheDocument();
+  expect(await screen.findByText("No outcome")).toBeInTheDocument();
+  expect(await screen.findByText("2 / 5 attempts")).toBeInTheDocument();
 });
 
 test("groups cards into one swimlane per epic", async () => {

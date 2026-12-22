@@ -63,6 +63,13 @@ export interface Approval {
   note?: string
 }
 
+/** Historical context only. In particular, `phase` and `outcome` here describe the attempted report, not a move. */
+export type EventExplanation =
+  | { rule: 'qualification'; mode: 'shadow' | 'enforce'; phase: 'building'; outcome: 'review'; decision: 'advisory' | 'blocked' | 'passed'; evidence: { kind: 'bug-proof-receipts'; repro: string; fix: string } }
+  | { rule: 'review-rework'; phase: 'review'; outcome: 'request-changes'; decision: 'rework'; evidence: { kind: 'event-field'; field: 'blocking' } }
+  | { rule: 'approval-required'; phase: Phase; outcome: string; decision: 'pending' | 'rejected' | 'apply-failed'; evidence: { kind: 'approval'; id: string } }
+  | { rule: 'approval-required'; phase: Phase; outcome: string; decision: 'not-granted'; evidence: { kind: 'approval-prompt'; resource: string } }
+
 /** One line of events.jsonl. Station events use `ts`; board events use `at`. */
 export interface FactoryEvent {
   at?: string
@@ -78,6 +85,7 @@ export interface FactoryEvent {
   reason?: string
   status?: string
   approval?: string
+  explanation?: EventExplanation
   [key: string]: unknown
 }
 
@@ -107,7 +115,7 @@ export interface RunRecord {
    * off when the process running it ended. It is retried with backoff and counts as an attempt only past an allowance.
    */
   transient?: boolean
-  /** The Factory process running it ended before the run did; recorded later by `recoverOrphanRuns`. */
+  /** The primary exited on a signal without an outcome or timeout, or Factory recovered it after the owner died. */
   interrupted?: boolean
   /** The OS boundary the runner ran under. `none` is also recorded when `bwrap` or `container` was asked for and could not start. */
   sandbox?: 'bwrap' | 'container' | 'none'

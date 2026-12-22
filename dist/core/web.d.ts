@@ -1,7 +1,7 @@
 import { type IncomingMessage, type Server } from 'node:http';
 import { ApproverGate, type GateOptions } from './approver-session.ts';
 import { type AutoBeads } from './auto.ts';
-import type { FactoryConfig } from './config.ts';
+import { type FactoryConfig } from './config.ts';
 import { type Board } from './daemon.ts';
 /**
  * The token kept in `path`: reused when the file holds one of the expected shape, otherwise a new one is written

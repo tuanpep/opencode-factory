@@ -1,6 +1,8 @@
 import { type FactoryConfig, type Runner } from './config.ts';
+import { type SpawnResult } from './process.ts';
 import { type RunActivity } from './activity.ts';
 import { type RunSlots } from './slots.ts';
+import { type shadowModel } from './runner-shadow.ts';
 import { type ContainerProbe } from './container.ts';
 import { type LimiterProbe } from './limits.ts';
 import { seedStore, type BwrapProbe } from './sandbox.ts';
@@ -31,6 +33,8 @@ export interface ActiveRun {
     issue: string;
     phase: string;
     startedAt: string;
+    /** Null until the primary starts; absent on active markers written by earlier versions. */
+    primaryStartedAt?: string | null;
     log: string;
     workdir: string;
     pid: number;
@@ -50,6 +54,8 @@ export declare const TRANSIENT_ERROR: RegExp;
 export declare const TRANSIENT_ALLOWANCE = 3;
 /** A no-outcome run that failed for a passing reason. A timeout is not one: the agent may be stuck on the task. */
 export declare function isTransientRun(run: RunRecord): boolean;
+export declare function failureCause(run: RunRecord | undefined): 'timeout' | 'interrupted' | 'transient' | 'unknown';
+export declare function phaseRuns(issue: string, phase: string, { events, runs }: Required<History>): RunRecord[];
 export declare function failedAttempts(directory: string, issue: string, phase: string, { events, runs }?: History): number;
 /**
  * Milliseconds to wait before the next run of this phase: after transient failures in a row, 30 s doubling up to
@@ -107,6 +113,7 @@ export interface RunnerInvocation extends Slots {
 }
 export interface RunnerResult {
     exit: number | null;
+    signal?: SpawnResult['signal'];
     timedOut: boolean;
     error?: string;
     /** The OpenCode session the run used, for the session runner. */
@@ -130,6 +137,8 @@ export interface RunPhaseOverrides {
     limiterProbe?: () => LimiterProbe;
     /** Tests replace the per-run store seed; it returns a warning, or undefined when the credentials were copied. */
     seedStore?: typeof seedStore;
+    /** Tests replace the offline OpenCode agent inspection. */
+    shadowModel?: typeof shadowModel;
 }
 export interface RunPhaseOptions {
     overrides?: RunPhaseOverrides;

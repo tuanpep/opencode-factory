@@ -11,10 +11,7 @@ Project instructions for coding agents. OpenCode injects the plugin workflow sep
 
 ## Checks
 
-```bash
-npm install
-npm run check
-```
+During implementation use `npm run check:fast -- scripts/factory-daemon.test.mjs` with the relevant test file(s) instead of the example. Without filenames this only compiles and validates assets. If already compiled, use `node --test` with the exact test path. Never start a second full suite while one is running. Reserve `npm run check` for final integration or release, not each Beads child.
 
 ## Factory Console UI
 

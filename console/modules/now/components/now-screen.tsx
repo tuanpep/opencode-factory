@@ -2,10 +2,11 @@
 
 import { Box, Stack } from "@mantine/core";
 import { useTranslations } from "next-intl";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import { rankAttention } from "@/lib/factory/attention";
 import { epicHasActiveRun } from "@/lib/factory/epic";
+import { attentionCount } from "@/lib/factory/notify";
 import {
   useActiveRuns,
   useBoard,
@@ -32,15 +33,32 @@ export function NowScreen() {
   const capacity = useCapacity();
   const stats = useStats("7d", "day");
   const phaseStats = useStats("7d", "phase");
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  // A cached wait can expire even when the server or stream is unavailable.
+  const waits = board.data?.attention;
+  useEffect(() => {
+    const next = Math.min(
+      ...(waits ?? []).flatMap(({ reason, retryAt }) => {
+        const at = reason === "backoff" && retryAt ? Date.parse(retryAt) : NaN;
+        return at > nowMs ? [at] : [];
+      }),
+    );
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(
+      () => setNowMs(Date.now()),
+      Math.min(2_147_483_647, Math.max(0, next - Date.now())),
+    );
+    return () => clearTimeout(timer);
+  }, [waits, nowMs]);
 
   const items = useMemo(
     () =>
-      rankAttention({
-        board: board.data,
-        runs: active.data,
-        epics: epics.data,
-      }),
-    [board.data, active.data, epics.data],
+      rankAttention(
+        { board: board.data, runs: active.data, epics: epics.data },
+        nowMs,
+      ),
+    [board.data, active.data, epics.data, nowMs],
   );
   const progressEpics = useMemo(
     () => epicsInProgress(epics.data ?? [], active.data),
@@ -90,7 +108,7 @@ export function NowScreen() {
 
         <Box className="now-grid">
           <Stack gap="sm" style={{ minWidth: 0 }}>
-            <Panel title={t("attention.title")} count={items.length}>
+            <Panel title={t("attention.title")} count={attentionCount(items)}>
               <QueryBoundary query={board}>
                 {(boardData) => (
                   <QueryBoundary query={epics}>

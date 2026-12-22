@@ -6,6 +6,8 @@
   "timeline": "Timeline",
   "noTimeline": "No events yet.",
   "eventMove": "{from} to {to}",
+  "eventDestination": "Moved to {to}",
+  "eventRecorded": "Event recorded",
   "approvalFor": "Approval to move to {to}",
   "approvals": "Waiting for a decision",
   "plan": "Plan",

@@ -1,21 +1,17 @@
 ---
 name: thermos
-description: "Launch both thermo-nuclear review subagents in parallel, then synthesize their findings. Use for thermos, double thermo review, or combined bug/security and code-quality branch audits."
+description: "Factory's optional read-only review brief and synthesis for /thermos, deep correctness audits, or an explicitly requested maintainability review."
 disable-model-invocation: true
 ---
 
 # Thermos
 
-Run the two thermo review passes as async background subagents in parallel, then synthesize their results.
+Only interactive Factory may dispatch reviewers. Follow Factory's **Review** policy. Thermos supplements the ordinary review; it does not replace the board's review or its approval. Headless review uses `factory-review` and does not load Thermos or start children.
 
 ## Workflow
 
-1. Determine the review scope from the user request, PR, current branch, or relevant changed files.
-2. Name the base (default `main`), the stated problem, and the proof command. Do not gather or paste the diff or file contents; each reviewer reads them itself.
-3. Launch both subagents in the same message with `run_in_background: true`:
-   - `subagent_type: "thermos-review"` for bugs, breakages, security, devex regressions, feature-flag leaks, and other branch-audit risks.
-   - `subagent_type: "thermos-quality"` for maintainability, structure, file-size growth, spaghetti, abstractions, and codebase-health risks.
-4. Pass each subagent the same scope, base, problem, and proof, and ask it to return prioritized findings with file references and evidence.
-5. After both finish, synthesize the results with findings first, deduplicated across reviewers. Weight overlapping findings more heavily, resolve disagreements with your own judgment, and keep summaries brief.
+1. Determine the review scope and base from the request, PR, or branch. Give each reviewer the same scope, base ref, stated problem, and proof command and observed result. Reviewers read the diff and files themselves. Do not pass the implementer's reasoning or ask reviewers to run tests or edit files.
+2. Factory adds `@thermos-review` only for an explicit deep review or the high-risk changes named in its Review policy. Add `@thermos-quality` only on explicit request or `/thermos`. `/thermos` requests both; an ordinary deep review does not request quality. Respect Factory's child limits; the reviewers are read-only leaves.
+3. Synthesize findings after the requested passes finish. Establish conformance and proof before weighing maintainability. Deduplicate findings, resolve disagreements against evidence, and separate blockers from optional follow-ups. File length alone does not block. If a requested reviewer is unavailable, state which pass was not run and use the ordinary review; do not install anything or invent a substitute runner.
 
-If individual background summaries are already visible to the user, do not restate them wholesale. Surface the unified verdict, the highest-signal findings, and any remaining uncertainty.
+Report the highest-signal findings and remaining uncertainty. No file changes or shipping.

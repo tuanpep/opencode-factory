@@ -4,11 +4,44 @@ A snapshot of where opencode-factory stands, so later work can start here instea
 
 - Surveyed at: v0.19.0 (2026-12-21)
 - Windows runner update (2026-12-22): `src/core/runner.ts` resolves the native OpenCode executable from PATH or the global npm shim directory for local sessions. `scripts/factory-session-runner.test.mjs` covers the npm layout without a command shell.
+- Local check: `npm run check:fast -- scripts/factory-daemon.test.mjs` compiles once, validates assets and runs only the named test files. Omitting filenames skips tests. This does not check committed `dist/` drift.
 - Release check: `npm run check`. Platform-specific and opt-in tests may be skipped. The previous snapshot tested OpenCode 2.4.6 and 2.6.4 and passed `npm run console:check` and `npm run console:build`.
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
 ## Changes in v0.19.1
+
+`src/core/stats.ts` groups operational recovery by the first primary failure's cause. The optional `recovery` field in `factory stats --json` and `GET /api/v1/stats` feeds Console Insights. Count one episode from the first failed run ending in range until a primary report in the same issue and phase visit, including a request for approval. Further failures do not restart the clock. An unresolved episode lacks a matching report by the cutoff; it does not imply the issue is still blocked. Missing or ambiguous run evidence is counted separately. See `scripts/factory-stats.test.mjs` and `console/modules/insights/components/insights-screen.test.tsx`.
+
+`WORKFLOW.md` shares the [engineering principles](PROJECT-PROFILE.md#engineering-principles) with `factory`, `code` and `review`. Factory passes relevant constraints to `deep` and `worker` in their briefs. `scripts/install.test.mjs` checks the shared section reaches all three direct recipients.
+
+`src/core/runner.ts` includes just that section from the workflow in every automated phase prompt, including Epic Auto, on both session and command runners. Phase skills apply it to triage, planning, building, self-review and review. Tests: `scripts/factory-session-runner.test.mjs` and `scripts/factory-schedule.test.mjs`.
+
+`GET /api/v1/runs/:runId/session` serves the read-only Console Session tab. `web.ts` binds the request to the primary run; `session-log.ts` reads up to 1,000,000 bytes of recorded events and returns at most 500 matching metadata entries. Missing or ambiguous evidence is unavailable. This projection omits prompts, tool arguments, outputs and error text; the separate Log and Trace views are unchanged. Tests: `scripts/factory-api.test.mjs`, `scripts/opencode-smoke.test.mjs` and `console/e2e/console.spec.ts`.
+
+`src/core/board.ts` adds an optional `explanation` to issue history events for qualification, reviewer rework and approval waits or refusals. `EventExplanation` in `types.ts` distinguishes the attempted outcome from a board move. Receipt references identify the issue's current proof slots, not immutable snapshots. Older events remain readable without migration. `scripts/factory-board.test.mjs` covers history reads and `scripts/factory-e2e.test.mjs` follows cart rework through approval.
+
+`resolvePhaseLimit` in `src/core/config.ts` applies committed `phaseLimits` overrides to runner timeouts, daemon and Auto retries, CLI and API attention, and active-run health. The advisory timeout remains capped at 120 seconds. The `phase limits` tests in `scripts/factory-{config,daemon,schedule,shadow,api}.test.mjs` cover these paths.
+
+`factory status` lists exhausted phase retries and tampering holds under **Needs attention**. It points to the run log and OpenCode session when available, even after the run leaves recent history. Resolve the cause before a manual retry. For automated children, inspect `factory auto-status` instead. A tampering hold requires human inspection, not an automatic retry.
+
+### Operator attention compared with Mastra Factory
+
+`boardAttention` classifies primary failures by `cause` (`timeout`, `interrupted`, `transient`, `unknown` or `integrity`). A `backoff` item has `action: wait` and `retryAt` only while attempts remain. Exhaustion takes precedence over a delay. Console Now expires waits locally and excludes them from the badge count. Orphan cleanup does not count an interrupted startup or advisory session as a primary run.
+
+Console Now requests the optional attention list. `console/lib/factory/attention.ts` ranks phase waits after existing operator actions and hides duplicates during active runs. `console/modules/now/` renders the guidance in English and Vietnamese. `console/e2e/console.spec.ts` checks keyboard access at mobile width.
+
+`GET /api/v1/board?attention=1` opts into phase-scoped `lastRun` and an `attention` list from the same core decision as the CLI. Each item has `issue`, `phase`, `reason`, `action` and, when available, a validated primary `runId`. The list never includes logs, errors or session IDs. Other board fields still contain ordinary run records. Without the query flag the board retains its original shape and issue-wide history. See `scripts/factory-api.test.mjs`.
+
+`factory status` requests `collectBoard` with `runScope: 'phase'` before calling `boardAttention` in `src/core/daemon.ts`. This uses the runner's phase-entry filter for evidence while retaining unresolved tampering across phases. The default board still reports the last run for the whole issue. `scripts/factory-daemon.test.mjs` covers late results and cross-phase holds.
+
+Mastra checkout `85bcceb3430`, source paths relative to each repository:
+
+| Operator question | Mastra Factory | OpenCode Factory |
+|---|---|---|
+| Which failure belongs to this card? | `client-sdks/react/src/hooks/factory/use-attention-reasons.ts` matches failed skill decisions to run state by attempt and failure code. | `src/core/runner.ts` counts failures since phase entry, with an allowance for transient failures. `src/cli/factory.ts` uses that count and the committed retry limit, not the recent-runs list. Tampering holds apply across phases. |
+| Who needs to act? | `docs/src/factory/configure/boards-and-rules.mdx` describes configurable phases and rule decisions. | Beads labels determine the phase. Pending approvals and active work stay separate from retry advice. `console/lib/factory/attention.ts` already ranks permission waits, stuck sessions and epic holds. |
+| Where is the evidence? | The React hook reads work-item run state for failed invocations. | `collectBoard` already has the latest run per issue. The CLI uses its log and session ID without a new service, dependency or change to OpenCode permissions. `scripts/factory-daemon.test.mjs` covers the status output. |
 
 Unreleased: role-specific output qualification and offline controls distinguish evidence from unsupported claims. `src/core/board.ts` checks Beads bugs at building → review when committed `qualification` is `shadow` or `enforce` (default `off`). `qualifyBugProof` in `stations.ts` checks ledger-backed receipts against the candidate. A `station: qualification` event records mode, verdict and blocked flag without reporting a phase outcome. `stats.ts` exposes optional `qualification` counts (`qualified`, `needsRework`, `unverified`, `blocked`) to the CLI, `/api/v1/stats` and Console Insights. These are proof attempts, not judgments of the complete deliverable.
 
@@ -130,6 +163,8 @@ Each adapter turns a core function into an OpenCode tool, command, or hook. None
 
 ### `factory.json` settings and defaults
 
+`shadowReview` (default off) enables `src/core/runner-shadow.ts` for native epic child reviews under active `bwrap`. `runner-shadow-candidate.ts` captures bounded raw changes including new files. A separate tool-denied session uses the operator-configured review model before normal review. See [setup and limitations](../SETUP.md#experimental-second-review-for-epic-children). Advisory logs use `.shadow.log` and `.shadow.events.jsonl` beside the run log. Native sandbox execution still needs a Linux or WSL2 trial.
+
 `test` (argv with `{test}`), `setup`, `timeoutSeconds` 600, `env` [], `runner` (`"opencode"` preset or `{ command, stdin, env }`), `concurrency` 1 (max 8), `maxAttempts` 2, `phaseTimeoutSeconds` 3600, `runEnv` `"scrub"` (or `"allowlist"`; what a phase run inherits, see `run-env.ts`), `integrate`, `holdout` (`{ command, path }`; see `holdout.ts`; `mergeChild` and `syncWithBase` run it after `integrate`; a failure goes back like a failing `integrate` with only the failure count; `startEpic` refuses a path inside the repository), `autoConcurrency` 3, `maxRuns` 2 (max 64; agents at once across every Factory process on the machine, `FACTORY_MAX_RUNS` overrides), `limits` (`{ memoryMB?, cpus?, pids?, required? }`, positive numbers, absent means no limit; see `limits.ts`), `maxMergeAttempts` 2, `guardedPaths` (defaults: lockfiles, `.github/**`, migrations, `auth/**`, `factory.json`, `.opencode/**`), `hardGuardedPaths` (defaults `.github/workflows/**`, `.github/actions/**`, `factory.json`, `.opencode/**`, `.beads/**`; a project's list extends them and `"!<pattern>"` removes one; always holds for a person, even under `autoApprove`; `mergeChild` records the released blob ids in `AutoState.hardReleased`, and `shipEpic` refuses to push when the epic's diff against the fetched base, else the start commit, has a hard-guard file whose content is not in that record), `stuckMinutes` 20, `autoApprove` false, `sandbox` (`"none"` default, `"bwrap"`, `"container"`, or `{ mode, required: false, network: "full", readOnly: [], readWrite: [], engine?, image? }`; `bwrap` is Linux and WSL2 only, see `sandbox.ts`; `container` needs `image` (zod error otherwise), takes `engine` `docker` or `podman` and `network` `full` or `none`, see `container.ts`; `required` refuses a run that cannot be sandboxed instead of falling back; `bwrap` has only `network: "full"`), `ship` (off when absent; `pr` `ready`, `autoMerge` false, `remote` `origin`, `deleteBranch` true, `requireChecks` true, `watchMinutes` 60, `fixAttempts` 2; a draft cannot auto-merge).
 
 These settings are edited in `factory.json` in the checkout and committed: Factory reads only HEAD, so HEAD stays the only source.
@@ -180,6 +215,8 @@ A move marked `approve` becomes a pending approval. A person decides it with `fa
 
 ## Tests
 
+`scripts/factory-shadow.test.mjs` covers opt-in, raw candidate capture, effective-agent checks, sandbox separation, private transcripts, unsupported inputs and primary continuation with a simulated runner.
+
 Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import `dist/`, not `src/`. `run-tests.mjs` gives the tests their own run-slot pool (`FACTORY_SLOTS_DIR` in a temporary folder, `FACTORY_MAX_RUNS=64`), so they never wait for agents running on the machine.
 
 | File | Tests | Covers |
@@ -188,7 +225,8 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-auto.test.mjs` | 60 | Epic automation, merge queue, holds, scoped releases, startup and worktree recovery, displayed-plan approval, changed queued scope, dependency progress, and full-auto fix rounds. Shipping with a fake `gh` and local bare remote covers failed combined checks, durable blocks across retries, disarming auto-merge, and verifying a manually repaired tip before shipping. Also covers the run-slot pool, hard guards, test weakening, and holdout redaction and paths |
 | `factory-test-guard.test.mjs` | 5 | The four test-guard rules, a positive and a negative diff each (rules 1 and 2 per language), and several files in one diff |
 | `factory-board.test.mjs` | 18 | Board moves, approvals, verdicts |
-| `skill-routing.test.mjs` | 14 | Skill and agent text invariants, including epic approval and holds. Every shipped subagent denies `subagent`. Each phase agent's permission profile |
+| `skill-routing.test.mjs` | 24 | Skill and agent text invariants, including Factory-only dispatch, Thermos, optional local OpenSpec references, test-first guidance, epic approval, holds and phase permissions |
+| `bench-review.test.mjs` | 8 | `bench/review.mjs` and `bench/review/`: blind packet export, private key and adjudication scoring, synthetic controls and static historical dashboards grouped by protocol and fixture set |
 | `factory-config.test.mjs` | 4 | Uncommitted `factory.json` edits are flagged and the committed copy still wins; a never-committed factory file is flagged; `hardGuardedPaths` defaults, extension, and `"!"` removal; `holdout` path rules, `{holdout}` substitution, the symlink reach check, and `FACTORY_HOLDOUT` kept out of phase environments |
 | `factory-stats.test.mjs` | 13 | Stats over fixed runs, events, and approvals: result split, percentiles, cost and tokens, day grouping, attempts, rework, lead time, human wait, wait per approval gate, the cost matrix by day and phase, flow, `parseSince` and the range cap, the text report, `factory stats` |
 | `factory-trace.test.mjs` | 5 | The run trace: spans from a recorded events file, repeated tool calls, running spans, the span and preview caps, permission and retry from activity, unknown runs |
@@ -199,7 +237,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-intake.test.mjs` | 12 | Intake and claims; a flagged issue gets the label, event, and packet heading, a clean one gets none |
 | `factory-untrusted.test.mjs` | 13 | Each sanitize rule and each flag rule (positive and negative), flags through hidden text, the phase prompt note, the approval text for an injection-suspect issue |
 | `factory-limits.test.mjs` | 12 | Child session limits, concurrent station starts, creation and prompt failures, and pruning only on confirmed idle or absence for the same tracked generation |
-| `factory-e2e.test.mjs` | 16 | CLI flows with fake Beads and runner; single-issue shipping, including hard-guard release and durable base-check blocks across watch retries |
+| `factory-e2e.test.mjs` | 17 | CLI flows with fake Beads and runner; [cart delivery](../bench/README.md#delivery-rehearsal) with real proof checks, review rework and hidden tests; single-issue shipping, including hard-guard release and durable base-check blocks across watch retries |
 | `factory-slots.test.mjs` | 17 | Run-slot pool: limit, stale holders, `maxRuns` and its environment override, daemon gating, `slotUsage` with a stale holder, `collectCapacity`, the daemon pid file; integrate waits for a free slot and then proceeds; `limits` parsing, container flags, the `systemd-run` prefix, `prlimit` fallback, probe, check wrapping, `runPhase` wiring and refusal; the opt-in `FACTORY_TEST_LIMITS=1` runaway-runner kill |
 | `factory-harness.test.mjs` | 10 | Harness library core (suspension, forget) and OpenCode tools |
 | `factory-harness-cli.test.mjs` | 7 | The compiled CLI against a temporary repository: `harness-propose`, `harness-probe` (`--no-outcome`), `harness-compose` (`--edit` parsing and the Harness² rules), `harness-approve` refusal without a terminal, `lesson`, `library` (suspended entries), `library-forget`, `library-reuse`, each with an error case |

@@ -384,6 +384,48 @@ function QualificationPanel({
   );
 }
 
+function RecoveryPanel({
+  recovery,
+}: {
+  recovery: NonNullable<StatsResponse["recovery"]>;
+}) {
+  const t = useTranslations("Insights.recovery");
+  return (
+    <Panel id="recovery" title={t("title")}>
+      <Text size="xs" c="dimmed">
+        {t("scope")}
+      </Text>
+      {recovery.byCause.length > 0 && (
+        <List size="sm" spacing="xs">
+          {recovery.byCause.map(({ cause, unresolved, recoverySeconds }) => (
+            <List.Item key={cause}>
+              {t("counts", {
+                cause: t(`names.${cause}`),
+                recovered: recoverySeconds.count,
+                unresolved,
+              })}
+              {recoverySeconds.count > 0 && (
+                <Text size="xs" c="dimmed">
+                  {t("timing", {
+                    total: seconds(recoverySeconds.totalSeconds),
+                    p50: seconds(recoverySeconds.p50),
+                    p90: seconds(recoverySeconds.p90),
+                  })}
+                </Text>
+              )}
+            </List.Item>
+          ))}
+        </List>
+      )}
+      {recovery.incompleteRuns > 0 && (
+        <Text size="sm">
+          {t("incomplete", { count: recovery.incompleteRuns })}
+        </Text>
+      )}
+    </Panel>
+  );
+}
+
 function LeadPanel({ stats }: { stats: StatsResponse }) {
   const t = useTranslations("Insights");
   const { leadTime, humanWait } = stats;
@@ -535,12 +577,16 @@ export function InsightsPanels({
   const proof = byPhase.qualification && (
     <QualificationPanel counts={byPhase.qualification} />
   );
+  const recovery = byPhase.recovery && (
+    <RecoveryPanel recovery={byPhase.recovery} />
+  );
   if (isEmptyRange(byPhase)) {
     const empty = <Empty>{t("empty")}</Empty>;
-    if (!proof) return empty;
+    if (!proof && !recovery) return empty;
     return (
       <Stack gap="md">
         {proof}
+        {recovery}
         {empty}
       </Stack>
     );
@@ -551,6 +597,7 @@ export function InsightsPanels({
       <OutcomesPanel stats={byPhase} />
       <DurationPanel stats={byPhase} />
       <AttemptsPanel stats={byPhase} />
+      {recovery}
       <LeadPanel stats={byPhase} />
       <GatesPanel stats={byPhase} />
       <ToolsPanel stats={byPhase} />

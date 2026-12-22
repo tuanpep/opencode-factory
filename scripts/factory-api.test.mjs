@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as api from '../dist/core/api.js'
+import { printBoard } from '../dist/cli/factory.js'
+import { requestApproval } from '../dist/core/approvals.js'
+import { decideApproval } from '../dist/core/board.js'
+import { collectBoard } from '../dist/core/daemon.js'
 import { stateSignature } from '../dist/core/monitor.js'
 import { createApiServer, resolveTokenFile } from '../dist/core/web.js'
 
@@ -82,6 +86,99 @@ function get(port, { path = '/', host = `127.0.0.1:${port}`, headers = {} } = {}
 
 const bearer = { authorization: `Bearer ${TOKEN}` }
 
+test('v1 run session requires auth and only returns bounded metadata from the recorded primary session', { timeout: 10_000 }, async () => {
+  const { dir, state, cleanup } = fixture()
+  const { web, port } = await serve(dir)
+  try {
+    const run = RUN
+    const session = 'ses_primary'
+    const shadow = 'ses_shadow'
+    const endpoint = `/api/v1/runs/${run}/session`
+    const runs = join(state, 'runs')
+    const marker = join(runs, 'app-1.active.json')
+    const events = join(runs, `${run}.events.jsonl`)
+    const at = '2026-12-19T10:00:00.000Z'
+    const active = { id: run, issue: 'app-1', phase: 'review', startedAt: at, log: 'not-a-path-to-use', workdir: dir, pid: process.pid }
+    const event = (type, part, extra = {}) => JSON.stringify({ type, timestamp: Date.parse(at), sessionID: session, part, ...extra }) + '\n'
+    const start = event('step_start', { type: 'step-start', sessionID: session, reasoning: 'PRIVATE_REASONING' })
+    const shadowEntry = event('tool_use', { type: 'tool', tool: 'shell', state: { status: 'completed' } }, { sessionID: shadow })
+    const read = (path = endpoint) => get(port, { path, headers: bearer })
+
+    for (const headers of [{}, { authorization: 'Bearer wrong' }]) {
+      assert.equal((await get(port, { path: endpoint, headers })).status, 403)
+    }
+    assert.equal((await read('/api/v1/runs/not-a-run/session')).status, 400)
+    assert.equal((await read('/api/v1/runs/ses_primary/session')).status, 400)
+    assert.equal((await read(`/api/v1/runs/${run}%0A/session`)).status, 400)
+    assert.equal((await read(`${endpoint}?session=${shadow}`)).status, 400)
+    assert.equal((await read()).status, 404, 'files alone do not authorize a run')
+    const writeMarker = (fields) => writeFileSync(marker, JSON.stringify({ ...active, ...fields }))
+    writeFileSync(join(runs, `${run}.shadow.events.jsonl`), shadowEntry)
+    writeFileSync(join(runs, `${run}.log`), `OpenCode session: ${shadow}\n`)
+    writeFileSync(join(runs, `${run}.activity.json`), JSON.stringify({ run, session: shadow }))
+    writeMarker({ primaryStartedAt: null, session: shadow })
+    writeFileSync(events, shadowEntry)
+    assert.deepEqual((await read()).json(), { run, status: 'unavailable' })
+    writeMarker({ primaryStartedAt: at })
+    assert.deepEqual((await read()).json(), { run, status: 'unavailable' })
+    writeMarker({ primaryStartedAt: at, session: `${session};not-a-session` })
+    assert.deepEqual((await read()).json(), { run, status: 'unavailable' })
+    writeMarker({ primaryStartedAt: at, session })
+    assert.deepEqual((await read()).json(), { run, status: 'unavailable' }, 'only mismatched events exist')
+    rmSync(events)
+    const otherRecording = join(runs, 'other.events.jsonl')
+    writeFileSync(otherRecording, start)
+    linkSync(otherRecording, events)
+    assert.deepEqual((await read()).json(), { run, status: 'unavailable' }, 'a substituted recording is not evidence')
+    rmSync(events)
+    writeFileSync(events, shadowEntry + start + 'torn JSON\n' + [
+      event('text', { type: 'text', text: 'PRIVATE_TEXT' }),
+      event('reasoning', { type: 'reasoning', text: 'PRIVATE_REASONING' }),
+      event('tool_use', { type: 'tool', sessionID: shadow, tool: 'write', state: { status: 'completed' } }),
+      event('tool_use', { type: 'tool', tool: 'write', state: { status: 'completed' } }, { sessionID: null }),
+      event('tool_use', { type: 'tool', sessionID: session, tool: 'read', state: { status: 'completed', input: 'PRIVATE_INPUT', output: 'PRIVATE_OUTPUT' }, callID: 'PRIVATE_ID' }),
+      event('tool_use', { type: 'tool', tool: 'PRIVATE_TOOL', state: { status: 'error', error: 'PRIVATE_TOOL_ERROR' } }),
+      event('tool_use', { type: 'tool', tool: 'shell', state: { status: 'PRIVATE_STATUS' } }),
+      event('error', undefined, { error: { message: 'PRIVATE_ERROR' } }),
+      event('error', undefined, { timestamp: 1e99 }),
+      event('step_finish', { type: 'step-finish', tokens: { reasoning: 50 } }),
+    ].join(''))
+    const expected = {
+      run, status: 'available', session, truncated: false, entries: [
+        { kind: 'step', status: 'running', at },
+        { kind: 'tool', status: 'ok', at, tool: 'read' },
+        { kind: 'tool', status: 'error', at },
+        { kind: 'error', status: 'error', at },
+        { kind: 'step', status: 'ok', at },
+      ],
+    }
+    const live = await read()
+    assert.equal(live.status, 200)
+    assert.equal(live.headers['cache-control'], 'no-store')
+    assert.deepEqual(live.json(), expected)
+    appendFileSync(join(state, 'runs.jsonl'), JSON.stringify({ ...active, runner: 'opencode', session, endedAt: at }) + '\n')
+    rmSync(marker)
+    assert.deepEqual((await read()).json(), expected)
+    writeFileSync(events, start + 'x'.repeat(1_000_000) + '\n' + start)
+    assert.deepEqual((await read()).json(), { ...expected, entries: [expected.entries[0]], truncated: true })
+    writeFileSync(events, start.repeat(501))
+    const capped = (await read()).json()
+    assert.equal(capped.entries.length, 500)
+    assert.equal(capped.truncated, true)
+    rmSync(events)
+    assert.deepEqual((await read()).json(), { run, status: 'unavailable' }, 'a missing recording is not a host lookup')
+    const legacy = 'run-20261219000001-abcdef'
+    writeFileSync(join(runs, `${legacy}.events.jsonl`), start)
+    assert.deepEqual((await read(`/api/v1/runs/${legacy}/session`)).json(), { run: legacy, status: 'unavailable' })
+    const write = await fetch(`${web.url}/api/v1/runs/${run}/session`, { method: 'POST', headers: bearer, signal: AbortSignal.timeout(5000) })
+    assert.equal(write.status, 405)
+    await write.body?.cancel()
+  } finally {
+    web.server.close()
+    cleanup()
+  }
+})
+
 /** Opens an SSE stream; `messages` fills with parsed { id, event, data }; `raw` keeps all text. */
 function sse(port, { path = `/api/v1/stream?token=${TOKEN}`, headers = {} } = {}) {
   const messages = []
@@ -149,6 +246,99 @@ test('v1 routes take a Bearer or query token, and keep the host check', async ()
   } finally {
     web.server.close()
     cleanup()
+  }
+})
+
+test('board attention is opt-in and links only current primary evidence', async () => {
+  const { dir, state, cleanup } = fixture()
+  const { web, port } = await serve(dir, { overrides: { beads, config: { maxAttempts: 1 } } })
+  try {
+    const path = '/api/v1/board?attention=1'
+    assert.equal((await get(port, { path })).status, 403)
+    const primary = { issue: 'app-2', phase: 'building', startedAt: '2026-12-19T11:00:00.000Z', result: 'no-outcome',
+      id: RUN, log: '/private/run.log', session: 'ses_private', error: 'private finding' }
+    appendFileSync(join(state, 'runs', `${RUN}.log`), 'shadow review: /private/run.shadow.log ses_shadow\n')
+    const runs = [primary, { ...primary, id: 'run-20261219000005-abcdef', startedAt: '2026-12-19T08:00:00.000Z' },
+      { ...primary, issue: 'app-1', id: undefined, result: 'tampered' }]
+    appendFileSync(join(state, 'runs.jsonl'), runs.map(run => JSON.stringify(run)).join('\n') + '\n')
+    const board = (await get(port, { path, headers: bearer })).json()
+    assert.deepEqual(board.attention, [
+      { issue: 'app-1', phase: 'building', reason: 'tampered', cause: 'integrity', action: 'inspect-epic' },
+      { issue: 'app-2', phase: 'building', reason: 'retry-limit', cause: 'unknown', action: 'retry', runId: RUN },
+    ])
+    const legacy = (await get(port, { path: '/api/v1/board', headers: bearer })).json()
+    assert.equal(legacy.attention, undefined)
+    assert.equal(legacy.columns.building.find(card => card.id === 'app-2').lastRun.id, runs[1].id)
+    const endedAt = new Date().toISOString()
+    const wait = { ...primary, transient: true, endedAt }
+    appendFileSync(join(state, 'runs.jsonl'), JSON.stringify(wait) + '\n')
+    assert.deepEqual((await get(port, { path, headers: bearer })).json().attention[1], {
+      issue: 'app-2', phase: 'building', reason: 'retry-limit', cause: 'transient', action: 'retry', runId: RUN,
+    })
+    // A fresh phase entry restores the attempt budget, so backoff now applies.
+    appendFileSync(join(state, 'events.jsonl'), JSON.stringify({ issue: 'app-2', to: 'building', at: '2026-12-19T12:00:00.000Z' }) + '\n')
+    wait.startedAt = '2026-12-19T13:00:00.000Z'
+    appendFileSync(join(state, 'runs.jsonl'), JSON.stringify(wait) + '\n')
+    assert.deepEqual((await get(port, { path, headers: bearer })).json().attention[1], {
+      issue: 'app-2', phase: 'building', reason: 'backoff', cause: 'transient', action: 'wait', runId: RUN,
+      retryAt: new Date(Date.parse(endedAt) + 30_000).toISOString(),
+    })
+    appendFileSync(join(state, 'runs.jsonl'), JSON.stringify({ ...wait, result: 'moved' }) + '\n')
+    assert.deepEqual((await get(port, { path, headers: bearer })).json().attention.map(item => item.issue), ['app-1'])
+  } finally {
+    web.server.close()
+    cleanup()
+  }
+})
+
+test('rejecting a pending approval restores exhausted retry advice without attributing the previous failure', async (t) => {
+  const { dir, state, cleanup } = fixture()
+  t.after(cleanup)
+  const config = { maxAttempts: 1 }
+  const { web, port } = await serve(dir, { overrides: { beads, config } })
+  t.after(() => web.server.close())
+  const issue = 'app-2'
+  const failure = { issue, phase: 'building', startedAt: '2026-12-19T11:00:00Z', result: 'no-outcome', timedOut: true, id: RUN, log: 'old-timeout.log' }
+  const pending = { ...failure, id: 'run-20261219000006-abcdef', startedAt: '2026-12-19T11:30:00Z', result: 'pending-approval', timedOut: false, log: 'approval-run.log' }
+  appendFileSync(join(state, 'runs.jsonl'), [failure, pending].map(run => JSON.stringify(run)).join('\n') + '\n')
+  const approval = requestApproval(dir, { report: { issue, phase: 'building', outcome: 'done', to: 'done' }, actor: { session: pending.id } })
+  const apiAttention = async () => (await get(port, { path: '/api/v1/board?attention=1', headers: bearer })).json().attention
+  const cli = async () => printBoard(await collectBoard(dir, { show: beads.show, runScope: 'phase' }), [], config, new Set())
+  assert.deepEqual(await apiAttention(), [])
+  assert.doesNotMatch(await cli(), /factory run app-2/)
+  await decideApproval(dir, approval, 'reject')
+  assert.deepEqual(await apiAttention(), [{ issue, phase: 'building', reason: 'retry-limit', cause: 'unknown', action: 'retry' }])
+  assert.match(await cli(), /Unknown primary failure\.\n    After resolving the cause, retry with: factory run app-2/)
+  assert.doesNotMatch(await cli(), /old-timeout\.log|approval-run\.log/)
+})
+
+test('phase limits apply to API attention and active-run health', async (t) => {
+  const { dir, state, cleanup } = fixture()
+  t.after(cleanup)
+  const phaseLimits = { building: { maxAttempts: 1, phaseTimeoutSeconds: 60 }, review: { maxAttempts: 4 } }
+  writeFileSync(join(dir, 'factory.json'), JSON.stringify({ phaseLimits }))
+  execFileSync('git', ['add', 'factory.json'], { cwd: dir, timeout: 10000 })
+  execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'phase limits'], { cwd: dir, timeout: 10000 })
+  const { web, port } = await serve(dir)
+  try {
+    const primary = { issue: 'app-2', phase: 'building', startedAt: '2026-12-19T11:00:00Z', result: 'no-outcome', timedOut: true, id: RUN }
+    appendFileSync(join(state, 'runs.jsonl'), JSON.stringify(primary) + '\n')
+    const startedAt = new Date(Date.now() - 90_000).toISOString()
+    for (const [issue, phase] of [['app-1', 'building'], ['app-3', 'review']]) {
+      writeFileSync(join(state, 'runs', `${issue}.active.json`), JSON.stringify({ ...activeRun(), issue, phase, pid: process.pid, startedAt }))
+    }
+    const attention = await get(port, { path: '/api/v1/board?attention=1', headers: bearer })
+    assert.equal(attention.status, 200)
+    assert.deepEqual(attention.json().attention, [{ issue: 'app-2', phase: 'building', reason: 'retry-limit', cause: 'timeout', action: 'retry', runId: RUN }])
+    const active = await get(port, { path: '/api/v1/runs/active', headers: bearer })
+    assert.equal(active.status, 200)
+    assert.equal(active.json().find(run => run.issue === 'app-1').stuck, 'running past its 1-minute limit')
+    assert.equal(active.json().find(run => run.issue === 'app-3').stuck, undefined)
+    const capacity = await get(port, { path: '/api/v1/capacity', headers: bearer })
+    assert.equal(capacity.status, 200)
+    assert.deepEqual(capacity.json().limits, { maxAttempts: 2, maxMergeAttempts: 2, fixAttempts: 0, phaseLimits })
+  } finally {
+    web.server.close()
   }
 })
 

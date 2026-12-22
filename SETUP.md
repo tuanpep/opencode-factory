@@ -135,6 +135,12 @@ npm run check
 
 On any host with Docker or Podman running, `"sandbox": { "mode": "container", "image": "registry/name@sha256:..." }` runs each phase in a container instead. You supply the image. It must hold `node` (20 or later), `opencode`, and `git`, plus whatever the project's tests need; `docs/SANDBOX.md` has an example Dockerfile. Pin it by digest, and make sure it is present locally (`docker image inspect <image>`), because Factory never pulls it. `engine` picks `docker` or `podman` (Podman first when it is not set). `node scripts/check-host.mjs` prints the engine, its version, and whether the image is present. Load the plugin once outside the container first, because the config directory is mounted read-only.
 
+### Experimental second review for epic children
+
+This is off by default. For a pilot, use the native `"runner": "opencode"`, active `bwrap` on Linux or WSL2, stored credentials and an explicit `factory-run-review` model in trusted operator configuration outside the project. Set `"shadowReview": true` in committed `factory.json`. Changing the setting can require renewed epic approval. The extra session uses the existing slot, adds latency and can incur charges. It uses the operator model, not a project override. It receives issue text and full before/after contents of changed files, including non-ignored new files. Check that these are suitable for your provider. This is not a secret scanner.
+
+Before primary review, Factory attempts a separate, tool-denied advisory session outside the checkout with a temporary store. It skips unsupported inputs rather than reviewing part of a change. Limits include 5,000 paths, 64 MiB scanned, 8 MiB per file and 20,000 characters of serialized UTF-8 changes. Symlinks, submodules, conflicts, changed environment files and binary changes are unsupported. Check the primary log for a skip reason or the path to `<run>.shadow.log`; raw events are in `<run>.shadow.events.jsonl`. Keep these logs private. A skip or timeout is not a clean review. The primary reviewer does not receive the advisory result. Only the normal review and approvals decide delivery. Omit the setting or set it to `false` to disable it.
+
 ## 6. Init a repository
 
 From this clone, in the repository you want agents to work in:

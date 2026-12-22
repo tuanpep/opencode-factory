@@ -447,6 +447,11 @@ test('a merge conflict sends the child back to building with the conflict to res
     assert.equal(git('show', 'factory/ep:shared.txt'), 'ep.1\nep.2')
     const back = readFactoryEvents(directory).filter((event) => event.outcome === 'request-changes')
     assert.equal(back.length, 1)
+    assert.equal(back[0].phase, 'review')
+    assert.equal(back[0].to, 'building')
+    assert.equal(back[0].agent, 'factory-auto')
+    assert.equal(back[0].session, 'auto')
+    assert.equal(back[0].explanation, undefined, 'a merge send-back is not reviewer-requested rework')
     assert.match(back[0].blocking[0], /conflicts in: shared\.txt/)
   } finally {
     cleanup()

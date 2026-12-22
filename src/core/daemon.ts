@@ -3,9 +3,9 @@ import { pendingApprovals } from './approvals.ts'
 import { autoManagedIssues, observeEpic, readAutoStates } from './auto.ts'
 import { boardBeadsShow, readBeadsIssuesAsync } from './beads.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
-import { readFactoryConfig, type FactoryConfig } from './config.ts'
+import { readFactoryConfig, resolvePhaseLimit, type FactoryConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
-import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.ts'
+import { failedAttempts, failureCause, isTransientRun, isWorkingPhase, phaseRuns, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.ts'
 import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts'
 
@@ -29,14 +29,19 @@ export interface Board {
 }
 
 export interface CollectOptions {
+  /** Limit lastRun to evidence for the current phase entry, except unresolved integrity holds. */
+  runScope?: 'issue' | 'phase'
   show?: BeadsClient['show']
   /** Every card's issue in one read. Used when given, and by default when no `show` is passed either. */
   showMany?: (directory: string, keys: string[]) => MaybePromise<Map<string, BeadsIssue>>
   events?: FactoryEvent[]
   runs?: RunRecord[]
+  nowMs?: number
 }
 
 const emptyColumns = (): Record<Phase, Card[]> => Object.fromEntries(PHASES.map((phase) => [phase, [] as Card[]])) as Record<Phase, Card[]>
+// Keep the retry deadline with phase-scoped cards without changing the serialized board columns.
+const retryDeadlines = new WeakMap<Card, number>()
 
 function groupByIssue<T>(items: T[], issueOf: (item: T) => string | undefined): Map<string, T[]> {
   const groups = new Map<string, T[]>()
@@ -51,7 +56,7 @@ function groupByIssue<T>(items: T[], issueOf: (item: T) => string | undefined): 
 }
 
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
-export async function collectBoard(directory: string, { show, showMany, events = readFactoryEvents(directory), runs = readRuns(directory) }: CollectOptions = {}): Promise<Board> {
+export async function collectBoard(directory: string, { show, showMany, runScope = 'issue', events = readFactoryEvents(directory), runs = readRuns(directory), nowMs = Date.now() }: CollectOptions = {}): Promise<Board> {
   const eventsByIssue = groupByIssue(events, (event) => event.issue)
   const ids = [...eventsByIssue.keys()]
   // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
@@ -82,17 +87,21 @@ export async function collectBoard(directory: string, { show, showMany, events =
       if (!isPhase(phase)) return undefined
       const issueEvents = eventsByIssue.get(id) ?? []
       const issueRuns = runsByIssue.get(id) ?? []
-      return {
-        phase,
-        card: {
-          id, title: issue.title ?? '', status: issue.status, phase,
-          labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
-          approvals: approvalsByIssue.get(id) ?? [],
-          attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events: issueEvents, runs: issueRuns }) : 0,
-          lastEvent: issueEvents.at(-1),
-          lastRun: issueRuns.at(-1),
-        },
+      const history = { events: issueEvents, runs: issueRuns }
+      const latest = issueRuns.at(-1)
+      const card: Card = {
+        id, title: issue.title ?? '', status: issue.status, phase,
+        labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
+        approvals: approvalsByIssue.get(id) ?? [],
+        attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, history) : 0,
+        lastEvent: issueEvents.at(-1),
+        lastRun: runScope === 'phase' && latest?.result !== 'tampered' ? phaseRuns(id, phase, history).at(-1) : latest,
       }
+      if (runScope === 'phase' && isWorkingPhase(phase) && card.lastRun && isTransientRun(card.lastRun)) {
+        const delay = retryDelay(directory, id, phase, nowMs, history)
+        if (delay > 0) retryDeadlines.set(card, nowMs + delay)
+      }
+      return { phase, card }
     } catch (error) {
       problems.push({ id, error: errorMessage(error) })
       return undefined
@@ -104,11 +113,48 @@ export async function collectBoard(directory: string, { show, showMany, events =
   return { columns, approvals, problems, runs: runs.slice(-20).reverse() }
 }
 
+export type AttentionCause = 'integrity' | 'timeout' | 'interrupted' | 'transient' | 'unknown'
+type PrimaryFailure = ReturnType<typeof failureCause>
+type BoardAttentionItem = { issue: string; phase: Phase; attempts: number; maxAttempts: number } & (
+  | { reason: 'tampered'; cause: 'integrity'; action: 'inspect' | 'inspect-epic'; evidence: RunRecord; retryAt?: never }
+  | { reason: 'backoff'; cause: 'interrupted' | 'transient'; action: 'wait'; evidence: RunRecord; retryAt: string }
+  | { reason: 'retry-limit'; cause: PrimaryFailure; action: 'retry' | 'inspect-epic'; evidence: RunRecord | undefined; retryAt?: never }
+)
+
+/** Use a phase-scoped board for primary evidence and transient deadlines. */
+export function boardAttention(board: Board, active: ReadonlySet<string>, config: Pick<FactoryConfig, 'maxAttempts' | 'phaseLimits'>, managed: ReadonlySet<string>, nowMs = Date.now()): BoardAttentionItem[] {
+  return PHASES.flatMap(phase => board.columns[phase]).flatMap((card): BoardAttentionItem[] => {
+    if (card.status === 'closed' || active.has(card.id)) return []
+    const run = card.lastRun
+    const phase = isWorkingPhase(card.phase) ? card.phase : undefined
+    const maxAttempts = resolvePhaseLimit(config, phase, 'maxAttempts')
+    const common = { issue: card.id, phase: card.phase, attempts: card.attempts, maxAttempts }
+    const epic = managed.has(card.id)
+    if (run?.result === 'tampered') return [{ ...common, reason: 'tampered', cause: 'integrity', action: epic ? 'inspect-epic' : 'inspect', evidence: run }]
+    if (!phase || card.approvals.length) return []
+    const current = run?.phase === phase ? run : undefined
+    // The approval store above tells us whether the request is still pending. A historical
+    // request (for example after rejection) is neither a successful move nor failure evidence.
+    if (current?.result === 'moved') return []
+    const evidence = current?.result === 'no-outcome' ? current : undefined
+    const cause = failureCause(evidence)
+    const deadline = retryDeadlines.get(card)
+    if (card.attempts < maxAttempts) {
+      if (!evidence || (cause !== 'interrupted' && cause !== 'transient') || deadline === undefined || deadline <= nowMs) return []
+      return [{ ...common, reason: 'backoff', cause, action: 'wait', evidence, retryAt: new Date(deadline).toISOString() }]
+    }
+    return [{
+      ...common, reason: 'retry-limit', cause, action: epic ? 'inspect-epic' : 'retry', evidence,
+    }]
+  })
+}
+
 // Issues a daemon tick may run now: working phase, no pending approval, attempts left, not stalled by a person.
-export function runnable(board: Board, { maxAttempts }: Pick<FactoryConfig, 'maxAttempts'>): Card[] {
-  return PHASES.filter((phase) => isWorkingPhase(phase))
-    .flatMap((phase) => board.columns[phase])
-    .filter((card) => card.status !== 'closed' && card.approvals.length === 0 && card.attempts < maxAttempts)
+export function runnable(board: Board, config: Pick<FactoryConfig, 'maxAttempts' | 'phaseLimits'>): Card[] {
+  return PHASES.filter(isWorkingPhase).flatMap((phase) => {
+    const maxAttempts = resolvePhaseLimit(config, phase, 'maxAttempts')
+    return board.columns[phase].filter((card) => card.status !== 'closed' && card.approvals.length === 0 && card.attempts < maxAttempts)
+  })
 }
 
 export interface Job {

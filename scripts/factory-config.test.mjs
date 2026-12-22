@@ -58,6 +58,28 @@ test('maxReviewRounds defaults to two and accepts only whole numbers from one to
   for (const invalid of [0, 1.5, 11, '2']) assert.throws(() => parse(invalid), /maxReviewRounds/)
 })
 
+test('phase limits are bounded and only read from committed config', (t) => {
+  const testCommand = ['npm', 'test', '{test}']
+  const phaseLimits = { triage: { maxAttempts: 1 }, planning: { phaseTimeoutSeconds: 86400 }, building: { maxAttempts: 10 }, review: { phaseTimeoutSeconds: 60 } }
+  const r = repo({ test: testCommand, phaseLimits })
+  t.after(r.cleanup)
+  writeFileSync(join(r.dir, 'factory.json'), JSON.stringify({ test: testCommand, phaseLimits: { review: { maxAttempts: 3 } } }))
+  const config = readFactoryConfig(r.dir)
+  assert.deepEqual(config.phaseLimits, phaseLimits)
+  assert.equal(config.maxAttempts, 2)
+  assert.equal(config.phaseTimeoutSeconds, 3600)
+  r.run('commit', '-q', '-am', 'change phase limits')
+  assert.deepEqual(readFactoryConfig(r.dir).phaseLimits, { review: { maxAttempts: 3 } })
+  assert.equal(Object.hasOwn(parseFactoryConfig('{}', { requireTest: false }), 'phaseLimits'), false)
+
+  const parse = (phaseLimits) => parseFactoryConfig(JSON.stringify({ phaseLimits }), { requireTest: false })
+  for (const invalid of [null, [], 'review', { intake: {} }, { build: {} }, { review: null }, { review: { timeoutSeconds: 60 } }]) {
+    assert.throws(() => parse(invalid), /phaseLimits/)
+  }
+  for (const invalid of [0, 11, 1.5, '2', null]) assert.throws(() => parse({ review: { maxAttempts: invalid } }), /phaseLimits\.review\.maxAttempts/)
+  for (const invalid of [59, 86401, 60.5, '60', null]) assert.throws(() => parse({ review: { phaseTimeoutSeconds: invalid } }), /phaseLimits\.review\.phaseTimeoutSeconds/)
+})
+
 test('hardGuardedPaths defaults, extends the defaults, and drops one only with a "!" entry', () => {
   const base = { test: ['npm', 'test', '{test}'] }
   const parse = (extra) => parseFactoryConfig(JSON.stringify({ ...base, ...extra }), { requireTest: false })

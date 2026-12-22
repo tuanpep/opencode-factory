@@ -38,7 +38,7 @@ const run: Check = (value) => RUN_ID.test(value);
 
 const ROUTES: Route[] = [
   { parts: ["health"], params: {} },
-  { parts: ["board"], params: {} },
+  { parts: ["board"], params: { attention: (value) => value === "1" } },
   { parts: ["epics"], params: {} },
   { parts: ["open-epics"], params: {} },
   { parts: ["epics", issue], params: {} },
@@ -56,6 +56,7 @@ const ROUTES: Route[] = [
     },
   },
   { parts: ["runs", run, "trace"], params: {} },
+  { parts: ["runs", run, "session"], params: {} },
   { parts: ["runs", run, "log"], params: {}, stream: true },
   {
     parts: ["events"],

@@ -131,6 +131,7 @@ export interface Capacity {
         maxAttempts: number;
         maxMergeAttempts: number;
         fixAttempts: number;
+        phaseLimits?: FactoryConfig['phaseLimits'];
     };
     epics: {
         running: number;

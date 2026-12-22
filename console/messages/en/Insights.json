@@ -54,6 +54,20 @@
     "waitTotal": "Total wait",
     "pending": "{count, plural, one {# approval is waiting now} other {# approvals are waiting now}}"
   },
+  "recovery": {
+    "title": "Operational recovery",
+    "scope": "Elapsed time between the end of the first failed run and the end of the next primary run that reports an outcome in the same phase visit. Counts episodes that start in this range. This is not human effort.",
+    "names": {
+      "integrity": "Integrity failure",
+      "interrupted": "Interrupted",
+      "timeout": "Timed out",
+      "transient": "Transient failure",
+      "unknown": "Unknown cause"
+    },
+    "counts": "{cause}: {recovered, number} recovered, {unresolved, number} unresolved",
+    "timing": "Total {total}, median {p50}, p90 {p90}",
+    "incomplete": "{count, plural, one {# run with incomplete evidence} other {# runs with incomplete evidence}}"
+  },
   "tools": {
     "title": "Tool errors",
     "rate": "Error rate",

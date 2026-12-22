@@ -1,6 +1,7 @@
 import type { RunEnvPolicy } from './run-env.ts';
 import { type LimitsConfig } from './limits.ts';
 import { type SandboxConfig } from './sandbox.ts';
+import { type WorkingPhase } from './types.ts';
 export declare const CONFIG_PATHS: readonly ['factory.json', '.opencode/factory.json'];
 export declare const CONFIG_PATH: "factory.json";
 export interface RunnerSpec {
@@ -19,7 +20,11 @@ export interface Runner {
     /** `opencode` for the session runner; `cli` for any other command, which ends the phase with `factory` commands. */
     host: 'opencode' | 'cli';
 }
-export interface FactoryConfig {
+type PhaseLimits = {
+    maxAttempts: number;
+    phaseTimeoutSeconds: number;
+};
+export interface FactoryConfig extends PhaseLimits {
     path: string;
     test: string[] | undefined;
     setup?: string[] | undefined;
@@ -27,8 +32,7 @@ export interface FactoryConfig {
     env: string[];
     runner: Runner | undefined;
     concurrency: number;
-    maxAttempts: number;
-    phaseTimeoutSeconds: number;
+    phaseLimits?: Partial<Record<WorkingPhase, Partial<PhaseLimits>>> | undefined;
     /** What a phase run inherits from Factory's environment: `scrub` drops credentials, `allowlist` keeps only a base set. `runner.env` names always pass. */
     runEnv: RunEnvPolicy;
     /** The check `factory auto` runs on each merged result before it moves the epic branch. */
@@ -63,6 +67,8 @@ export interface FactoryConfig {
      */
     autoApprove: boolean;
     qualification: 'off' | 'shadow' | 'enforce';
+    /** Opt in to a separate, non-gating review of an automated candidate. Absent means off. */
+    shadowReview?: true;
     /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
     sandbox: SandboxConfig;
     /** Memory, CPU, and process caps for each run (of-gci.4). Absent entries are not limited. */
@@ -70,6 +76,7 @@ export interface FactoryConfig {
     /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
     ship?: ShipConfig | undefined;
 }
+export declare function resolvePhaseLimit<K extends keyof PhaseLimits>(config: Pick<FactoryConfig, K | 'phaseLimits'>, phase: WorkingPhase | undefined, key: K): PhaseLimits[K];
 export type MergeMethod = 'squash' | 'merge' | 'rebase';
 export interface ShipConfig {
     /** `ready` opens a pull request ready for review; `draft` opens a draft, which cannot auto-merge. */
@@ -113,3 +120,4 @@ export declare function withConfigNote(directory: string, text: string): string;
 export declare function readFactoryConfig(directory: string, { requireTest }?: {
     requireTest?: boolean;
 }): FactoryConfig;
+export {};

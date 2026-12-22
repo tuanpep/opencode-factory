@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { probeBwrap } from '../dist/core/sandbox.js'
+import { createApiServer } from '../dist/core/web.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const fakeModel = join(root, 'scripts', 'smoke', 'fake-model')
@@ -110,7 +111,7 @@ test('a real OpenCode host loads the plugin, installs assets, and injects the wo
   }
 })
 
-test('factory run drives each phase as an OpenCode session whose agent permissions hold', { skip: skipBeads, timeout: 300000 }, () => {
+test('factory run drives each phase as an OpenCode session whose agent permissions hold', { skip: skipBeads, timeout: 300000 }, async () => {
   const home = mkdtempSync(join(tmpdir(), 'factory-session-runner-'))
   try {
     const { env: hostEnv } = isolatedHost(home)
@@ -118,7 +119,7 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
     const project = join(home, 'project')
     mkdirSync(project, { recursive: true })
     const sh = (command, args, extra = {}) => {
-      const result = spawnSync(command, args, { cwd: project, env: { ...env, ...extra }, encoding: 'utf8', timeout: 200000, shell: process.platform === 'win32' })
+      const result = spawnSync(command, args, { cwd: project, env: { ...env, ...extra }, encoding: 'utf8', timeout: 200000 })
       assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`)
       return result.stdout
     }
@@ -154,6 +155,25 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
     assert.match(triageLog, /→ factory_report_outcome .*\[completed\]/)
     assert.ok(!existsSync(join(project, 'src', 'cart.ts')))
     assert.ok(existsSync(triage.log.replace(/\.log$/, '.events.jsonl')))
+    const web = createApiServer(project, { port: 0, token: 'smoke-session-token' })
+    await web.listen()
+    try {
+      const url = `${web.url}/api/v1/runs/${triage.id}/session`
+      const unauthorized = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      assert.equal(unauthorized.status, 403)
+      await unauthorized.body?.cancel()
+      const response = await fetch(url, { headers: { authorization: 'Bearer smoke-session-token' }, signal: AbortSignal.timeout(5000) })
+      assert.equal(response.status, 200)
+      const body = await response.text()
+      const transcript = JSON.parse(body)
+      assert.equal(transcript.status, 'available')
+      assert.equal(transcript.session, triage.session)
+      assert.ok(transcript.entries.some((entry) => entry.tool === 'write' && entry.status === 'error'))
+      assert.ok(transcript.entries.some((entry) => entry.tool === 'factory_report_outcome' && entry.status === 'ok'))
+      assert.doesNotMatch(body, /Triage done|src\/cart\.ts|Reproducible from the packet/)
+    } finally {
+      web.server.close()
+    }
     const runsDir = join(project, '.git', 'factory', 'runs')
     // Live activity: the runner's stream file and the plugin's host file, written from inside the run's own server.
     const activity = JSON.parse(readFileSync(join(runsDir, `${triage.id}.activity.json`), 'utf8'))

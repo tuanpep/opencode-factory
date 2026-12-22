@@ -16,6 +16,9 @@ export interface AttentionText {
     | "holdFailure"
     | "holdApproval"
     | "holdRetry"
+    | "tampered"
+    | "retryLimit"
+    | "backoff"
     | "ship";
   values: Record<string, string>;
 }
@@ -24,6 +27,7 @@ export interface AttentionContext {
   runs?: readonly RunHealth[] | undefined;
   approvals?: BoardResponse["approvals"] | undefined;
   epics?: readonly EpicSummary[] | undefined;
+  phaseLabel: (phase: string) => string;
 }
 
 /** The translatable text of one item, by its kind and the data it came from. The English `reason` is only a fallback for detail. */
@@ -70,6 +74,20 @@ export function describeAttention(
       return { key: "holdApproval", values: { issue, detail: item.reason } };
     case "hold-retry":
       return { key: "holdRetry", values: { issue, detail: item.reason } };
+    case "phase-wait":
+      return {
+        key:
+          item.reason === "tampered"
+            ? "tampered"
+            : item.reason === "backoff"
+              ? "backoff"
+              : "retryLimit",
+        values: {
+          phase: context.phaseLabel(item.phase),
+          action: item.action === "inspect-epic" ? "epic" : item.action,
+          cause: item.cause ?? "legacy",
+        },
+      };
     case "ship": {
       const ship = context.epics?.find((e) => e.state.epic === item.epic)?.state
         .ship;

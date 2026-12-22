@@ -6,15 +6,17 @@ import { dirname } from 'node:path';
 import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId } from './api.js';
 import { ApproverGate, COOKIE_NAME, DECISIONS_PER_MINUTE, RateLimiter, SESSION_ATTEMPTS_PER_MINUTE, remoteAllowed } from './approver-session.js';
 import { readApprovals } from './approvals.js';
-import { autoLogPath, autoRunning, readAutoStates, realAutoBeads } from './auto.js';
+import { autoLogPath, autoManagedIssues, autoRunning, readAutoStates, realAutoBeads } from './auto.js';
 import { decideApproval } from './board.js';
 import { isIssueID } from './beads.js';
-import { collectBoard } from './daemon.js';
+import { readFactoryConfig } from './config.js';
+import { boardAttention, collectBoard } from './daemon.js';
 import { cachedBeads, collectCapacity, collectEpic, collectIssue, collectOpenEpics, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.js';
 import { readActiveRuns, readRuns } from './runner.js';
+import { isOpenCodeSession, readSessionTranscript } from './session-log.js';
 import { parseSince, readStats } from './stats.js';
 import { readRunTrace } from './trace.js';
-import { appendFactoryEvent, auditLogs, readFactoryEvents } from './state.js';
+import { appendFactoryEvent, auditLogs, factoryStatePath, readFactoryEvents } from './state.js';
 import { errorCode, errorMessage } from './types.js';
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/;
 /**
@@ -121,7 +123,7 @@ function listenOn(server, port, address) {
 /** The Factory API server: the read-only `/api/v1` JSON and SSE API that the Factory Console reads. */
 export function createApiServer(directory, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), approvals, pollSeconds = 2, overrides = {} } = {}) {
     const beads = cachedBeads(overrides.beads ?? realAutoBeads);
-    const loadBoard = overrides.collectBoard ?? ((dir) => collectBoard(dir, { show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }));
+    const loadBoard = overrides.collectBoard ?? ((dir, runScope) => collectBoard(dir, { runScope, show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }));
     const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) };
     let root;
     const stateDir = () => (root ??= stateRoot(directory));
@@ -222,10 +224,23 @@ export function createApiServer(directory, { port = 4477, portAttempts = 1, host
                     if (parts.length !== 1)
                         break;
                     return json(200, { version: API_VERSION, factory: packageVersion, stateDir: stateDir() !== undefined, audit: stateDir() !== undefined ? { events: auditLogs(directory).events.status, runs: auditLogs(directory).runs.status } : { events: 'unchained', runs: 'unchained' }, time: new Date().toISOString() });
-                case 'board':
+                case 'board': {
                     if (parts.length !== 1)
                         break;
-                    return json(200, await loadBoard(directory));
+                    const requested = url.searchParams.get('attention') === '1';
+                    const board = await loadBoard(directory, requested ? 'phase' : 'issue');
+                    if (!requested)
+                        return json(200, board);
+                    const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false });
+                    const active = new Set(readActiveRuns(directory).map(run => run.issue));
+                    const attention = boardAttention(board, active, config, autoManagedIssues(directory))
+                        .map(({ issue, phase, reason, cause, action, evidence, retryAt }) => ({
+                        issue, phase, reason, cause, action,
+                        ...(retryAt ? { retryAt } : {}),
+                        ...(evidence?.id && RUN_ID.test(evidence.id) ? { runId: evidence.id } : {}),
+                    }));
+                    return json(200, { ...board, attention });
+                }
                 case 'capacity':
                     if (parts.length !== 1)
                         break;
@@ -330,6 +345,29 @@ export function createApiServer(directory, { port = 4477, portAttempts = 1, host
                             return fail(400, 'Not a run ID.');
                         const trace = readRunTrace(directory, run);
                         return trace ? json(200, trace) : fail(404, `No trace for run ${run}.`);
+                    }
+                    if (parts.length === 3 && parts[2] === 'session') {
+                        const run = idOf(parts[1]);
+                        if (!RUN_ID.test(run))
+                            return fail(400, 'Not a run ID.');
+                        for (const key of url.searchParams.keys()) {
+                            if (key !== 'token')
+                                return fail(400, 'The run session route takes no filters.');
+                        }
+                        const active = readActiveRuns(directory).filter((record) => record.id === run);
+                        // Read the completed record after the active marker: the runner can finish between the two reads.
+                        const completed = safeRead(() => readRuns(directory), []).filter((record) => record?.id === run);
+                        if (!active.length && !completed.length)
+                            return fail(404, `No run ${run}.`);
+                        const live = active[0];
+                        const done = completed[0];
+                        const session = live ? live.session : done?.session;
+                        if (active.length > 1 || completed.length > 1 || !isOpenCodeSession(session)
+                            || live?.primaryStartedAt === null
+                            || (done && (done.session !== session || (done.runner !== 'opencode' && !(done.runner === 'unknown' && done.interrupted))))) {
+                            return json(200, { run, status: 'unavailable' });
+                        }
+                        return json(200, readSessionTranscript(factoryStatePath(directory, `runs/${run}.events.jsonl`), run, session));
                     }
                     if (parts.length === 3 && parts[2] === 'log') {
                         const run = idOf(parts[1]);

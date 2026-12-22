@@ -70,12 +70,13 @@ test('V2 setup installs assets and activates workflow without changing config or
     const pureEvent = { agent: 'pure', system: [{ type: 'text', text: 'existing system' }] }
     hooks[0][1](pureEvent)
     assert.deepEqual(pureEvent.system, [{ type: 'text', text: 'existing system' }])
-    for (const agent of ['review', 'factory']) {
+    for (const agent of ['review', 'factory', 'code']) {
       const event = { agent, system: [] }
       hooks[0][1](event)
       assert.match(event.system[0].text, /# OpenCode development workflow/)
       assert.ok(event.system[0].text.includes("explicitly requests **compact evidence mode**"))
       assert.match(event.system[0].text, /summaries do not replace proof/)
+      assert.match(event.system[0].text, /## Engineering principles/)
     }
     const review = { agent: 'review', system: [] }
     hooks[0][1](review)

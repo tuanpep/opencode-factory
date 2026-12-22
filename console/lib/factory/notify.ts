@@ -3,9 +3,13 @@ import type { ApiEventMap, Approval } from "opencode-factory/api";
 import type { AttentionItem } from "./attention";
 import type { StreamEntry } from "./events";
 
-/** Items that need a person now. A retry hold clears itself, so it does not count. */
+/** Items that need a person now. Retry holds and backoff do not count. */
 export function attentionCount(items: readonly AttentionItem[]): number {
-  return items.filter((item) => item.kind !== "hold-retry").length;
+  return items.filter(
+    (item) =>
+      item.kind !== "hold-retry" &&
+      !(item.kind === "phase-wait" && item.reason === "backoff"),
+  ).length;
 }
 
 const COUNT_PREFIX = /^\(\d+\+?\)\s*/;

@@ -42,6 +42,8 @@ Run each slot on a disposable checkout or a fresh session with the same request 
 
 If the probe run ended with no outcome (it crashed, timed out, or produced nothing), record `delivered: false` (`--no-outcome` at a terminal). A run that produced nothing is the costliest failure, so that slot cannot be kept, however promising the edit looks.
 
+For an engineering principle, probe the tradeoff it should resolve. For example, compare a shared retry limit with two intentionally different permission policies. Check that callers agree on the limit without broadening either permission set. For retries, simulate a lost reply and check for duplicate effects. Judge the final behavior, not whether the agent named the principle or reduced line count.
+
 ## 4. Compose
 
 Call `factory_harness_compose`.

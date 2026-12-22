@@ -67,6 +67,7 @@
     "test": "npm run compile && node scripts/run-tests.mjs",
     "verify": "node scripts/verify-opencode.mjs",
     "check-dist": "node scripts/check-dist.mjs",
+    "check:fast": "npm run compile && node scripts/verify-opencode.mjs --focused",
     "check": "npm run typecheck && npm run check-dist && npm run verify",
     "bench": "node bench/run.mjs",
     "bench:startup": "node bench/startup.mjs",

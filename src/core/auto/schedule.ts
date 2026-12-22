@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { pendingApprovals } from '../approvals.ts'
 import { decideApproval, phaseOf } from '../board.ts'
-import { type FactoryConfig } from '../config.ts'
+import { resolvePhaseLimit, type FactoryConfig } from '../config.ts'
 import { buildPrompt, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay, type PromptInput } from '../runner.ts'
 import { appendFactoryEvent, readFactoryEvents } from '../state.ts'
 import { errorMessage, isRecord, type BeadsIssue, type FactoryEvent } from '../types.ts'
@@ -480,8 +480,9 @@ export async function autoTick(rt: Runtime): Promise<TickResult> {
       continue
     }
     if (phase === 'building' || phase === 'review') {
-      if (failedAttempts(rt.directory, child.issue, phase, { events, runs }) >= rt.config.maxAttempts) {
-        hold(rt, child, `${rt.config.maxAttempts} ${phase} run(s) ended without an outcome; see factory status for logs.`)
+      const maxAttempts = resolvePhaseLimit(rt.config, phase, 'maxAttempts')
+      if (failedAttempts(rt.directory, child.issue, phase, { events, runs }) >= maxAttempts) {
+        hold(rt, child, `${maxAttempts} ${phase} run(s) ended without an outcome; see factory status for logs.`)
         continue
       }
       const wait = retryDelay(rt.directory, child.issue, phase, rt.now().getTime(), { events, runs })

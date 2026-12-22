@@ -6,16 +6,17 @@ import { dirname } from 'node:path'
 import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId, type ApiInput, type ApiSnapshot, type ApproverResponse, type ApproverSessionResponse, type DecideResponse, type ErrorResponse, type HealthResponse } from './api.ts'
 import { ApproverGate, COOKIE_NAME, DECISIONS_PER_MINUTE, RateLimiter, SESSION_ATTEMPTS_PER_MINUTE, remoteAllowed, type GateOptions } from './approver-session.ts'
 import { readApprovals } from './approvals.ts'
-import { autoLogPath, autoRunning, readAutoStates, realAutoBeads, type AutoBeads } from './auto.ts'
+import { autoLogPath, autoManagedIssues, autoRunning, readAutoStates, realAutoBeads, type AutoBeads } from './auto.ts'
 import { decideApproval } from './board.ts'
 import { isIssueID } from './beads.ts'
-import type { FactoryConfig } from './config.ts'
-import { collectBoard, type Board } from './daemon.ts'
+import { readFactoryConfig, type FactoryConfig } from './config.ts'
+import { boardAttention, collectBoard, type Board } from './daemon.ts'
 import { cachedBeads, collectCapacity, collectEpic, collectIssue, collectOpenEpics, epicSummaries, runHealth, runIsActive, runLogPath, stateRoot, stateSignature } from './monitor.ts'
 import { readActiveRuns, readRuns } from './runner.ts'
+import { isOpenCodeSession, readSessionTranscript } from './session-log.ts'
 import { parseSince, readStats } from './stats.ts'
 import { readRunTrace } from './trace.ts'
-import { appendFactoryEvent, auditLogs, readFactoryEvents } from './state.ts'
+import { appendFactoryEvent, auditLogs, factoryStatePath, readFactoryEvents } from './state.ts'
 import { errorCode, errorMessage, type Approval, type FactoryEvent, type RunRecord } from './types.ts'
 
 const TOKEN_SHAPE = /^[A-Za-z0-9_-]{16,128}$/
@@ -168,7 +169,7 @@ function listenOn(server: Server, port: number, address: string): Promise<void> 
 /** The Factory API server: the read-only `/api/v1` JSON and SSE API that the Factory Console reads. */
 export function createApiServer(directory: string, { port = 4477, portAttempts = 1, host, token = randomBytes(18).toString('base64url'), approvals, pollSeconds = 2, overrides = {} }: ApiServerOptions = {}): FactoryApi {
   const beads = cachedBeads(overrides.beads ?? realAutoBeads)
-  const loadBoard = overrides.collectBoard ?? ((dir: string) => collectBoard(dir, { show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }))
+  const loadBoard = overrides.collectBoard ?? ((dir: string, runScope: 'issue' | 'phase') => collectBoard(dir, { runScope, show: beads.show, ...(beads.showMany ? { showMany: beads.showMany } : {}) }))
   const deps = { beads, ...(overrides.config ? { config: overrides.config } : {}) }
   let root: string | undefined
   const stateDir = () => (root ??= stateRoot(directory))
@@ -259,9 +260,21 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
         case 'health':
           if (parts.length !== 1) break
           return json(200, { version: API_VERSION, factory: packageVersion, stateDir: stateDir() !== undefined, audit: stateDir() !== undefined ? { events: auditLogs(directory).events.status, runs: auditLogs(directory).runs.status } : { events: 'unchained', runs: 'unchained' }, time: new Date().toISOString() } satisfies HealthResponse)
-        case 'board':
+        case 'board': {
           if (parts.length !== 1) break
-          return json(200, await loadBoard(directory))
+          const requested = url.searchParams.get('attention') === '1'
+          const board = await loadBoard(directory, requested ? 'phase' : 'issue')
+          if (!requested) return json(200, board)
+          const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
+          const active = new Set(readActiveRuns(directory).map(run => run.issue))
+          const attention = boardAttention(board, active, config, autoManagedIssues(directory))
+            .map(({ issue, phase, reason, cause, action, evidence, retryAt }) => ({
+              issue, phase, reason, cause, action,
+              ...(retryAt ? { retryAt } : {}),
+              ...(evidence?.id && RUN_ID.test(evidence.id) ? { runId: evidence.id } : {}),
+            }))
+          return json(200, { ...board, attention } satisfies import('./api.ts').BoardResponse)
+        }
         case 'capacity':
           if (parts.length !== 1) break
           return json(200, collectCapacity(directory, deps))
@@ -341,6 +354,26 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
             if (!RUN_ID.test(run)) return fail(400, 'Not a run ID.')
             const trace = readRunTrace(directory, run)
             return trace ? json(200, trace) : fail(404, `No trace for run ${run}.`)
+          }
+          if (parts.length === 3 && parts[2] === 'session') {
+            const run = idOf(parts[1])
+            if (!RUN_ID.test(run)) return fail(400, 'Not a run ID.')
+            for (const key of url.searchParams.keys()) {
+              if (key !== 'token') return fail(400, 'The run session route takes no filters.')
+            }
+            const active = readActiveRuns(directory).filter((record) => record.id === run)
+            // Read the completed record after the active marker: the runner can finish between the two reads.
+            const completed = safeRead(() => readRuns(directory), [] as RunRecord[]).filter((record) => record?.id === run)
+            if (!active.length && !completed.length) return fail(404, `No run ${run}.`)
+            const live = active[0]
+            const done = completed[0]
+            const session = live ? live.session : done?.session
+            if (active.length > 1 || completed.length > 1 || !isOpenCodeSession(session)
+              || live?.primaryStartedAt === null
+              || (done && (done.session !== session || (done.runner !== 'opencode' && !(done.runner === 'unknown' && done.interrupted))))) {
+              return json(200, { run, status: 'unavailable' } satisfies import('./api.ts').RunSessionResponse)
+            }
+            return json(200, readSessionTranscript(factoryStatePath(directory, `runs/${run}.events.jsonl`), run, session))
           }
           if (parts.length === 3 && parts[2] === 'log') {
             const run = idOf(parts[1])

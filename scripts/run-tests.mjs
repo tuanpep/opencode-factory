@@ -8,10 +8,20 @@ import { fileURLToPath } from 'node:url'
 
 const scripts = dirname(fileURLToPath(import.meta.url))
 
-export function runTests() {
-  const files = readdirSync(scripts)
-    .filter((name) => name.endsWith('.test.mjs'))
-    .map((name) => join(scripts, name))
+export function runTests(selected) {
+  const available = readdirSync(scripts).filter(name => name.endsWith('.test.mjs'))
+  const names = selected === undefined ? available : [...new Set(selected.map(name => name.replace(/^scripts[\\/]/, '')))]
+  for (const name of names) {
+    if (!available.includes(name)) {
+      console.error(`Unknown test file: ${name}. Use a filename from scripts/*.test.mjs.`)
+      return 1
+    }
+  }
+  if (!names.length) {
+    console.log('No tests selected. To include tests: npm run check:fast -- scripts/factory-daemon.test.mjs')
+    return 0
+  }
+  const files = names.map(name => join(scripts, name))
   // Tests use their own run-slot pool, so they neither wait for nor block agents running on this machine.
   const env = { ...process.env, FACTORY_SLOTS_DIR: mkdtempSync(join(tmpdir(), 'factory-slots-')), FACTORY_MAX_RUNS: '64' }
   return spawnSync(process.execPath, ['--test', ...files], { cwd: dirname(scripts), stdio: 'inherit', env }).status ?? 1

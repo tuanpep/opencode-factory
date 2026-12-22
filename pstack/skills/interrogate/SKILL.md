@@ -33,13 +33,7 @@ Write one clear paragraph. Reviewers challenge whether the work achieves the int
 
 ## Step 3, Spawn Reviewers
 
-Launch all reviewers in a single message using the Task tool. Use the `interrogate reviewers` list from `~/.pstack/models.conf` when present, one reviewer per entry. Without a configured role map, use the parent model rather than inventing provider-specific slugs. On OpenCode, run `research` for a normal read-only review and add `expert` only when the diff carries high risk. The `review` primary remains the gate for the finished diff.
-
-For each reviewer:
-- `subagent_type`: `research` or `expert` on OpenCode, chosen by risk. Use the configured review agent and model on hosts that support per-Task model selection.
-- `readonly`: `true`
-
-If a configured model slug is rejected as unresolvable, use the parent model for this run and update the user's model map through `/setup-factory`. Do not invent a replacement slug. If the configured value is `inherit-parent` or `auto`, omit `model` instead.
+Only interactive Factory may dispatch under its existing review policy and caps. Use `@research` for bounded read-only analysis and `@expert` for high-risk judgment. Reviewers are leaves. A leaf or headless phase may apply the rubric inline within its scope but must not claim an independent second opinion. Do not assume different configured models. This skill does not replace the Factory review gate.
 
 Read `references/reviewer-prompt.md` and fill in the template with:
 1. The stated intent

@@ -4,12 +4,13 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { setImmediate } from 'node:timers/promises'
 import { test } from 'node:test'
+import { printBoard } from '../dist/cli/factory.js'
 import { readAutoState, setEpicWatch } from '../dist/core/auto.js'
 import { saveAutoState } from '../dist/core/auto/epic-state.js'
 import { PHASES, currentPhase } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
-import { collectBoard, tick } from '../dist/core/daemon.js'
-import { failedAttempts, isWorkingPhase } from '../dist/core/runner.js'
+import { boardAttention, collectBoard, runnable, tick } from '../dist/core/daemon.js'
+import { failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns } from '../dist/core/runner.js'
 import { factoryStatePath } from '../dist/core/state.js'
 import { saveSingleState, readSingleState } from '../dist/core/single-state.js'
 import { mustGit } from '../dist/core/worktree.js'
@@ -20,6 +21,93 @@ function repo(t) {
   mustGit(directory, ['init', '-q'])
   return directory
 }
+
+test('status explains current holds even after their logs leave recent runs', async (t) => {
+  const directory = repo(t)
+  const ids = ['manual', 'epic', 'active', 'waiting', 'closed', 'reentered', 'guard']
+  const events = ids.map(issue => ({ issue, to: 'building', at: issue === 'reentered' ? '2026-01-03' : '2026-01-01' }))
+  const runs = ids.map(issue => ({ issue, phase: 'building', startedAt: '2026-01-02', log: `${issue}.log`,
+    result: issue === 'guard' ? 'tampered' : 'no-outcome', timedOut: true, session: `ses_${issue}` }))
+  runs.push(...Array.from({ length: 21 }, () => ({ issue: 'other', result: 'moved' })))
+  const board = await collectBoard(directory, { events, runs, runScope: 'phase', show: (_, id) => ({
+    labels: ['factory:building'], status: id === 'closed' ? 'closed' : 'open',
+  }) })
+  board.columns.building.find(card => card.id === 'waiting').approvals.push({ id: 'pending' })
+  const output = printBoard(board, [{ issue: 'active' }], { maxAttempts: 1 }, new Set(['epic']))
+  assert.match(output, /Needs attention:\n  manual building: Retry limit reached/)
+  assert.match(output, /Timed out .*manual\.log  OpenCode session: ses_manual/)
+  assert.match(output, /factory run manual/)
+  assert.match(output, /factory auto-status/)
+  assert.match(output, /guard building: Factory detected tampering/)
+  assert.doesNotMatch(output, /99 failed|factory run (epic|guard)|(active|waiting|closed|reentered)\.log/)
+  assert.doesNotMatch(printBoard(board, [], { maxAttempts: 2 }, new Set()), /Retry limit reached/)
+})
+
+test('status attributes retries to the current phase entry but retains cross-phase integrity holds', async (t) => {
+  const directory = repo(t)
+  const events = ['retry', 'guard'].map(issue => ({ issue, to: 'review', at: '2026-01-03' }))
+  const runs = [
+    { issue: 'retry', phase: 'review', startedAt: '2026-01-04', result: 'no-outcome', log: 'current.log', session: 'ses_primary' },
+    { issue: 'retry', phase: 'review', startedAt: '2026-01-02', result: 'no-outcome', log: 'old.log', session: 'ses_previous' },
+    { issue: 'guard', phase: 'building', startedAt: '2026-01-02', result: 'tampered', log: 'guard.log' },
+  ]
+  const board = await collectBoard(directory, { events, runs, runScope: 'phase', show: () => ({ labels: ['factory:review'] }) })
+  const items = boardAttention(board, new Set(), { maxAttempts: 1 }, new Set())
+  assert.deepEqual(items.map(item => [item.reason, item.cause, item.action, item.evidence?.log]), [
+    ['retry-limit', 'unknown', 'retry', 'current.log'], ['tampered', 'integrity', 'inspect', 'guard.log'],
+  ])
+  const output = printBoard(board, [], { maxAttempts: 1 }, new Set())
+  assert.match(output, /current\.log  OpenCode session: ses_primary/)
+  assert.doesNotMatch(output, /old\.log|ses_previous|factory run guard/)
+  assert.match(output, /Ignored outcome \(building\). Log: guard\.log/)
+})
+
+test('status distinguishes primary timeout, interruption and expiring backoff; recovery clears advice', async (t) => {
+  const directory = repo(t)
+  const now = Date.now()
+  const endedAt = new Date(now).toISOString()
+  const config = { maxAttempts: 5, phaseLimits: { building: { maxAttempts: 1 } } }
+  const events = ['timeout', 'interrupted', 'transient', 'active', 'approved', 'recovered', 'reentered'].map(issue => ({
+    issue, to: 'building', at: issue === 'reentered' ? endedAt : '2026-01-01',
+  }))
+  const failure = (issue, fields = {}) => ({ issue, phase: 'building', startedAt: '2026-01-02', endedAt, result: 'no-outcome', log: `${issue}.log`, ...fields })
+  const runs = [failure('timeout', { timedOut: true, transient: true }), ...Array.from({ length: 4 }, () => failure('interrupted', { interrupted: true })),
+    failure('transient', { transient: true }), failure('transient', { transient: true }),
+    failure('active'), failure('approved'), failure('recovered'), failure('recovered', { result: 'moved' }), failure('reentered')]
+  const board = await collectBoard(directory, { events, runs, runScope: 'phase', nowMs: now, show: () => ({ labels: ['factory:building'] }) })
+  board.columns.building.find(card => card.id === 'approved').approvals.push({ id: 'pending' })
+  const active = new Set(['active'])
+  const managed = new Set(['interrupted', 'transient'])
+  const classify = at => boardAttention(board, active, config, managed, at).map(item => [item.issue, item.reason, item.cause, item.action, item.retryAt])
+  assert.deepEqual(classify(now), [
+    ['timeout', 'retry-limit', 'timeout', 'retry', undefined],
+    ['interrupted', 'retry-limit', 'interrupted', 'inspect-epic', undefined],
+    ['transient', 'backoff', 'transient', 'wait', new Date(now + 60_000).toISOString()],
+  ])
+  assert.deepEqual(classify(now + 240_000), [
+    ['timeout', 'retry-limit', 'timeout', 'retry', undefined],
+    ['interrupted', 'retry-limit', 'interrupted', 'inspect-epic', undefined],
+  ])
+  const output = printBoard(board, [{ issue: 'active' }], config, managed)
+  assert.match(output, /interrupted building: Retry limit reached/)
+  assert.match(output, /Waiting to retry:\n  transient building:/)
+  assert.match(output, /transient building: Transient primary failure/)
+  assert.doesNotMatch(output, /factory run (interrupted|transient|active|approved|recovered|reentered)/)
+})
+
+test('orphan cleanup does not record a primary attempt if the primary never started', (t) => {
+  const directory = repo(t)
+  const path = factoryStatePath(directory, 'runs/app-1.active.json')
+  mkdirSync(dirname(path), { recursive: true })
+  const marker = { id: 'run-1', issue: 'app-1', phase: 'review', startedAt: '2026-01-01', primaryStartedAt: null, childPid: 123, pid: 2_147_483_647 }
+  writeFileSync(path, JSON.stringify(marker))
+  const stopped = []
+  assert.deepEqual(recoverOrphanRuns(directory, { isRunner: () => true, kill: pid => stopped.push(pid) }), [])
+  assert.deepEqual(stopped, [123])
+  assert.deepEqual(readRuns(directory), [])
+  writeFileSync(path, JSON.stringify({ ...marker, primaryStartedAt: marker.startedAt }))
+  assert.equal(recoverOrphanRuns(directory, { isRunner: () => false })[0].interrupted, true)
+})
 
 test('indexed board matches full-history lookups and keeps log order', async (t) => {
   const directory = repo(t)
@@ -77,6 +165,23 @@ test('indexed board matches full-history lookups and keeps log order', async (t)
   assert.deepEqual(board, { columns, approvals: pending, problems: [{ id: 'missing', error: 'Beads has no issue missing.' }], runs: runs.slice(-20).reverse() })
   assert.equal(board.columns.building[0].attempts, 2)
   assert.equal(board.columns.review[0].attempts, 99)
+})
+
+test('phase limits govern daemon eligibility and status retry counts', async (t) => {
+  const directory = repo(t)
+  const config = parseFactoryConfig('{"phaseLimits":{"review":{"maxAttempts":1},"triage":{"maxAttempts":3}}}', { requireTest: false })
+  const issues = { builder: 'building', reviewer: 'review', triager: 'triage', guarded: 'review', waiting: 'review' }
+  const events = Object.entries(issues).map(([issue, to]) => ({ issue, to, at: '2026-01-01' }))
+  const runs = Object.entries(issues).flatMap(([issue, phase]) => Array.from({ length: issue === 'triager' ? 2 : 1 }, () => ({
+    issue, phase: issue === 'guarded' ? 'building' : phase, result: issue === 'guarded' ? 'tampered' : 'no-outcome', startedAt: '2026-01-02',
+  })))
+  const board = await collectBoard(directory, { events, runs, runScope: 'phase', show: (_, id) => ({ labels: [`factory:${issues[id]}`] }) })
+  board.columns.review.find(card => card.id === 'waiting').approvals.push({ id: 'pending' })
+  assert.deepEqual(runnable(board, config).map(card => card.id), ['triager', 'builder'])
+  const output = printBoard(board, [], config, new Set())
+  assert.match(output, /reviewer review: Retry limit reached \(1\/1 counted failures\)/)
+  assert.match(output, /guarded review: Factory detected tampering/)
+  assert.doesNotMatch(output, /factory run (triager|builder|waiting|guarded)/)
 })
 
 test('single PR observation does not delay unrelated work or clean up during a phase', async (t) => {

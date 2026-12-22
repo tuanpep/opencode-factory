@@ -1,7 +1,19 @@
-import { cleanup, screen, within } from "@testing-library/react";
-import type { CapacityResponse, RunHealth } from "opencode-factory/api";
+import { useQueryClient } from "@tanstack/react-query";
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import type {
+  BoardResponse,
+  CapacityResponse,
+  RunHealth,
+} from "opencode-factory/api";
 import { afterEach, expect, test, vi } from "vitest";
 
+import { applyEvent } from "@/lib/factory/live";
 import {
   activeRuns,
   board,
@@ -124,6 +136,220 @@ test("shows the pending approval", async () => {
   expect(
     await screen.findByText(/Approval to move planning to building/),
   ).toBeInTheDocument();
+});
+
+test("requests phase attention and links to primary evidence or the issue", async () => {
+  mockFactory({
+    ...empty,
+    "board?attention=1": {
+      ...empty.board,
+      // Neither unrelated run history nor a session mentioned in a log is evidence for bd-4.
+      runs: board.runs.map((run) => ({
+        ...run,
+        issue: "bd-4",
+        error: "Advisory review: ses_advisory",
+      })),
+      attention: [
+        {
+          issue: "bd-1",
+          phase: "review",
+          reason: "tampered",
+          action: "inspect",
+          runId: "run-20261219090000-abc123",
+        },
+        {
+          issue: "bd-4",
+          phase: "building",
+          reason: "retry-limit",
+          cause: "timeout",
+          action: "retry",
+        },
+        {
+          issue: "bd-5",
+          phase: "building",
+          reason: "backoff",
+          cause: "interrupted",
+          action: "wait",
+          retryAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+        {
+          issue: "bd-6",
+          phase: "building",
+          reason: "backoff",
+          cause: "transient",
+          action: "wait",
+          retryAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    } satisfies BoardResponse,
+  });
+  render(<NowScreen />);
+  expect(
+    await screen.findByRole("link", {
+      name: /bd-1.*Review: integrity hold\. Inspect before retrying/,
+    }),
+  ).toHaveAttribute("href", "/runs/run-20261219090000-abc123");
+  expect(
+    screen.getByRole("link", {
+      name: /bd-4.*Building: retry limit reached\. Primary run timed out\. Fix the cause, then retry from the terminal/,
+    }),
+  ).toHaveAttribute("href", "/issues/bd-4");
+  expect(
+    screen.getByRole("link", {
+      name: /bd-5.*Primary run was interrupted\. Waiting before retry/,
+    }),
+  ).not.toHaveTextContent("terminal");
+  expect(screen.queryByRole("link", { name: /bd-6/ })).toBeNull();
+  expect(
+    screen.getByRole("heading", { name: "Needs you 2" }),
+  ).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+  expect(screen.queryByText(/ses_advisory/)).toBeNull();
+});
+
+test("a classified Auto hold offers both epic guidance and primary run evidence in one row", async () => {
+  mockFactory({
+    ...empty,
+    epics: epics.map((epic) => ({
+      ...epic,
+      state: {
+        ...epic.state,
+        children: Object.fromEntries(
+          Object.entries(epic.state.children).map(([id, child]) => [
+            id,
+            {
+              ...child,
+              holdKind: "failure",
+              hold: "2 review run(s) ended without an outcome; see factory status for logs.",
+            },
+          ]),
+        ),
+      },
+    })),
+    "board?attention=1": {
+      ...empty.board,
+      attention: [
+        {
+          issue: "bd-101",
+          phase: "review",
+          reason: "retry-limit",
+          cause: "timeout",
+          action: "inspect-epic",
+          runId: "run-20261219090000-abc123",
+        },
+      ],
+    } satisfies BoardResponse,
+  });
+  render(<NowScreen />);
+  const epic = await screen.findByRole("link", {
+    name: /bd-101.*Primary run timed out\. Inspect the epic/,
+  });
+  expect(epic).toHaveAttribute("href", "/epics/bd-100");
+  expect(
+    within(epic.closest("li")!).getByRole("link", {
+      name: "Primary run for bd-101",
+    }),
+  ).toHaveAttribute("href", "/runs/run-20261219090000-abc123");
+  expect(screen.queryByText(/ended without an outcome/)).toBeNull();
+});
+
+test("a backoff row expires without a board refetch", async () => {
+  mockFactory({
+    ...empty,
+    "board?attention=1": {
+      ...empty.board,
+      attention: [
+        {
+          issue: "bd-5",
+          phase: "building",
+          reason: "backoff",
+          cause: "transient",
+          action: "wait",
+          retryAt: new Date(Date.now() + 1500).toISOString(),
+        },
+      ],
+    } satisfies BoardResponse,
+  });
+  render(<NowScreen />);
+  await screen.findByRole("link", { name: /bd-5.*Waiting before retry/ });
+  await waitFor(
+    () => expect(screen.queryByRole("link", { name: /bd-5/ })).toBeNull(),
+    { timeout: 4000 },
+  );
+});
+
+test("in Vietnamese, an Auto-managed wait points to the epic, not a manual retry", async () => {
+  mockFactory({
+    ...empty,
+    epics,
+    "board?attention=1": {
+      ...empty.board,
+      attention: [
+        {
+          issue: "bd-102",
+          phase: "building",
+          reason: "retry-limit",
+          action: "inspect-epic",
+        },
+      ],
+    } satisfies BoardResponse,
+  });
+  render(<NowScreen />, { locale: "vi" });
+  const link = await screen.findByRole("link", {
+    name: /bd-102.*Đang xây dựng: đã hết lượt thử lại\. Kiểm tra epic/,
+  });
+  expect(link).toHaveAttribute("href", "/epics/bd-100");
+  expect(link).not.toHaveTextContent("thử lại từ terminal");
+});
+
+test("a phase move refetches attention and removes the resolved wait", async () => {
+  const activeBoard: BoardResponse = {
+    ...empty.board,
+    attention: [
+      {
+        issue: "bd-4",
+        phase: "building",
+        reason: "retry-limit",
+        action: "retry",
+      },
+    ],
+  };
+  const routes = { ...empty, "board?attention=1": activeBoard };
+  mockFactory(routes);
+  function Screen() {
+    const client = useQueryClient();
+    return (
+      <>
+        <button
+          onClick={() =>
+            applyEvent(client, "phase.moved", {
+              issue: "bd-4",
+              from: "building",
+              to: "review",
+              outcome: "built",
+              at: undefined,
+              reason: undefined,
+              session: undefined,
+              agent: undefined,
+              source: undefined,
+              approvedBy: undefined,
+            })
+          }
+        >
+          Emit phase move
+        </button>
+        <NowScreen />
+      </>
+    );
+  }
+  render(<Screen />);
+  const wait = { name: /bd-4.*retry limit reached/ };
+  expect(await screen.findByRole("link", wait)).toBeInTheDocument();
+
+  routes["board?attention=1"] = { ...activeBoard, attention: [] };
+  fireEvent.click(screen.getByRole("button", { name: "Emit phase move" }));
+  expect(await screen.findByText("Nothing needs you.")).toBeInTheDocument();
+  expect(screen.queryByRole("link", wait)).toBeNull();
 });
 
 test("shows an error when factory serve is not reachable", async () => {

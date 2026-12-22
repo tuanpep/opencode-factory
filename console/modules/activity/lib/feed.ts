@@ -6,10 +6,19 @@ import type {
 } from "opencode-factory/api";
 
 import type { StreamEntry } from "@/lib/factory/events";
+import {
+  eventDecision,
+  isReviewerRework,
+  moveDestination,
+  moveFindings,
+  type EventDecision,
+} from "@/lib/factory/event-decision";
 
 export const KINDS = [
   "move",
   "approval",
+  "qualification",
+  "event",
   "run",
   "stuck",
   "permission",
@@ -37,7 +46,7 @@ export function channelOf(value: unknown): ActivityChannel | undefined {
 }
 
 export interface ActivityItem {
-  /** Same fact, same key: a board move seen in `/events` and on the stream is one item. */
+  /** Same fact, same key: a move or approval seen in `/events` and on the stream is one item. */
   key: string;
   /** Epoch milliseconds. */
   at: number;
@@ -48,6 +57,10 @@ export interface ActivityItem {
   /** Where to go for more. */
   href: string;
   text: ActivityText;
+  decision?: EventDecision;
+  decisionReason?: string | undefined;
+  findings?: string[];
+  reviewerRework?: boolean;
   /** For a decision: terminal, console, or auto. */
   channel?: ActivityChannel | undefined;
 }
@@ -73,6 +86,15 @@ export function actorOf(input: {
   )
     return "automation";
   return "agent";
+}
+
+function approvalActor(
+  channel: unknown,
+  by: string | undefined,
+): ActivityActor {
+  if (channel === "auto") return "automation";
+  if (channel === "console" || channel === "terminal") return "person";
+  return actorOf({ approvedBy: by });
 }
 
 const ms = (iso: string | undefined): number => {
@@ -124,28 +146,56 @@ const moveKey = (e: {
   outcome?: string | undefined;
   to?: string | undefined;
 }) => `move:${e.at}:${e.issue}:${e.outcome ?? ""}:${e.to ?? ""}`;
+const approvalKey = (id: string, status: string) => `approval:${id}:${status}`;
 
 /** One line of `events.jsonl` as a feed item. */
 export function fromFactoryEvent(event: FactoryEvent): ActivityItem {
   const at = ms(event.at ?? event.ts);
+  const decision = eventDecision(event);
+  const to = decision ? undefined : moveDestination(event);
+  const approval =
+    decision?.kind === "approval" && event.approval && event.status
+      ? approvalKey(event.approval, event.status)
+      : undefined;
   return {
-    key: moveKey({
-      at,
-      issue: event.issue,
-      outcome: event.outcome,
-      to: event.to,
-    }),
+    key:
+      approval ??
+      (to
+        ? moveKey({ at, issue: event.issue, outcome: event.outcome, to })
+        : JSON.stringify([
+            decision?.kind ?? "event",
+            at,
+            event.issue,
+            event.session,
+            decision?.label,
+            decision?.evidence,
+            event.outcome,
+            event.station,
+            event.source,
+          ])),
     at,
-    kind: "move",
-    actor: actorOf({
-      agent: event.agent,
-      source: event.source,
-      approvedBy:
-        typeof event.approvedBy === "string" ? event.approvedBy : undefined,
-    }),
+    kind: decision?.kind ?? (to ? "move" : "event"),
+    actor:
+      approval && (event.status === "rejected" || event.status === "failed")
+        ? approvalActor(event.channel, event.agent)
+        : actorOf({
+            agent: event.agent,
+            source: event.source,
+            approvedBy:
+              typeof event.approvedBy === "string"
+                ? event.approvedBy
+                : undefined,
+          }),
     issue: event.issue,
     href: issueHref(event.issue),
-    text: moveText(event),
+    text: moveText({ ...event, to, station: event.station ?? event.source }),
+    ...(decision ? { decision, decisionReason: event.reason } : {}),
+    ...(to
+      ? {
+          findings: moveFindings(event),
+          reviewerRework: isReviewerRework(event),
+        }
+      : {}),
     channel: channelOf(event.channel),
   };
 }
@@ -199,12 +249,12 @@ export function fromStreamEntry(entry: StreamEntry): ActivityItem | undefined {
       const data = entry.data as Approval;
       const decided = entry.event === "approval.decided";
       return {
-        key: base(`${entry.event}:${data.id}`),
+        key: approvalKey(data.id, decided ? data.status : "pending"),
         at: decided
           ? ms(data.decidedAt) || entry.at
           : ms(data.requestedAt) || entry.at,
         kind: "approval",
-        actor: decided ? actorOf({ approvedBy: data.decidedBy }) : "agent",
+        actor: decided ? approvalActor(data.channel, data.decidedBy) : "agent",
         issue: data.report.issue,
         href: issueHref(data.report.issue),
         text: approvalText(data, decided),
@@ -331,13 +381,21 @@ export function fromStreamEntry(entry: StreamEntry): ActivityItem | undefined {
 
 export const FEED_LIMIT = 500;
 
-/** Seeded and live items, newest first, one per key (the first seen wins), capped. */
+/** Seeded and live items, newest first, one per key. Prefer stored evidence when the stream lacks it. */
 export function mergeFeed(
   ...lists: readonly (readonly ActivityItem[])[]
 ): ActivityItem[] {
   const seen = new Map<string, ActivityItem>();
   for (const list of lists)
-    for (const item of list) if (!seen.has(item.key)) seen.set(item.key, item);
+    for (const item of list) {
+      const prior = seen.get(item.key);
+      if (
+        !prior ||
+        (!prior.decision && item.decision) ||
+        (!prior.findings?.length && item.findings?.length)
+      )
+        seen.set(item.key, item);
+    }
   return [...seen.values()]
     .sort((a, b) => b.at - a.at || a.key.localeCompare(b.key))
     .slice(0, FEED_LIMIT);

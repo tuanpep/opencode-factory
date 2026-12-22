@@ -1,6 +1,7 @@
 ---
 name: control-cli
-description: Build or adapt a local harness to drive, inspect, and profile an interactive CLI or TUI without external services. Use for CLI UX checks, startup regressions, memory leaks, hangs, prompt flows, or terminal demos.
+description: Explicit advanced CLI or TUI harness guidance for prompt flows, profiling, hangs, or terminal demos. Routine command verification uses the project's existing checks.
+disable-model-invocation: true
 ---
 
 # Control CLI

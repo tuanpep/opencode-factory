@@ -1,5 +1,7 @@
 ### Multi-phase or multi-PR plan
 
+On OpenCode, use the plan as a scoping reference only. Factory's existing board and approvals own execution. Do not copy or run the legacy owner, wake-chain, or alternate scheduling steps below.
+
 **You own the plan, not the code. The plan is a checklist an owner runs box by box and the operator audits from the evidence.** For work that spans phases or stacked PRs. The plan is the deliverable. Do not implement.
 
 1. When the change is one or two files with an obvious approach, skip the plan. Say so and stop.

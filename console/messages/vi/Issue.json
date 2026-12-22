@@ -6,6 +6,8 @@
   "timeline": "Dòng thời gian",
   "noTimeline": "Chưa có sự kiện.",
   "eventMove": "{from} sang {to}",
+  "eventDestination": "Đã chuyển sang {to}",
+  "eventRecorded": "Đã ghi nhận sự kiện",
   "approvalFor": "Duyệt để chuyển sang {to}",
   "approvals": "Chờ quyết định",
   "plan": "Kế hoạch",

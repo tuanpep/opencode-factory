@@ -3,7 +3,7 @@ import { tryGit } from './git.ts'
 import type { RunEnvPolicy } from './run-env.ts'
 import { NO_LIMITS, type LimitsConfig } from './limits.ts'
 import { NO_SANDBOX, type SandboxConfig } from './sandbox.ts'
-import { isRecord } from './types.ts'
+import { isRecord, type WorkingPhase } from './types.ts'
 
 // The project's Factory config. Only the committed copy at HEAD counts: an edit in the working tree, or text in
 // an issue, cannot change what Factory executes. `factory.json` wins; `.opencode/factory.json` is the older place.
@@ -37,7 +37,9 @@ export interface Runner {
   host: 'opencode' | 'cli'
 }
 
-export interface FactoryConfig {
+type PhaseLimits = { maxAttempts: number; phaseTimeoutSeconds: number }
+
+export interface FactoryConfig extends PhaseLimits {
   path: string
   test: string[] | undefined
   setup?: string[] | undefined
@@ -45,8 +47,7 @@ export interface FactoryConfig {
   env: string[]
   runner: Runner | undefined
   concurrency: number
-  maxAttempts: number
-  phaseTimeoutSeconds: number
+  phaseLimits?: Partial<Record<WorkingPhase, Partial<PhaseLimits>>> | undefined
   /** What a phase run inherits from Factory's environment: `scrub` drops credentials, `allowlist` keeps only a base set. `runner.env` names always pass. */
   runEnv: RunEnvPolicy
   /** The check `factory auto` runs on each merged result before it moves the epic branch. */
@@ -78,12 +79,18 @@ export interface FactoryConfig {
    */
   autoApprove: boolean
   qualification: 'off' | 'shadow' | 'enforce'
+  /** Opt in to a separate, non-gating review of an automated candidate. Absent means off. */
+  shadowReview?: true
   /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
   sandbox: SandboxConfig
   /** Memory, CPU, and process caps for each run (of-gci.4). Absent entries are not limited. */
   limits: LimitsConfig
   /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
   ship?: ShipConfig | undefined
+}
+
+export function resolvePhaseLimit<K extends keyof PhaseLimits>(config: Pick<FactoryConfig, K | 'phaseLimits'>, phase: WorkingPhase | undefined, key: K): PhaseLimits[K] {
+  return (phase ? config.phaseLimits?.[phase]?.[key] : undefined) ?? config[key]
 }
 
 export type MergeMethod = 'squash' | 'merge' | 'rebase'
@@ -137,9 +144,18 @@ const envNames = (path: string, name: string) => {
   return orDefault(z.array(z.string({ error }).regex(/^[A-Za-z_][A-Za-z0-9_]*$/, { error }), { error }), [])
 }
 
-const integer = (path: string, name: string, min: number, max: number, fallback: number) => {
+const boundedInteger = (path: string, name: string, min: number, max: number) => {
   const error = `${path} ${name} must be an integer from ${min} to ${max}.`
-  return orDefault(z.number({ error }).int({ error }).min(min, { error }).max(max, { error }), fallback)
+  return z.number({ error }).int({ error }).min(min, { error }).max(max, { error })
+}
+const integer = (path: string, name: string, min: number, max: number, fallback: number) =>
+  orDefault(boundedInteger(path, name, min, max), fallback)
+
+function phaseLimitsSchema(path: string, name: string) {
+  return {
+    maxAttempts: boundedInteger(path, `${name}maxAttempts`, 1, 10),
+    phaseTimeoutSeconds: boundedInteger(path, `${name}phaseTimeoutSeconds`, 60, 86400),
+  }
 }
 
 /** Throws the first problem zod found, as a plain Error with the schema's message. */
@@ -252,14 +268,25 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
   const test = argv(path, 'test').refine((parts) => parts.filter((part) => part.includes('{test}')).length === 1, {
     error: `${path} test must contain {test} exactly once, where the test file path goes.`,
   })
+  const globalPhaseLimits = phaseLimitsSchema(path, '')
+  const override = (phase: WorkingPhase) => {
+    const name = `phaseLimits.${phase}`
+    const limits = phaseLimitsSchema(path, `${name}.`)
+    return z.strictObject({ maxAttempts: limits.maxAttempts.optional(), phaseTimeoutSeconds: limits.phaseTimeoutSeconds.optional() }, {
+      error: `${path} ${name} must be an object with optional maxAttempts and phaseTimeoutSeconds.`,
+    }).optional()
+  }
   const schema = z.object({
     test: requireTest ? test : test.optional(),
     setup: argv(path, 'setup').optional(),
     timeoutSeconds: integer(path, 'timeoutSeconds', 1, 3600, 600),
     env: envNames(path, 'env'),
     concurrency: integer(path, 'concurrency', 1, 8, 1),
-    maxAttempts: integer(path, 'maxAttempts', 1, 10, 2),
-    phaseTimeoutSeconds: integer(path, 'phaseTimeoutSeconds', 60, 86400, 3600),
+    maxAttempts: orDefault(globalPhaseLimits.maxAttempts, 2),
+    phaseTimeoutSeconds: orDefault(globalPhaseLimits.phaseTimeoutSeconds, 3600),
+    phaseLimits: z.strictObject({ triage: override('triage'), planning: override('planning'), building: override('building'), review: override('review') }, {
+      error: `${path} phaseLimits must be an object keyed by triage, planning, building, or review.`,
+    }).optional(),
     runEnv: orDefault(z.enum(['scrub', 'allowlist'], { error: `${path} runEnv must be "scrub" or "allowlist".` }), 'scrub'),
     integrate: argv(path, 'integrate').optional(),
     holdout: z.object({
@@ -273,6 +300,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
     autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
     qualification: orDefault(z.enum(['off', 'shadow', 'enforce'], { error: `${path} qualification must be off, shadow or enforce.` }), 'off'),
+    shadowReview: orDefault(z.boolean({ error: `${path} shadowReview must be true or false.` }), false),
     guardedPaths: orDefault(
       z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }),
       DEFAULT_GUARDED_PATHS,
@@ -282,8 +310,9 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
       [],
     ).transform((entries) => resolveHardGuardedPaths(entries)),
   })
-  const parsed = parseWith(schema, config)
-  return { path, ...parsed, runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) }
+  const { phaseLimits, shadowReview, ...parsed } = parseWith(schema, config)
+  // Do not change approval fingerprints for projects that do not opt in.
+  return { path, ...parsed, ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) }
 }
 
 export function readCommittedFile(directory: string, path: string): string | undefined {

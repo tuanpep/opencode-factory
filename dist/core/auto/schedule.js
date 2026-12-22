@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pendingApprovals } from '../approvals.js';
 import { decideApproval, phaseOf } from '../board.js';
-import {} from '../config.js';
+import { resolvePhaseLimit } from '../config.js';
 import { buildPrompt, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay } from '../runner.js';
 import { appendFactoryEvent, readFactoryEvents } from '../state.js';
 import { errorMessage, isRecord } from '../types.js';
@@ -507,8 +507,9 @@ export async function autoTick(rt) {
             continue;
         }
         if (phase === 'building' || phase === 'review') {
-            if (failedAttempts(rt.directory, child.issue, phase, { events, runs }) >= rt.config.maxAttempts) {
-                hold(rt, child, `${rt.config.maxAttempts} ${phase} run(s) ended without an outcome; see factory status for logs.`);
+            const maxAttempts = resolvePhaseLimit(rt.config, phase, 'maxAttempts');
+            if (failedAttempts(rt.directory, child.issue, phase, { events, runs }) >= maxAttempts) {
+                hold(rt, child, `${maxAttempts} ${phase} run(s) ended without an outcome; see factory status for logs.`);
                 continue;
             }
             const wait = retryDelay(rt.directory, child.issue, phase, rt.now().getTime(), { events, runs });

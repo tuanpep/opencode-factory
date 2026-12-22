@@ -52,6 +52,11 @@ describe("resolveUpstream", () => {
   });
 
   it("keeps allowed query params only", () => {
+    expect(resolveUpstream(["board"], q("attention=1"))).toMatchObject({
+      path: "/api/v1/board",
+      search: "?attention=1",
+    });
+    expect(resolveUpstream(["board"], q("attention=0"))).toBeUndefined();
     expect(resolveUpstream(["runs"], q("issue=bd-1&limit=20"))?.search).toBe(
       "?issue=bd-1&limit=20",
     );
@@ -59,6 +64,20 @@ describe("resolveUpstream", () => {
       resolveUpstream(["events"], q("since=2026-12-19T09:00:00Z&limit=5"))
         ?.search,
     ).toContain("limit=5");
+  });
+
+  it("only forwards run-scoped session reads, with no caller-selected session", () => {
+    const path = ["runs", "run-20261219090000-abc123", "session"];
+    expect(resolveUpstream(path, q())).toEqual({
+      path: "/api/v1/runs/run-20261219090000-abc123/session",
+      search: "",
+      stream: false,
+    });
+    expect(resolveUpstream(path, q("session=ses_other"))).toBeUndefined();
+    expect(
+      resolveUpstream(["runs", "ses_primary", "session"], q()),
+    ).toBeUndefined();
+    expect(resolveUpstream([...path, "interrupt"], q())).toBeUndefined();
   });
 
   it("rejects anything off the list", () => {

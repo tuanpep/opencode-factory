@@ -15,8 +15,14 @@ import {
 import { useTranslations } from "next-intl";
 import { useParams } from "next/navigation";
 import { useState } from "react";
-import type { IssueView } from "opencode-factory/api";
+import type { FactoryEvent, IssueView } from "opencode-factory/api";
 
+import {
+  eventDecision,
+  isReviewerRework,
+  moveDestination,
+  moveFindings,
+} from "@/lib/factory/event-decision";
 import { formatCost } from "@/lib/factory/format";
 import { useIssue } from "@/lib/factory/queries";
 import { buildTimeline, type TimelineItem } from "@/lib/factory/timeline";
@@ -36,6 +42,66 @@ import {
   VariantBadge,
 } from "@/modules/ui/components/status-badge";
 
+function HistoryEvent({ event }: { event: FactoryEvent }) {
+  const t = useTranslations("Issue");
+  const history = useTranslations("Activity.history");
+  const label = useStatusLabel();
+  const decision = eventDecision(event);
+  const to = decision ? undefined : moveDestination(event);
+  const findings = to ? moveFindings(event) : [];
+  return (
+    <Stack gap={2} style={{ minWidth: 0, overflowWrap: "anywhere" }}>
+      <Text size="sm">
+        {decision
+          ? history(decision.label)
+          : to
+            ? event.phase
+              ? t("eventMove", { from: label(event.phase), to: label(to) })
+              : t("eventDestination", { to: label(to) })
+            : (event.outcome ??
+              event.station ??
+              event.source ??
+              t("eventRecorded"))}
+      </Text>
+      {decision && (
+        <Text size="xs" c="dimmed">
+          {[
+            decision.phase && label(decision.phase),
+            decision.outcome &&
+              history("reportedOutcome", { outcome: decision.outcome }),
+            decision.verdict && history(`verdict.${decision.verdict}`),
+            decision.evidence.length > 0 &&
+              history("evidence", { reference: decision.evidence.join(", ") }),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </Text>
+      )}
+      {event.reason && (
+        <Text size="sm" c="dimmed">
+          {event.reason}
+        </Text>
+      )}
+      {findings.length > 0 && (
+        <>
+          <Text size="xs" c="dimmed">
+            {history(
+              isReviewerRework(event)
+                ? "reviewBlockingFindings"
+                : "blockingFindings",
+            )}
+          </Text>
+          <List size="sm">
+            {findings.map((finding, index) => (
+              <List.Item key={`${index}:${finding}`}>{finding}</List.Item>
+            ))}
+          </List>
+        </>
+      )}
+    </Stack>
+  );
+}
+
 function TimelineEntry({ item }: { item: TimelineItem }) {
   const t = useTranslations("Issue");
   const approver = useTranslations("Approver");
@@ -50,23 +116,7 @@ function TimelineEntry({ item }: { item: TimelineItem }) {
     <Group align="baseline" wrap="wrap" gap="md">
       <RelativeTime iso={item.at} size="sm" c="dimmed" miw={150} />
       <Group gap="xs" wrap="wrap" style={{ flex: 1, minWidth: 0 }}>
-        {item.kind === "event" && (
-          <>
-            <Text span size="sm">
-              {t("eventMove", {
-                from: item.event.phase ? label(item.event.phase) : "-",
-                to: item.event.to
-                  ? label(item.event.to)
-                  : (item.event.outcome ?? "-"),
-              })}
-            </Text>
-            {item.event.reason && (
-              <Text span size="sm" c="dimmed">
-                {item.event.reason}
-              </Text>
-            )}
-          </>
-        )}
+        {item.kind === "event" && <HistoryEvent event={item.event} />}
         {item.kind === "run" && (
           <>
             <StatusBadge status={item.run.result} />

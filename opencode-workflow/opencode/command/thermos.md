@@ -1,9 +1,9 @@
 ---
-description: Parallel thermo-nuclear review of the current branch or supplied scope.
+description: Request both optional Thermos review passes on the current branch or supplied scope.
 agent: factory
 ---
 
-Load the `thermos` skill. Dispatch both thermo-nuclear review subagents in parallel with the scope, base, stated problem, and proof command; they read the diff and files themselves, so do not paste them. Synthesize findings. Do not modify files.
+Use Factory's Review policy and load the installed `thermos` skill. This command requests both Thermos passes; use that skill to brief the reviewers. If the bundle is not installed, report that and perform the ordinary read-only review. Do not modify files.
 
 Scope:
 $ARGUMENTS

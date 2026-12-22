@@ -9,6 +9,7 @@ const now = Date.now();
 const iso = (minutesAgo) => new Date(now - minutesAgo * 60_000).toISOString();
 const RUN = "run-20261219100000-def456";
 const DONE_RUN = "run-20261219090000-abc123";
+const WAIT_RUN = "run-20261219080000-abc124";
 const day = (daysAgo) =>
   new Date(now - daysAgo * 86_400_000).toISOString().slice(0, 10);
 
@@ -64,6 +65,17 @@ const record = {
     },
   },
 };
+const waitingRecord = {
+  ...record,
+  id: WAIT_RUN,
+  issue: "bd-4",
+  result: "no-outcome",
+  error: "The phase produced no outcome before the retry limit.",
+  outcome: undefined,
+  to: undefined,
+  log: `runs/${WAIT_RUN}.log`,
+  session: "ses_wait",
+};
 const active = [
   {
     id: RUN,
@@ -112,6 +124,7 @@ const board = {
     building: [
       card("bd-1", "building", { attempts: 1, lastRun: record }),
       card("bd-3", "building"),
+      card("bd-4", "building", { attempts: 3, lastRun: waitingRecord }),
     ],
     review: [],
     done: [card("bd-0", "done")],
@@ -323,6 +336,18 @@ const stats = (by) => ({
   rework: { count: 1, reviews: 4, rate: 0.25, issues: ["bd-1"] },
   leadTime: { count: 3, p50: 7200, p90: 28800 },
   humanWait: { count: 2, p50: 600, p90: 1800, totalSeconds: 2400, pending: 1 },
+  gateWait: [],
+  costByDayPhase: [],
+  recovery: {
+    incompleteRuns: 1,
+    byCause: [
+      {
+        cause: "timeout",
+        unresolved: 1,
+        recoverySeconds: { count: 2, totalSeconds: 540, p50: 120, p90: 420 },
+      },
+    ],
+  },
   flow: [2, 1, 0].map((n) => ({
     day: day(n),
     counts: { intake: 3 - n, building: 2 + n, done: 3 - n },
@@ -503,7 +528,30 @@ const server = createServer((request, response) => {
       stateDir: true,
       time: iso(0),
     });
-  if (a === "board") return json(response, board);
+  if (a === "board") {
+    if (url.searchParams.get("attention") !== "1") return json(response, board);
+    return json(response, {
+      ...board,
+      attention: [
+        {
+          issue: "bd-4",
+          phase: "building",
+          reason: "retry-limit",
+          cause: "timeout",
+          action: "retry",
+          runId: WAIT_RUN,
+        },
+        {
+          issue: "bd-6",
+          phase: "review",
+          reason: "backoff",
+          cause: "interrupted",
+          action: "wait",
+          retryAt: new Date(Date.now() + 60_000).toISOString(),
+        },
+      ],
+    });
+  }
   if (a === "capacity") return json(response, capacity);
   if (a === "stats")
     return json(
@@ -517,8 +565,25 @@ const server = createServer((request, response) => {
     return sse(response, ["wave 1 started\n"]);
   if (a === "epics" && b === "bd-100") return json(response, epicView);
   if (a === "runs" && b === "active") return json(response, active);
-  if (a === "runs" && !b) return json(response, [record]);
+  if (a === "runs" && !b) return json(response, board.runs);
   if (a === "runs" && b === RUN && c === "trace") return json(response, trace);
+  if (a === "runs" && b === RUN && c === "session")
+    return json(response, {
+      run: RUN,
+      session: "ses_def",
+      status: "available",
+      entries: [
+        { kind: "step", status: "running", at: iso(10) },
+        { kind: "tool", tool: "bash", status: "ok", at: iso(9) },
+      ],
+      truncated: false,
+    });
+  if (a === "runs" && b === WAIT_RUN && c === "trace")
+    return json(response, {
+      ...trace,
+      run: WAIT_RUN,
+      session: waitingRecord.session,
+    });
   if (a === "runs" && c === "log") return sse(response, ["log line\n"]);
   if (a === "stream") {
     // Hold the stream open; the smoke test needs no live events.

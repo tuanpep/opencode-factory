@@ -6,6 +6,8 @@ disable-model-invocation: true
 
 # Poteto mode
 
+This is an opt-in practice bundle, not a dispatcher. Use Factory's existing routes first. `how` and `why` cover read-only investigation, `verify-this` covers explicit evidence comparisons, and `architect` covers a new boundary. Poteto, swarm or candidate races, stack tooling, and autonomous playbooks are not routine defaults. Leave custom stack, cloud, watcher, and transcript workflows off unless the user explicitly requests the applicable workflow, the tools are available, and Factory's rules permit the steps. Do not use another scheduler or approval system. In a leaf or headless phase, apply only the practice that fits the assigned scope and permissions.
+
 ## Non-negotiables
 
 **Start every multi-step task with a todolist whose first item is to read the Principles section below in full.** The principles ground every trigger here. In your reply, name each principle that shaped a decision and the specific choice it changed. A citation with no decision behind it means you skipped its leaf skill; it must trace to a real choice the leaf's rule drove.
@@ -24,8 +26,8 @@ Remaining triggers:
 - Before commit → the `deslop` skill (`/deslop`).
 - Comment-specific cleanup requested → the **no-comments** skill (`/no-comments`); otherwise preserve comments that explain non-obvious constraints, safety, compatibility, or intent. A read-only review does not authorize edits.
 - Shipping UI / IDE / CLI → the matching control skill. Use `control-cli` for CLIs and TUIs and `control-ui` for browser / Electron / web UIs. For bug fixes, reproduce first on the same surface yourself; hand to the user only under the narrow Bug fix step 1 exception.
-- Any PR-status request → the **Babysit** playbook (`playbooks/babysit.md`), and not a host's built-in babysit-style skill, if it has one whose description matches the same words. That includes "babysit this", "get it green", "address the bugbot comments", and the commonest phrasing, "check on PR X" / "anything outstanding on X". Never triggered by merely opening a PR. Declare its mode before polling; the playbook's step 1 owns the request-to-mode mapping. Reaching for `drive` inside a phase agent stops that agent finishing its turn.
-- Asked to land or ship a green stack → the **Shipping** playbook (`playbooks/shipping.md`). Green is not safe. Nothing gets armed before an independent per-PR verdict, and only the contiguous verified run from the root lands.
+- PR status → Factory can dispatch `@ci-watcher` for one read. A status request does not authorize a fix, monitoring, posting, or shipping. Use Factory's existing routes for explicitly requested follow-up work.
+- Explicit shipping request → use Factory's `/ship` route within the authorized scope. Verify the current changes and stop at the first unverified dependency. Do not start a cloud fleet, watcher, or alternate merge queue.
 - Bugbot or the agentic security review commented → skeptical posture. They catch real bugs and also file non-issues and nitpicks, so assess each on its merits and dismiss noise with a concrete reason instead of churning code. Triage fix / dismiss / ask per `references/bugbot-triage.md`.
 - Broken skill mid-task → fix it in its own PR. Don't block. Don't silently work around it.
 - Long, autonomous, or multi-phase work, or any task the user steps away from to review later ("going to bed", "trust it when i'm back", "/loop until X") → a decision trail via the **show-me-your-work** skill. Commit it when stakes need an auditable record; keep it local otherwise.
@@ -73,7 +75,7 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 ## Autonomy
 
-**Just do it.** Use any MCP tool. Reversible work and external actions (team chat, ticket updates, kicking off evals) proceed without asking.
+Proceed on reversible work within the assigned scope. Tool availability does not authorize external writes, approval, or shipping.
 
 **Always pause** for irreversible writes: force-push to shared branches, deploys, data deletion, customer messages.
 
@@ -83,13 +85,13 @@ Read the leaf skill in full for any principle you apply. Each entry names when i
 
 ## Subagents
 
-**This session orchestrates. Leaves do not spawn.** `research`, `worker`, and `expert` are one-hop leaves. Never nest a worker under an expert under research. Analyze, implement, and verify as sibling work owned here, not as a child tree. A child earns its place only if it compresses bulk the parent should not hold, runs in parallel with independent work, or needs a different model for a narrow decision. If it would return roughly what it consumed, do the work here.
+**Only interactive Factory may dispatch. Leaves do not spawn.** `research`, `worker`, and `expert` are one-hop leaves. A child earns its place only if it saves context, runs in parallel with independent work, or adds judgment for a narrow decision. If it would return roughly what it consumed, do the work here.
 
 **Scale effort before any spawn.** Locally obvious work: zero subagents. One bounded lookup: one `research`. One isolated implementation: one `worker`. High-risk one-way-door or trace-backed diagnosis: one `expert` after this session already has the evidence. Do not run `how` + `architect` + `arena` before the first edit unless the shape is unknown or expensive to reverse. Cap parallel research at two explorers and synthesize here. Do not spawn an explainer, router, or judge that only forwards another agent's output.
 
-**Choose the pstack wrapper by work tier.** Use `subagent_type: "research"` for bounded read-only research, file or call-site inventories, test-command discovery, CI-log triage, and concise evidence summaries. Use `subagent_type: "worker"` for one implementation, refactor, or test slice inside named paths. Use `subagent_type: "expert"` only for trace-backed performance work, difficult diagnosis after a bounded investigation, subtle concurrency, security or data-loss boundaries, or a one-way-door design choice. Routed workflow skills (`how`, `why`, `interrogate`, `reflect`, `swarm`) use `research`, `worker`, or `expert`. Route read-only work to `research`, one write slice to `worker`, and high-risk judgment to `expert`. The `review` primary judges the diff.
+**Use Factory's roles and caps.** Use `@research` for read-only evidence, `@worker` for a bounded write slice, and `@expert` for high-risk judgment. Count all active children against Factory's caps: four total, two researchers, and three workers. Other playbooks and explicit requests do not override those limits. `@review` judges the diff under Factory's review policy.
 
-**Defaults for every `Task` call.** Run independent work in parallel. Pass file pointers rather than raw dumps. Use the least expensive sufficient wrapper. Research agents produce evidence, not code. Worker agents own one write slice and the check named in the brief. Expert agents receive a narrow question and concrete evidence, never an open-ended repository tour. Configure each wrapper's actual model in OpenCode with `opencode-model-routing.example.jsonc`. The pstack role map in `~/.pstack/models.conf` governs hosts that support per-Task model selection.
+**Brief each child.** Use Factory's brief and pass file pointers rather than raw dumps. Research agents produce evidence, not code. Worker agents own one write slice and its deciding check. Expert agents receive a narrow question and concrete evidence.
 
 You own every subagent's work. Review the diff and write your own summary, don't pass through what it said. Interrupt-chained resumes silently drop directives, so fire a fresh subagent with consolidated scope rather than trusting a "done" summary. A second opinion is the same prompt against a different model. Agreement is high-signal.
 
@@ -128,12 +130,9 @@ A large or cross-cutting effort (a migration across many call sites, an ambitiou
 - **Visual parity.** Pixel-exact UI equivalence: matching two implementations or migrating a styling system. `playbooks/visual-parity.md`.
 - **Authoring or modifying a skill.** Writing or editing a SKILL.md. `playbooks/authoring-a-skill.md`.
 - **Eval.** Testing how a skill, structure, or prompt change affects agent behavior before promoting it. `playbooks/eval.md`.
-- **Babysit.** Driving a PR or a stack to merge-ready: conflicts, review threads, CI. `playbooks/babysit.md`.
-- **Shipping.** The half after Babysit. Independently verifying a green stack, then landing the contiguous verified run with Graphite merge-when-ready. `playbooks/shipping.md`.
 - **Autonomous run.** A long task to drive to completion without stopping ("run until done", "/loop until X"). `playbooks/autonomous-run.md`.
-- **Orchestrate.** A standing project handed to one coordinator chat: multi-day, many stacked PRs, dozens to hundreds of subagents, minimal human turns ("run this whole project", "own this migration until it lands"). Distinct from Autonomous run, which drives one task to a predicate; work one agent could finish inside the session's budget routes there, not here, however program-shaped the phrasing sounds. `playbooks/orchestrate.md`.
-- **Autopilot-full.** A queue of independent PRs run to merged with full autonomy: one owner per PR carries build through merge, and the root swarm-verifies each merge-ready head before its owner merges ("autopilot this queue", "full autopilot", one-owner-per-PR programs). `playbooks/autopilot-full.md`.
-- **Autopilot-stack.** A queue of changes built and verified with full autonomy, delivered as one linear reviewed Graphite stack the operator lands herself ("autopilot-stack", "stack them, don't ship", "build the stack, I'll land it"). `playbooks/autopilot-stack.md`.
+- **Orchestrate.** Scope a standing project and hand tracked work to the existing Factory epic workflow. Keep the brief and verification practices; do not start a separate scheduler. `playbooks/orchestrate.md`.
+- **Autopilot-full and Autopilot-stack.** Legacy stack references only. On OpenCode, route execution through Factory and honor the user's shipping scope. `playbooks/autopilot-full.md`, `playbooks/autopilot-stack.md`.
 - **Session pickup.** Resuming or taking over a prior agent's in-flight work from a transcript, cloud-agent URL, or pushed branch. `playbooks/session-pickup.md`.
 - **Pause safely.** Suspending in-flight work cleanly so it can be resumed, on an explicit pause, going offline, a host restart, or imminent context compaction. The complement to Session pickup. Full steps: `playbooks/pause-safely.md`.
 - **Multi-phase or multi-PR plan.** Work that spans phases or stacked PRs. `playbooks/multi-phase-plan.md`.

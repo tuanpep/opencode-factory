@@ -1,6 +1,6 @@
 "use client";
 
-import { Group, Select, Stack, Text } from "@mantine/core";
+import { Group, List, Select, Stack, Text } from "@mantine/core";
 import { useTranslations } from "next-intl";
 import { useQueryStates } from "nuqs";
 import { useMemo } from "react";
@@ -14,7 +14,10 @@ import { ListPanel, ListRow } from "@/modules/ui/components/list-panel";
 import { PageLayout } from "@/modules/ui/components/page-layout";
 import { Empty, QueryBoundary } from "@/modules/ui/components/query-boundary";
 import { RelativeTime } from "@/modules/ui/components/relative-time";
-import { VariantBadge } from "@/modules/ui/components/status-badge";
+import {
+  useStatusLabel,
+  VariantBadge,
+} from "@/modules/ui/components/status-badge";
 
 import {
   ACTORS,
@@ -31,7 +34,9 @@ export const SEED_LIMIT = 200;
 
 export function ActivityList({ items }: { items: readonly ActivityItem[] }) {
   const t = useTranslations("Activity");
+  const history = useTranslations("Activity.history");
   const approver = useTranslations("Approver");
+  const label = useStatusLabel();
   if (items.length === 0) return <Empty>{t("none")}</Empty>;
   return (
     <ListPanel>
@@ -54,8 +59,48 @@ export function ActivityList({ items }: { items: readonly ActivityItem[] }) {
             <Stack gap={2} style={{ flex: 1, minWidth: 0 }}>
               {/* Issue text, reasons, and run output are untrusted: values render as text. */}
               <Text size="sm" style={{ overflowWrap: "anywhere" }}>
-                {t(`item.${item.text.key}`, item.text.values)}
+                {item.decision
+                  ? history(item.decision.label)
+                  : t(`item.${item.text.key}`, item.text.values)}
               </Text>
+              {item.decision && (
+                <Text size="xs" c="dimmed" style={{ overflowWrap: "anywhere" }}>
+                  {[
+                    item.decision.phase && label(item.decision.phase),
+                    item.decision.outcome &&
+                      history("reportedOutcome", {
+                        outcome: item.decision.outcome,
+                      }),
+                    item.decision.verdict &&
+                      history(`verdict.${item.decision.verdict}`),
+                    item.decision.evidence.length > 0 &&
+                      history("evidence", {
+                        reference: item.decision.evidence.join(", "),
+                      }),
+                    item.decisionReason,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </Text>
+              )}
+              {!!item.findings?.length && (
+                <>
+                  <Text size="xs" c="dimmed">
+                    {history(
+                      item.reviewerRework
+                        ? "reviewBlockingFindings"
+                        : "blockingFindings",
+                    )}
+                  </Text>
+                  <List size="sm" style={{ overflowWrap: "anywhere" }}>
+                    {item.findings.map((finding, index) => (
+                      <List.Item key={`${index}:${finding}`}>
+                        {finding}
+                      </List.Item>
+                    ))}
+                  </List>
+                </>
+              )}
               <Group gap="xs" wrap="wrap">
                 <VariantBadge variant="neutral">
                   {t(`kind_${item.kind}`)}

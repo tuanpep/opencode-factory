@@ -8,13 +8,13 @@ import { approverDir, approverFingerprint, checkApproverDir } from '../core/appr
 import { parseApproveFrom } from '../core/approver-session.ts'
 import { pendingApprovals } from '../core/approvals.ts'
 import { channelEnabled, channelRequest } from '../core/channel.ts'
-import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, needsShippingApproval, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, setEpicWatch, startEpic, unapprovedEpicChildren } from '../core/auto.ts'
+import { CONFIG_APPROVER, autoManagedIssues, autoRunning, continueEpicAutoAfterBuild, describeAuto, needsShippingApproval, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, setEpicWatch, startEpic, unapprovedEpicChildren } from '../core/auto.ts'
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.ts'
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict, type Approver } from '../core/board.ts'
-import { CONFIG_PATH, readFactoryConfig, withConfigNote } from '../core/config.ts'
+import { CONFIG_PATH, readFactoryConfig, withConfigNote, type FactoryConfig } from '../core/config.ts'
 import { describeRunSlots, machineRunSlots } from '../core/slots.ts'
 import { describeActivity, formatCost } from '../core/activity.ts'
-import { collectBoard, runDaemon, type Board } from '../core/daemon.ts'
+import { boardAttention, collectBoard, runDaemon, type Board } from '../core/daemon.ts'
 import { tryGit } from '../core/git.ts'
 import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.ts'
 import { intakeIssue, parseFactoryIntake } from '../core/intake.ts'
@@ -235,8 +235,30 @@ function printRunning(runs: RunHealth[]): string[] {
   return lines
 }
 
-function printBoard(board: Board, running: RunHealth[] = []): string {
+export function printBoard(board: Board, running: RunHealth[], config: Pick<FactoryConfig, 'maxAttempts' | 'phaseLimits'>, managed: ReadonlySet<string>): string {
   const lines: string[] = [...printRunning(running)]
+  const active = new Set(running.map((run) => run.issue))
+  const attention: string[] = []
+  const waiting: string[] = []
+  for (const item of boardAttention(board, active, config, managed)) {
+    const run = item.evidence
+    const tampered = item.reason === 'tampered'
+    const detail = item.cause === 'integrity' ? 'Ignored outcome' : item.cause === 'timeout' ? 'Timed out'
+      : item.cause === 'interrupted' ? 'Interrupted' : item.cause === 'transient' ? 'Transient primary failure' : 'Unknown primary failure'
+    const reason = item.reason === 'backoff' ? `${item.cause === 'interrupted' ? 'Primary run was interrupted' : detail}; waiting until ${item.retryAt}`
+      : tampered ? 'Factory detected tampering; inspect the changes before proceeding'
+      : `Retry limit reached (${item.attempts}/${item.maxAttempts} counted failures)`
+    const section = item.action === 'wait' ? waiting : attention
+    section.push(`  ${item.issue} ${item.phase}: ${reason}.`)
+    if (run) {
+      const context = item.action === 'wait' ? '' : `${detail} (${run.phase}). `
+      section.push(`    ${context}Log: ${run.log}${run.session ? `  OpenCode session: ${run.session}` : ''}`)
+    } else if (item.reason === 'retry-limit') section.push(`    ${detail}.`)
+    if (item.action === 'inspect-epic') attention.push('    Check the epic hold with factory auto-status.')
+    else if (item.action === 'retry') attention.push(`    After resolving the cause, retry with: factory run ${item.issue}`)
+  }
+  if (attention.length) lines.push('Needs attention:', ...attention, '')
+  if (waiting.length) lines.push('Waiting to retry:', ...waiting, '')
   if (board.approvals.length) {
     lines.push('Waiting for approval:')
     for (const { id, report } of board.approvals) lines.push(`  ${id}  ${report.issue} ${report.phase} → ${report.to} (${report.outcome}): ${report.reason}`)
@@ -246,7 +268,8 @@ function printBoard(board: Board, running: RunHealth[] = []): string {
     const cards = board.columns[phase]
     lines.push(`${BOARD[phase].name} (${cards.length})`)
     for (const card of cards) {
-      lines.push(`  ${card.id}  ${card.title}${card.attempts ? `  [${card.attempts} failed run(s)]` : ''}${card.approvals.length ? '  [awaiting approval]' : ''}`)
+      const failures = card.lastRun?.result === 'tampered' ? '  [tampering detected]' : card.attempts ? `  [${card.attempts} failed run(s)]` : ''
+      lines.push(`  ${card.id}  ${card.title}${failures}${card.approvals.length ? '  [awaiting approval]' : ''}`)
     }
   }
   for (const problem of board.problems) lines.push(`! ${problem.id}: ${problem.error}`)
@@ -487,8 +510,11 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
     case 'auto-ship':
     case 'auto-release':
       throw new Error(`factory ${command} was removed. Run factory auto <epic> to build, ship, or resume; factory auto <epic> --release <issue> releases a held child.`)
-    case 'status':
-      return withConfigNote(directory, `${printBoard(await collectBoard(directory), runHealth(directory))}\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`)
+    case 'status': {
+      const config = readFactoryConfig(directory, { requireTest: false })
+      const board = printBoard(await collectBoard(directory, { runScope: 'phase' }), runHealth(directory, { config }), config, autoManagedIssues(directory))
+      return withConfigNote(directory, `${board}\n${describeRunSlots(machineRunSlots(config, env))}`)
+    }
     case 'stats': {
       const by = values.by ?? 'phase'
       if (by !== 'phase' && by !== 'day') throw new Error('--by must be phase or day.')

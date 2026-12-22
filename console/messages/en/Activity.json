@@ -9,6 +9,8 @@
   "clearFilter": "Clear filter",
   "kind_move": "Phase move",
   "kind_approval": "Approval",
+  "kind_qualification": "Bug proof",
+  "kind_event": "Other event",
   "kind_run": "Run",
   "kind_stuck": "Stuck",
   "kind_permission": "Permission",
@@ -18,6 +20,25 @@
   "actor_agent": "Agent",
   "actor_person": "Person",
   "actor_automation": "Automation",
+  "history": {
+    "approvalPending": "Approval pending",
+    "approvalRejected": "Approval rejected",
+    "approvalNotGranted": "Approval not granted",
+    "approvalApplyFailed": "Approval could not be applied",
+    "proofBlocked": "Bug proof blocked the handoff",
+    "proofAdvisory": "Advisory bug proof check",
+    "proofPassed": "Bug proof passed",
+    "proofChecked": "Bug proof checked",
+    "reportedOutcome": "Reported outcome: {outcome}",
+    "evidence": "Evidence: {reference}",
+    "blockingFindings": "Blocking findings",
+    "reviewBlockingFindings": "Reviewer’s blocking findings",
+    "verdict": {
+      "qualified": "Proof verified",
+      "needsRework": "Proof still fails",
+      "unverified": "Proof unverified"
+    }
+  },
   "item": {
     "move": "{issue} moved to {to}{hasOutcome, select, yes {: {outcome}} other {}}{hasReason, select, yes {. {reason}} other {}}",
     "event": "{issue}: {what}{hasReason, select, yes {. {reason}} other {}}",

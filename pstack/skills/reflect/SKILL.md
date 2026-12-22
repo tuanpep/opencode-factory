@@ -28,7 +28,7 @@ If either command is unavailable, write a tight digest of the session and pass t
 
 ### 2. Spawn three reviewers in parallel
 
-One message, three Task calls. On OpenCode, use `research` for the tooling pass and `worker` for judgment and divergent passes. On hosts that support per-Task model selection, use the configured role models. Use agent mode when MCP access is required. The prompt forbids file writes; the parent applies edits.
+Only interactive Factory may dispatch, within its child caps. The tooling, judgment, and divergent lenses can share a brief when separate agents add no value. Use read-only leaves; Factory applies authorized edits. A leaf or headless phase uses the applicable lens inline and does not dispatch or edit outside its scope.
 
 | Lens | `model` | Prompt template |
 |---|---|---|
@@ -36,11 +36,11 @@ One message, three Task calls. On OpenCode, use `research` for the tooling pass 
 | Tooling | configured tooling model, or the parent model | `references/tooling-reviewer.md` |
 | Divergent | configured judgment model, or the parent model | `references/divergent-reviewer.md` |
 
-Pass each template verbatim, substituting the transcript path or digest where marked. Reviewers return findings in the `Task` response body.
+Pass each applicable template with the transcript path or digest where marked. Reviewers return findings to Factory.
 
 ### 3. Synthesize
 
-One Task call using `worker` on OpenCode, or the configured judgment model on a host that supports per-Task model selection. Use agent mode when citation spot checks need MCP access. Use `references/synthesizer.md` verbatim, with each reviewer's full output inlined where marked. The synthesizer returns a structured Accepted / Rejected / Backlog list.
+Synthesize inline using `references/synthesizer.md`. Separate Accepted, Rejected, and Backlog items. Do not dispatch a synthesis child just to relay the reviewers' output.
 
 ### 4. Structural enforcement check
 

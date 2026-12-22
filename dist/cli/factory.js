@@ -8,13 +8,13 @@ import { approverDir, approverFingerprint, checkApproverDir } from '../core/appr
 import { parseApproveFrom } from '../core/approver-session.js';
 import { pendingApprovals } from '../core/approvals.js';
 import { channelEnabled, channelRequest } from '../core/channel.js';
-import { CONFIG_APPROVER, autoRunning, continueEpicAutoAfterBuild, describeAuto, needsShippingApproval, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, setEpicWatch, startEpic, unapprovedEpicChildren } from '../core/auto.js';
+import { CONFIG_APPROVER, autoManagedIssues, autoRunning, continueEpicAutoAfterBuild, describeAuto, needsShippingApproval, previewEpic, readAutoState, readAutoStates, releaseChild, runAuto, setEpicWatch, startEpic, unapprovedEpicChildren } from '../core/auto.js';
 import { beadsVersionWarning, readBeadsVersion } from '../core/beads.js';
 import { BOARD, OPEN_PHASES, PHASES, checkPlan, decideApproval, moveIssue, parseReport, parseVerdict } from '../core/board.js';
 import { CONFIG_PATH, readFactoryConfig, withConfigNote } from '../core/config.js';
 import { describeRunSlots, machineRunSlots } from '../core/slots.js';
 import { describeActivity, formatCost } from '../core/activity.js';
-import { collectBoard, runDaemon } from '../core/daemon.js';
+import { boardAttention, collectBoard, runDaemon } from '../core/daemon.js';
 import { tryGit } from '../core/git.js';
 import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.js';
 import { intakeIssue, parseFactoryIntake } from '../core/intake.js';
@@ -230,8 +230,36 @@ function printRunning(runs) {
     lines.push('');
     return lines;
 }
-function printBoard(board, running = []) {
+export function printBoard(board, running, config, managed) {
     const lines = [...printRunning(running)];
+    const active = new Set(running.map((run) => run.issue));
+    const attention = [];
+    const waiting = [];
+    for (const item of boardAttention(board, active, config, managed)) {
+        const run = item.evidence;
+        const tampered = item.reason === 'tampered';
+        const detail = item.cause === 'integrity' ? 'Ignored outcome' : item.cause === 'timeout' ? 'Timed out'
+            : item.cause === 'interrupted' ? 'Interrupted' : item.cause === 'transient' ? 'Transient primary failure' : 'Unknown primary failure';
+        const reason = item.reason === 'backoff' ? `${item.cause === 'interrupted' ? 'Primary run was interrupted' : detail}; waiting until ${item.retryAt}`
+            : tampered ? 'Factory detected tampering; inspect the changes before proceeding'
+                : `Retry limit reached (${item.attempts}/${item.maxAttempts} counted failures)`;
+        const section = item.action === 'wait' ? waiting : attention;
+        section.push(`  ${item.issue} ${item.phase}: ${reason}.`);
+        if (run) {
+            const context = item.action === 'wait' ? '' : `${detail} (${run.phase}). `;
+            section.push(`    ${context}Log: ${run.log}${run.session ? `  OpenCode session: ${run.session}` : ''}`);
+        }
+        else if (item.reason === 'retry-limit')
+            section.push(`    ${detail}.`);
+        if (item.action === 'inspect-epic')
+            attention.push('    Check the epic hold with factory auto-status.');
+        else if (item.action === 'retry')
+            attention.push(`    After resolving the cause, retry with: factory run ${item.issue}`);
+    }
+    if (attention.length)
+        lines.push('Needs attention:', ...attention, '');
+    if (waiting.length)
+        lines.push('Waiting to retry:', ...waiting, '');
     if (board.approvals.length) {
         lines.push('Waiting for approval:');
         for (const { id, report } of board.approvals)
@@ -242,7 +270,8 @@ function printBoard(board, running = []) {
         const cards = board.columns[phase];
         lines.push(`${BOARD[phase].name} (${cards.length})`);
         for (const card of cards) {
-            lines.push(`  ${card.id}  ${card.title}${card.attempts ? `  [${card.attempts} failed run(s)]` : ''}${card.approvals.length ? '  [awaiting approval]' : ''}`);
+            const failures = card.lastRun?.result === 'tampered' ? '  [tampering detected]' : card.attempts ? `  [${card.attempts} failed run(s)]` : '';
+            lines.push(`  ${card.id}  ${card.title}${failures}${card.approvals.length ? '  [awaiting approval]' : ''}`);
         }
     }
     for (const problem of board.problems)
@@ -511,8 +540,11 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
         case 'auto-ship':
         case 'auto-release':
             throw new Error(`factory ${command} was removed. Run factory auto <epic> to build, ship, or resume; factory auto <epic> --release <issue> releases a held child.`);
-        case 'status':
-            return withConfigNote(directory, `${printBoard(await collectBoard(directory), runHealth(directory))}\n${describeRunSlots(machineRunSlots(readFactoryConfig(directory, { requireTest: false }), env))}`);
+        case 'status': {
+            const config = readFactoryConfig(directory, { requireTest: false });
+            const board = printBoard(await collectBoard(directory, { runScope: 'phase' }), runHealth(directory, { config }), config, autoManagedIssues(directory));
+            return withConfigNote(directory, `${board}\n${describeRunSlots(machineRunSlots(config, env))}`);
+        }
         case 'stats': {
             const by = values.by ?? 'phase';
             if (by !== 'phase' && by !== 'day')

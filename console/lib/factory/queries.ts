@@ -13,12 +13,13 @@ import type {
   HealthResponse,
   IssueResponse,
   OpenEpicsResponse,
+  RunSessionResponse,
   RunsResponse,
   RunTraceResponse,
   StatsResponse,
 } from "opencode-factory/api";
 
-import { apiPath, getJson } from "./client";
+import { apiPath, FactoryError, getJson } from "./client";
 import { keys } from "./keys";
 
 // The stream keeps these fresh. The interval is a safety net for a stream that is down.
@@ -38,10 +39,15 @@ export function useHealth() {
   });
 }
 
-export function useBoard() {
+export function useBoard(scope: "attention" | "unscoped" = "attention") {
+  const attention = scope === "attention";
   return useQuery({
-    queryKey: keys.board(),
-    queryFn: ({ signal }) => getJson<BoardResponse>(apiPath("board"), signal),
+    queryKey: attention ? keys.board() : keys.boardUnscoped(),
+    queryFn: ({ signal }) =>
+      getJson<BoardResponse>(
+        apiPath("board", attention ? { attention: 1 } : undefined),
+        signal,
+      ),
     ...options,
   });
 }
@@ -148,6 +154,28 @@ export function useRunTrace(run: string, live = false, pollMs = 5_000) {
       ),
     ...options,
     refetchInterval: live ? pollMs : false,
+  });
+}
+
+/** A pre-session API returns 404; show that like a run without a recording. */
+export function useRunSession(run: string, live: boolean) {
+  return useQuery({
+    queryKey: keys.session(run),
+    queryFn: async ({ signal }) => {
+      try {
+        return await getJson<RunSessionResponse>(
+          apiPath(`runs/${encodeURIComponent(run)}/session`),
+          signal,
+        );
+      } catch (error) {
+        if (error instanceof FactoryError && error.status === 404) {
+          return { run, status: "unavailable" } satisfies RunSessionResponse;
+        }
+        throw error;
+      }
+    },
+    ...options,
+    refetchInterval: live ? 5_000 : false,
   });
 }
 
