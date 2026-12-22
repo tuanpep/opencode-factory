@@ -615,6 +615,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             ...(limits.prefix ? { limitPrefix: limits.prefix } : {}),
         };
         const spawn = overrides.spawn ?? spawnRunner;
+        const advisoryChanges = [];
         if (config.shadowReview && phase === 'review' && extraEnv.FACTORY_EPIC) {
             if (runner.host === 'opencode' && bwrap) {
                 await runShadowReview({ invocation, issue, projectDirectory: directory, epic: extraEnv.FACTORY_EPIC, bwrap, operatorEnv: env, spawn,
@@ -623,18 +624,23 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
                 });
                 // Neither the operator's live session nor the primary record should point at the advisory session.
                 updateActive({ childPid: undefined });
+                // No branch belongs to the advisory session. Preserve unattributed changes for inspection.
+                if (refsBefore)
+                    advisoryChanges.push(...describeProblems(findMovedRefs(directory, refsBefore, { excuse: otherRunBranches(directory, id) })));
             }
             else
                 appendFileSync(logPath, 'factory: shadow review requires the native OpenCode runner and an active bwrap sandbox; skipped.\n');
         }
-        updateActive({ primaryStartedAt: now().toISOString() });
-        const result = await spawn(runner, invocation);
+        const paused = advisoryChanges.length > 0;
+        if (!paused)
+            updateActive({ primaryStartedAt: now().toISOString() });
+        const result = paused ? { exit: null, timedOut: false } : await spawn(runner, invocation);
         const used = container.mode === 'container' ? 'container' : 'none';
         const why = config.sandbox.mode === 'container' ? container.reason : sandbox.reason;
         const sandboxFields = config.sandbox.mode === 'bwrap' || config.sandbox.mode === 'container'
             ? { sandbox: config.sandbox.mode === 'bwrap' ? sandbox.mode : used, ...(why ? { sandboxNote: why } : {}) } : {};
         // bwrap's own failure (no namespace, a bind that cannot be made) is a sandbox error, not a passing one.
-        const startError = (sandboxArgs || wrap) && result.exit !== 0 && !result.timedOut ? readBwrapError(logPath, container.engine) : undefined;
+        const startError = !paused && (sandboxArgs || wrap) && result.exit !== 0 && !result.timedOut ? readBwrapError(logPath, container.engine) : undefined;
         if (startError && !result.error)
             result.error = `sandbox failed to start: ${startError}`;
         // Closing flushes the host activity the channel kept, which is read just below.
@@ -642,7 +648,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
         const tampered = await findTampering(directory, before);
         // Nor may it move a branch other than its own, which would defeat the merge queue: see refs.ts.
-        const refProblems = refsBefore ? findMovedRefs(directory, refsBefore, { own: ownBranch, excuse: otherRunBranches(directory, id) }) : undefined;
+        if (paused)
+            tampered.push(...advisoryChanges.map(line => `git: ${line}`));
+        const refProblems = !paused && refsBefore ? findMovedRefs(directory, refsBefore, { own: ownBranch, excuse: otherRunBranches(directory, id) }) : undefined;
         if (refProblems && (refProblems.moved.length > 0 || refProblems.worktrees.length > 0)) {
             const failed = restoreRefs(directory, refProblems.moved);
             tampered.push(...describeProblems(refProblems).map((line) => `git: ${line}${failed.some((ref) => line.startsWith(`${ref} `)) ? ' NOT RESTORED' : ''}`));
@@ -653,7 +661,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         const sessionError = result.activity?.error ?? hostActivity?.error;
         if (tampered.length > 0) {
             restoreApprovals(directory, before);
-            const reason = `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored, approvals.json was restored, and moved branches were put back; a person must look at ${issueID}.`;
+            const reason = paused
+                ? `Unexpected changes during advisory review (${tampered.join(', ')}). The primary review did not start. Git changes were left intact; inspect ${issueID} before retrying.`
+                : `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored, approvals.json was restored, and moved branches were put back; a person must look at ${issueID}.`;
             const run = {
                 id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(), exit: result.exit, timedOut: result.timedOut,
                 error: reason, result: 'tampered', log: logPath, ...sandboxFields, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
