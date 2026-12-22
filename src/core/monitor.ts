@@ -381,8 +381,7 @@ export function runIsActive(root: string, run: string): boolean {
   }
 }
 
-// A cheap fingerprint of every state file the pages read; the live stream pushes a change when it moves. `root` is
-// the Factory state folder (resolve it once: finding it runs git).
+// Active runs refresh every poll, so only their start/end markers need fingerprinting.
 export function stateSignature(root: string): string {
   const parts: string[] = []
   const add = (path: string) => {
@@ -395,7 +394,9 @@ export function stateSignature(root: string): string {
   for (const sub of ['auto', 'runs']) {
     const dir = join(root, sub)
     try {
-      for (const name of readdirSync(dir)) if (name.endsWith('.json') || name.endsWith('.lock')) add(join(dir, name))
+      for (const name of readdirSync(dir)) {
+        if (sub === 'runs' ? name.endsWith('.active.json') : name.endsWith('.json') || name.endsWith('.lock')) add(join(dir, name))
+      }
     } catch {}
   }
   return parts.join('|')

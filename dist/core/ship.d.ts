@@ -107,6 +107,8 @@ export interface ShipInput {
     settleMs?: number;
     /** Persist the PR before any merge request and the merge before branch cleanup. */
     persist?: (ship: ShipState) => void;
+    /** Return the merge observation without recording or cleaning up the branch. */
+    deferMerge?: boolean;
 }
 /** Hard-guard files the epic branch changes against `against` that no person released at their current content. */
 export declare function unreleasedHardGuards(toplevel: string, tip: string, guard: NonNullable<ShipInput['hardGuard']>): string[];

@@ -5,6 +5,9 @@ import { type RunSlots } from './slots.ts';
 import { type BeadsClient, type BeadsIssue, type Clock } from './types.ts';
 import { type SingleState } from './single-state.ts';
 export interface SingleDeps {
+    /** The daemon defers checkout changes while another phase is checking refs. */
+    checkoutBusy?: () => boolean;
+    deferCheckout?: (issue: string) => void;
     config?: FactoryConfig;
     gh?: Gh;
     gitNet?: GitNet;
@@ -59,9 +62,6 @@ export interface WatchResult {
     text: string;
     merged?: boolean;
 }
-/**
- * Reads the pull request of every single issue that shipped and is not done: merged closes the issue and removes the
- * worktree and branch (per `ship.deleteBranch`); a failing check or a conflict waits for a person; a pull request
- * behind its base gets the base merged in and pushed again. Safe to call on every daemon pass and every run.
- */
+export declare function pendingSingles(directory: string): SingleState[];
+/** Reconcile shipped issues, including base sync and post-merge closure and cleanup. */
 export declare function watchSingles(directory: string, deps?: SingleDeps, only?: string): Promise<WatchResult[]>;

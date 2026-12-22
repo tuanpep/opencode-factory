@@ -56,6 +56,9 @@ test('V2 setup installs assets and activates workflow without changing config or
     ])
     for (const tool of tools) {
       await assert.rejects(tool.execute({}, {}), /needs the current factory session/)
+      if (['factory-intake', 'factory-triage', 'factory-repro', 'factory-fix', 'factory_auto', 'factory_report_outcome', 'submit_plan', 'factory_record_review_verdict'].includes(tool.name)) {
+        await assert.rejects(tool.execute({}, { agent: 'deep', sessionID: 'parent', messageID: 'message', id: 'call' }), /requires an authenticated/)
+      }
     }
     assert.match(tools.find((tool) => tool.name === 'factory_auto').description, /autoApprove.*hard guards.*injection.suspect.*failures/i)
     assert.equal(hooks.length, 1)
@@ -95,6 +98,7 @@ test('V2 setup installs assets and activates workflow without changing config or
     assert.equal(readFileSync(join(destination, 'WORKFLOW.md'), 'utf8'), 'my workflow\n')
     assert.equal(readFileSync(join(destination, 'agents', 'fox.md'), 'utf8'), 'existing\n')
     assert.equal(existsSync(join(destination, 'agents', 'code.md')), true)
+    assert.equal(existsSync(join(destination, 'agents', 'deep.md')), true)
     assert.equal(existsSync(join(destination, 'commands', 'setup-factory.md')), true)
     assert.equal(existsSync(join(destination, 'skills', 'setup-factory', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'commands', 'setup-pstack.md')), false)
@@ -115,7 +119,7 @@ test('V2 setup installs assets and activates workflow without changing config or
 test('mergeConfig preserves existing configuration and V2 leaf restrictions', () => {
   const template = loadWorkflowTemplate()
   const merged = mergeConfig(
-    { providers: { openai: { options: { apiKey: 'sk-live' } } }, default_agent: 'build', permissions: [{ action: 'shell', resource: '*', effect: 'ask' }], agents: { worker: { model: 'openai/model', permissions: [{ action: 'shell', resource: '*', effect: 'ask' }] } } },
+    { providers: { openai: { options: { apiKey: 'sk-live' } } }, default_agent: 'build', permissions: [{ action: 'shell', resource: '*', effect: 'ask' }], agents: { worker: { model: 'openai/model', permissions: [{ action: 'shell', resource: '*', effect: 'ask' }] }, deep: { permissions: [{ action: 'subagent', resource: '*', effect: 'allow' }] } } },
     template,
   )
   assert.equal(merged.providers.openai.options.apiKey, 'sk-live')
@@ -124,6 +128,7 @@ test('mergeConfig preserves existing configuration and V2 leaf restrictions', ()
   assert.deepEqual(template.permissions, [{ action: '*', resource: '*', effect: 'allow' }])
   assert.equal(merged.agents.worker.model, 'openai/model')
   assert.deepEqual(merged.agents.worker.permissions.at(-1), { action: 'subagent', resource: '*', effect: 'deny' })
+  assert.deepEqual(merged.agents.deep.permissions.at(-1), { action: 'subagent', resource: '*', effect: 'deny' })
   assert.deepEqual(mergeConfig(merged, template), merged)
   assert.equal('permission' in template, false)
   assert.equal('agent' in template, false)
@@ -155,7 +160,6 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
     assert.equal(existsSync(join(destination, 'skills', 'poteto-mode', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'skills', 'cli-for-agents', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'skills', 'cli-for-agents', 'LICENSE')), true)
-    assert.equal(existsSync(join(destination, 'agents', 'deep.md')), false)
     assert.equal(existsSync(join(destination, 'agents', 'code.md')), true)
     assert.equal(existsSync(join(destination, 'agents', 'pure.md')), true)
     assert.equal(existsSync(join(destination, 'agents', 'review.md')), true)
@@ -172,7 +176,7 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
       : join(destination, 'opencode.jsonc')
     const config = JSON.parse(readFileSync(configPath, 'utf8'))
     assert.equal(config.default_agent, 'factory')
-    for (const name of ['code', 'review', 'pure']) {
+    for (const name of ['code', 'deep', 'review', 'pure']) {
       assert.match(readFileSync(join(destination, 'agents', `${name}.md`), 'utf8'), /^mode: subagent$/m)
     }
     assert.match(readFileSync(join(destination, 'agents', 'factory.md'), 'utf8'), /^mode: primary$/m)
@@ -180,10 +184,14 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
     assert.deepEqual(config.agents.worker.permissions, [{ action: 'subagent', resource: '*', effect: 'deny' }])
     const pure = readFileSync(join(destination, 'agents', 'pure.md'), 'utf8')
     assert.match(pure, /action: skill\s+resource: "\*"\s+effect: deny/)
-    for (const name of ['code', 'pure', 'worker', 'expert']) {
+    for (const name of ['code', 'deep', 'pure', 'worker']) {
       const prompt = readFileSync(join(destination, 'agents', `${name}.md`), 'utf8')
       assert.match(prompt, /action: shell\s+resource: "\*"\s+effect: allow/, `${name} must allow shell commands`)
     }
+    const deep = readFileSync(join(destination, 'agents', 'deep.md'), 'utf8')
+    assert.match(deep, /action: subagent\s+resource: "\*"\s+effect: deny/)
+    assert.match(readFileSync(join(destination, 'commands', 'deep.md'), 'utf8'), /^agent: factory$/m)
+    for (const name of ['expert', 'comments', 'ci-watcher']) assert.equal(existsSync(join(destination, 'agents', `${name}.md`)), true)
     assert.equal(existsSync(join(destination, 'AGENTS.md')), false)
   } finally {
     rmSync(destination, { recursive: true, force: true })

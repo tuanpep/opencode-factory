@@ -5,6 +5,7 @@ import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { isIssueID } from './beads.js';
 import { phaseOf } from './board.js';
+import { matchesShippingPolicy } from './auto/epic-state.js';
 import { readFactoryConfig, uncommittedConfigNote } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
 import { isAbsolute } from './git.js';
@@ -412,7 +413,7 @@ export function setEpicWatch(directory, epic, minutes, now = Date.now()) {
         throw new Error('This shipment has no supported shipping approval or PR record. Reapprove it before starting a watch.');
     }
     const config = readFactoryConfig(directory, { requireTest: false });
-    if (!config.ship || config.ship.remote !== state.ship.remote || state.approvedShipping !== JSON.stringify(config)) {
+    if (!config.ship || config.ship.remote !== state.ship.remote || !matchesShippingPolicy(state.approvedShipping, config)) {
         throw new Error('The committed shipping policy is disabled or changed. Reapprove it before starting a watch.');
     }
     const expires = now + minutes * 60000;
@@ -450,7 +451,7 @@ export async function observeEpic(directory, epic, config, { now = Date.now(), g
             }
             return true;
         }
-        if (shipDone(previous) || now >= watch.expires || !config.ship || state.approvedShipping !== JSON.stringify(config) || previous.remote !== config.ship.remote)
+        if (shipDone(previous) || now >= watch.expires || !config.ship || !matchesShippingPolicy(state.approvedShipping, config) || previous.remote !== config.ship.remote)
             return false;
         schedule();
         const observed = await refreshShip({ directory, toplevel: mustGit(directory, ['rev-parse', '--show-toplevel']).trim(), epic,

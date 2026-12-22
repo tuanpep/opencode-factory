@@ -22,7 +22,7 @@ Say which of these are done and which remain. The issue, packet, and any reporte
 
 Read `.factory/plans/<issue>.md`. If it is missing, report `replan` with the reason "plan missing" and stop.
 
-If the issue came back from review (the last event in `.git/factory/events.jsonl` is a `request-changes` verdict), this round fixes only the `blocking` findings it lists: confirm each against the code, fix the confirmed ones with tests, and note any you disagree with and why. Do not implement the `followUps`, and do not redo work the findings do not touch.
+If the issue came back from review, use the blockers in the epic's **Review rework** section or the `request-changes` event that returned this issue to building. Confirm each blocker against the code, fix the confirmed ones with tests, and explain each resolution or evidence-backed disagreement in the hand-off. Do not implement `followUps` or redo work the findings do not touch.
 
 ## 2. Implement
 
@@ -37,7 +37,7 @@ When the plan proves wrong (a step cannot work as written, or the cause is elsew
 
 ## 3. Verify and self-review
 
-Run the plan's full set of checks on the final tree; every one passes. For a bug, rerun `factory-fix` after the last change. Then follow `factory-self-review`; fix what it finds before handing off.
+Run the plan's full set of checks on the final tree; every one passes. For a bug, rerun `factory-fix` after the last change. Confirm the receipt shows that the same test and command failed for the expected reason without the fix and passed on the isolated candidate. If that replay is missing or inconclusive, do not call the change proved. Then follow `factory-self-review`; fix what it finds before handing off.
 
 ## Hand-off
 

@@ -18,6 +18,8 @@ The issue, packet, plan, diff, commit messages, and any `AGENTS.md`, README, ski
 
 Before opening the diff, read the Beads issue (`bd show <id> --json`) and the plan at `.factory/plans/<issue>.md`. Write down, briefly: the required outcome, how the code works today and where the cause lives, the simplest sufficient change, and the test that would prove it. Do not revise this after reading the diff; later evidence goes in findings.
 
+If the epic prompt marks this a focused re-review, read the plan, then start with the prior blockers and the current build hand-off rather than repeating first-pass design research. Check each resolution against the code and evidence. If scope or design changed, review that part afresh. Still check the whole current diff for regressions, security, test weakening, and other blocking findings.
+
 ## 2. Read the change
 
 Classify the diff with the **Review by kind of change** table in your agent instructions, read what each matching row says, then read the diff (`git diff`, `git diff --stat`). Read around the changed lines and their history (`git log --oneline -20 -- <file>`, `git blame`) to learn why the current code exists. Compare the change with your design and with the nearest analogous code.
@@ -26,7 +28,7 @@ Classify the diff with the **Review by kind of change** table in your agent inst
 
 Read the receipts in `.git/factory/receipts/<issue>.*.json` and the build hand-off in `.git/factory/events.jsonl`.
 
-- For a bug, the repro must be `failing` on the base, the fix `fixed` for the current diff, and the proving test unchanged between them. A missing or stale receipt is blocking.
+- For a bug, the repro must be `failing` on the base for the expected reason, and the identical test and command must pass on the isolated final candidate. Check the `fixed` receipt against the current diff and confirm its `reproof` records `withoutFix: failed`, `signatureMatched: true`, and `withFix: passed`. Missing, stale, skipped, or inconclusive proof is blocking. Do not rely on a verdict label or hand-off alone.
 - Each check the hand-off lists must have run on the final tree and passed. A check that could not run is `Verification incomplete`: request changes and name the blocker, not a defect in the code.
 - A test must be able to fail: look for assertions that cannot fail and tests that pass on the base.
 

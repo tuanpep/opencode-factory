@@ -268,6 +268,8 @@ export async function refreshShip(input, settle = false) {
         const commit = isRecord(data.mergeCommit) && typeof data.mergeCommit.oid === 'string' ? data.mergeCommit.oid : undefined;
         if (commit)
             state.mergeCommit = commit;
+        if (input.deferMerge)
+            return state;
         input.persist?.(state);
         event(input, 'pr-merged', `Pull request #${previous.pr.number} merged into ${previous.base}.`, { url: previous.pr.url, pr: previous.pr.number, ...(commit ? { commit } : {}) });
         if (input.config.deleteBranch && input.persist && previous.pushed) {

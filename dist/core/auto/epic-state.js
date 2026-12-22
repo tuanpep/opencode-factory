@@ -8,7 +8,7 @@ import { writeJsonAtomic } from '../json.js';
 import { TRANSIENT_ERROR } from '../runner.js';
 import { describeShip } from '../ship.js';
 import { runCommand } from '../stations.js';
-import { factoryStatePath } from '../state.js';
+import { factoryStatePath, readFactoryEvents } from '../state.js';
 import { errorCode, errorMessage, isRecord } from '../types.js';
 export function issueApprovalScope(issue) {
     const dependencies = Array.isArray(issue.dependencies) ? issue.dependencies : Array.isArray(issue.deps) ? issue.deps : [];
@@ -21,7 +21,15 @@ export function issueApprovalScope(issue) {
             return typeof id === 'string' ? [JSON.stringify([id, dep.dependency_type ?? dep.type ?? 'blocks'])] : [];
         }).sort()]);
 }
-export const epicApprovalScope = (issue, config, base, baseRef) => JSON.stringify([issueApprovalScope(issue), config, base, baseRef]);
+// Keep the v0.19.0 approval fingerprint when the new budget has its default value.
+function approvalPolicy(config) {
+    const { maxReviewRounds, ...legacy } = config;
+    return maxReviewRounds === 2 ? legacy : config;
+}
+export function matchesShippingPolicy(approved, config) {
+    return approved === JSON.stringify(config) || approved === JSON.stringify(approvalPolicy(config));
+}
+export const epicApprovalScope = (issue, config, base, baseRef) => JSON.stringify([issueApprovalScope(issue), approvalPolicy(config), base, baseRef]);
 export function noteCleanupDebt(state, path, error, log) {
     const message = errorMessage(error);
     if (state.cleanupDebt?.[path] === message)
@@ -321,26 +329,31 @@ export function applyReleases(rt) {
     const dir = releasesPath(rt.directory, rt.epic);
     if (!existsSync(dir))
         return;
-    let changed = false;
     for (const name of readdirSync(dir)) {
         const child = rt.state.children[name];
+        if (child) {
+            if (child.holdKind === 'review-budget') {
+                child.reviewBudgetStart = readFactoryEvents(rt.directory).length;
+            }
+            else {
+                // Releasing a guard hold lets that exact commit merge; other releases only retry the held work.
+                if (child.hold && child.guardHead)
+                    child.releasedHead = child.guardHead;
+                if (child.hold?.startsWith('injection suspect:'))
+                    child.injectionReleased = true;
+                if (child.hold) {
+                    child.holdRetries = 0;
+                    child.mergeAttempts = 0;
+                }
+            }
+            clearHold(child);
+            rt.noted.clear();
+            // Persist the release before consuming its request; a replay cannot refill the cleared review hold.
+            save(rt);
+            rt.log(`${name} released by a person.`);
+        }
         rmSync(join(dir, name), { force: true });
-        if (!child)
-            continue;
-        changed = true;
-        // Releasing a guard hold lets that exact commit merge; releasing a failure hold only retries it.
-        if (child.hold && child.guardHead)
-            child.releasedHead = child.guardHead;
-        if (child.hold?.startsWith('injection suspect:'))
-            child.injectionReleased = true;
-        clearHold(child);
-        child.holdRetries = 0;
-        child.mergeAttempts = 0;
-        rt.noted.clear();
-        rt.log(`${name} released by a person.`);
     }
-    if (changed)
-        save(rt);
 }
 /** CLI form for clearing a held child under epic automation. */
 export const autoReleaseCommand = (epic, issue) => `factory auto ${epic} --release ${issue}`;

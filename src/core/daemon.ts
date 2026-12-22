@@ -38,9 +38,22 @@ export interface CollectOptions {
 
 const emptyColumns = (): Record<Phase, Card[]> => Object.fromEntries(PHASES.map((phase) => [phase, [] as Card[]])) as Record<Phase, Card[]>
 
+function groupByIssue<T>(items: T[], issueOf: (item: T) => string | undefined): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const item of items) {
+    const issue = issueOf(item)
+    if (typeof issue !== 'string') continue
+    const group = groups.get(issue)
+    if (group) group.push(item)
+    else groups.set(issue, [item])
+  }
+  return groups
+}
+
 // The board as Factory knows it: every issue in its event log, with its current Beads phase.
 export async function collectBoard(directory: string, { show, showMany, events = readFactoryEvents(directory), runs = readRuns(directory) }: CollectOptions = {}): Promise<Board> {
-  const ids = [...new Set(events.map((event) => event.issue).filter((id) => typeof id === 'string'))]
+  const eventsByIssue = groupByIssue(events, (event) => event.issue)
+  const ids = [...eventsByIssue.keys()]
   // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
   const bulk = showMany ?? (show ? undefined : readBeadsIssuesAsync)
   let lookup: (id: string) => MaybePromise<BeadsIssue> = (id) => (show ?? boardBeadsShow)(directory, id)
@@ -58,6 +71,8 @@ export async function collectBoard(directory: string, { show, showMany, events =
     }
   }
   const approvals = pendingApprovals(directory)
+  const approvalsByIssue = groupByIssue(approvals, (approval) => approval.report.issue)
+  const runsByIssue = groupByIssue(runs, (run) => run.issue)
   const columns = emptyColumns()
   const problems: Board['problems'] = []
   const cards = await Promise.all(ids.map(async (id) => {
@@ -65,15 +80,15 @@ export async function collectBoard(directory: string, { show, showMany, events =
       const issue = await lookup(id)
       const phase = currentPhase(issue.labels)?.phase
       if (!isPhase(phase)) return undefined
-      const issueEvents = events.filter((event) => event.issue === id)
-      const issueRuns = runs.filter((run) => run.issue === id)
+      const issueEvents = eventsByIssue.get(id) ?? []
+      const issueRuns = runsByIssue.get(id) ?? []
       return {
         phase,
         card: {
           id, title: issue.title ?? '', status: issue.status, phase,
           labels: (issue.labels ?? []).filter((label) => !label.startsWith('factory:')),
-          approvals: approvals.filter((approval) => approval.report.issue === id),
-          attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events, runs }) : 0,
+          approvals: approvalsByIssue.get(id) ?? [],
+          attempts: isWorkingPhase(phase) ? failedAttempts(directory, id, phase, { events: issueEvents, runs: issueRuns }) : 0,
           lastEvent: issueEvents.at(-1),
           lastRun: issueRuns.at(-1),
         },
@@ -119,32 +134,89 @@ export interface TickOptions {
   log?: Log
 }
 
-// One scheduling pass. Building edits the checkout, so at most one building run at a time; other phases run in
-// parallel up to the configured concurrency.
+async function watchEpics(directory: string, epics: Set<string>, config: FactoryConfig, deps: DaemonOverrides['epicWatch'], log: Log): Promise<void> {
+  // A recorded merge can still need local closure after shipping is disabled.
+  for (const epic of epics) {
+    try {
+      await observeEpic(directory, epic, config, deps)
+    } catch (error) {
+      log(`Epic watch ${epic}: ${errorMessage(error)}`)
+    }
+  }
+}
+
+// Share the drain request across passes of the same daemon, never across checkouts.
+const deferred = new WeakMap<Map<string, Job>, Set<string>>()
+
 export async function tick(directory: string, { running = new Map(), overrides = {}, log = () => {} }: TickOptions = {}): Promise<{ started: string[]; board: Board }> {
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
   for (const run of recoverOrphanRuns(directory)) log(`${run.issue} ${run.phase}: recorded run ${run.id}, cut off when its Factory process ended (${run.result}).`)
-  // A recorded merge can still need local closure after shipping is disabled.
-  for (const state of readAutoStates(directory)) {
-    try {
-      await observeEpic(directory, state.epic, config, overrides.epicWatch)
-    } catch (error) {
-      log(`Epic watch ${state.epic}: ${errorMessage(error)}`)
+  const epics = new Set(readAutoStates(directory).map((state) => state.epic))
+  const singles = config.ship ? await import('./single.ts') : undefined
+  const drain = deferred.get(running) ?? new Set<string>()
+  deferred.set(running, drain)
+  if (!singles) drain.clear()
+  if (singles && drain.size && !running.size) {
+    for (const id of drain) {
+      await singles.watchSingles(directory, { config, log, ...overrides.ship }, id)
+      drain.delete(id)
     }
   }
-  if (config.ship) {
-    try {
-      await (await import('./single.ts')).watchSingles(directory, { config, log, ...overrides.ship })
-    } catch (error) {
-      log(`watching shipped issues failed: ${errorMessage(error)}`)
-    }
+  const watched = new Set(epics)
+  try {
+    for (const state of singles?.pendingSingles(directory) ?? []) watched.add(state.issue)
+  } catch (error) {
+    log(`reading shipped issues failed: ${errorMessage(error)}`)
   }
-  const board = await (overrides.collectBoard ?? collectBoard)(directory)
+  const watching = watchEpics(directory, epics, config, overrides.epicWatch, log)
+  const collect = overrides.collectBoard ?? collectBoard
+  try {
+    let board = await collect(directory)
+    const cards = runnable(board, config)
+    const started = drain.size ? [] : startJobs(directory, cards.filter((card) => !watched.has(card.id)), config, running, overrides, log)
+    // Keep the entire observation read-only if a phase is in flight: a slot can free up
+    // and be reused between the PR read and its response.
+    const busy = running.size > 0
+    const singleWatch = singles && watched.size > epics.size
+      ? singles.watchSingles(directory, { config, log, ...overrides.ship, checkoutBusy: () => busy, deferCheckout: (id) => drain.add(id) })
+        .catch((error: unknown) => log(`watching shipped issues failed: ${errorMessage(error)}`))
+      : undefined
+    const observed = Promise.all([watching, singleWatch]).then(() => true)
+    const admitted = new Set([...running.keys(), ...started])
+    try {
+      // Finishing a phase can unblock a card that was absent from the first board.
+      while (watched.size && running.size && !drain.size) {
+        const jobs = [...running.values()].flatMap((job) => job.promise ? [job.promise] : [])
+        if (!jobs.length || await Promise.race([observed, ...jobs])) break
+        board = await collect(directory)
+        if (drain.size) break
+        const ready = runnable(board, config).filter((card) => !watched.has(card.id) && !admitted.has(card.id))
+        for (const id of startJobs(directory, ready, config, running, overrides, log)) {
+          admitted.add(id)
+          started.push(id)
+        }
+      }
+    } finally {
+      await observed
+    }
+    // Observers can close their own issues. Only consider those cards against a fresh board.
+    if (!drain.size && cards.some((card) => watched.has(card.id))) {
+      board = await collect(directory)
+      started.push(...startJobs(directory, runnable(board, config).filter((card) => watched.has(card.id)), config, running, overrides, log))
+    }
+    return { started, board }
+  } finally {
+    // Even a failed board read must not leave a watcher in flight for the next tick.
+    await watching
+  }
+}
+
+function startJobs(directory: string, cards: Card[], config: FactoryConfig, running: Map<string, Job>, overrides: DaemonOverrides, log: Log): string[] {
   const started: string[] = []
   // Children of an epic run build in their own worktrees under `factory auto`; never in this checkout.
   const managed = autoManagedIssues(directory)
   const slots = overrides.slots ?? machineRunSlots(config)
-  for (const card of runnable(board, config)) {
+  for (const card of cards) {
     if (running.size >= config.concurrency) break
     if (running.has(card.id) || managed.has(card.id)) continue
     if (card.phase === 'building' && [...running.values()].some((job) => job.phase === 'building')) continue
@@ -175,7 +247,7 @@ export async function tick(directory: string, { running = new Map(), overrides =
       })
     started.push(card.id)
   }
-  return { started, board }
+  return started
 }
 
 export interface DaemonOptions {

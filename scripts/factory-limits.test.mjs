@@ -122,7 +122,7 @@ test('limits apply only to factory and only to the subagent tool', async () => {
 
 test('stations count against the same limit', async () => {
   const { ctx, sessions, call } = await setup()
-  for (let i = 0; i < 3; i++) await call('code').before()
+  for (const agent of ['deep', 'code', 'worker']) await call(agent).before()
   sessions.set('parent', {})
   ctx.session.create = async () => {
     sessions.set('triage', { time: {} })
@@ -132,9 +132,9 @@ test('stations count against the same limit', async () => {
   const start = () => openFactoryTriage(ctx, { sessionID: 'parent', packet: 'a.md' })
   await start()
   await assert.rejects(start(), /limit 4/)
-  await assert.rejects(call('code').before(), /limit 4/)
+  await assert.rejects(call('deep').before(), /limit 4/)
   sessions.delete('triage')
-  await call('code').before()
+  await call('deep').before()
 })
 
 test('child session id comes from metadata or the background notice', () => {

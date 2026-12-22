@@ -47,6 +47,7 @@ export interface FactoryConfig {
     maxRuns: number;
     /** Failed merges (conflict or failed check) before a child waits for a person. */
     maxMergeAttempts: number;
+    maxReviewRounds: number;
     /** Globs a child may change only with a person's approval before it merges. */
     guardedPaths: string[];
     /**

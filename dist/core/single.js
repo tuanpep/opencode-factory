@@ -368,13 +368,12 @@ export function releaseSingle(directory, issue, by, deps = {}) {
     singleEvent(directory, state, now, 'single-release', `${by} released ${issue} at ${head.slice(0, 12)}.`, { approvedBy: by });
     return `Released ${issue} at ${head.slice(0, 12)}.`;
 }
-/**
- * Reads the pull request of every single issue that shipped and is not done: merged closes the issue and removes the
- * worktree and branch (per `ship.deleteBranch`); a failing check or a conflict waits for a person; a pull request
- * behind its base gets the base merged in and pushed again. Safe to call on every daemon pass and every run.
- */
+export function pendingSingles(directory) {
+    return readSingleStates(directory).filter((state) => state.landed && state.ship?.pr && (!shipDone(state.ship) || state.ship.closePending));
+}
+/** Reconcile shipped issues, including base sync and post-merge closure and cleanup. */
 export async function watchSingles(directory, deps = {}, only) {
-    const pending = readSingleStates(directory).filter((state) => state.landed && state.ship?.pr && (!shipDone(state.ship) || state.ship.closePending) && (!only || state.issue === only));
+    const pending = pendingSingles(directory).filter((state) => !only || state.issue === only);
     if (!pending.length)
         return [];
     const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
@@ -387,7 +386,20 @@ export async function watchSingles(directory, deps = {}, only) {
     const results = [];
     for (const state of pending) {
         try {
-            let ship = await refreshShip({ ...shipInput(directory, state, config, deps, '', state.ship), settleMs: 1000 });
+            // During a local phase, observe only. A later idle tick rereads the PR before cleanup or base sync.
+            const input = shipInput(directory, state, config, deps, '', state.ship);
+            const busy = deps.checkoutBusy?.();
+            if (busy && state.ship?.closePending) {
+                deps.deferCheckout?.(state.issue);
+                continue;
+            }
+            if (busy)
+                input.deferMerge = true;
+            let ship = await refreshShip(input);
+            if (busy && (ship.status === 'merged' || ship.behind || hasBaseBlock(ship) || hasBaseBlock(state.ship))) {
+                deps.deferCheckout?.(state.issue);
+                continue;
+            }
             // A PR read can replace `conflict` with GitHub's view; retain a local block until sync verifies the tip.
             if (!shipDone(ship) && hasBaseBlock(state.ship)) {
                 ship = { ...ship, baseBlocked: true, conflict: state.ship?.conflict || ship.conflict };

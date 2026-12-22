@@ -8,7 +8,7 @@ import { writeJsonAtomic } from '../json.ts'
 import { TRANSIENT_ERROR, type RunPhaseOptions } from '../runner.ts'
 import { describeShip, type Gh, type GitNet, type ShipState } from '../ship.ts'
 import { runCommand } from '../stations.ts'
-import { factoryStatePath } from '../state.ts'
+import { factoryStatePath, readFactoryEvents } from '../state.ts'
 import { errorCode, errorMessage, isRecord, type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from '../types.ts'
 
 export interface ChildState {
@@ -28,8 +28,12 @@ export interface ChildState {
   dropped?: string
   /** Why the child waits for a person; `factory auto <epic> --release <issue>` clears it. */
   hold?: string
-  /** approval: a decision autoApprove makes on its own; failure: something only a fix can move. */
+  /** Only approval holds can be cleared by autoApprove. */
   holdKind?: HoldKind
+  /** First event log offset for this child after admission. */
+  reviewHistoryStart?: number
+  /** First offset after a review-budget release; prior blockers remain in the prompt history. */
+  reviewBudgetStart?: number
   /** The commit a guard hold stopped (guarded paths, deleted tests, edits outside the claim). */
   guardHead?: string
   /** The commit a person allowed to merge past the guards; a later build is checked again. */
@@ -48,7 +52,7 @@ export interface ChildState {
   holdRetries?: number
 }
 
-export type HoldKind = 'approval' | 'failure'
+export type HoldKind = 'approval' | 'failure' | 'review-budget'
 
 export interface AutoState {
   epic: string
@@ -105,8 +109,18 @@ export function issueApprovalScope(issue: BeadsIssue): string {
   }).sort()])
 }
 
+// Keep the v0.19.0 approval fingerprint when the new budget has its default value.
+function approvalPolicy(config: FactoryConfig) {
+  const { maxReviewRounds, ...legacy } = config
+  return maxReviewRounds === 2 ? legacy : config
+}
+
+export function matchesShippingPolicy(approved: string | undefined, config: FactoryConfig): boolean {
+  return approved === JSON.stringify(config) || approved === JSON.stringify(approvalPolicy(config))
+}
+
 export const epicApprovalScope = (issue: BeadsIssue, config: FactoryConfig, base: string, baseRef: string): string =>
-  JSON.stringify([issueApprovalScope(issue), config, base, baseRef])
+  JSON.stringify([issueApprovalScope(issue), approvalPolicy(config), base, baseRef])
 
 export function noteCleanupDebt(state: AutoState, path: string, error: unknown, log: Log): void {
   const message = errorMessage(error)
@@ -501,22 +515,28 @@ export const releasesPath = (directory: string, epic: string) => factoryStatePat
 export function applyReleases(rt: Runtime): void {
   const dir = releasesPath(rt.directory, rt.epic)
   if (!existsSync(dir)) return
-  let changed = false
   for (const name of readdirSync(dir)) {
     const child = rt.state.children[name]
+    if (child) {
+      if (child.holdKind === 'review-budget') {
+        child.reviewBudgetStart = readFactoryEvents(rt.directory).length
+      } else {
+        // Releasing a guard hold lets that exact commit merge; other releases only retry the held work.
+        if (child.hold && child.guardHead) child.releasedHead = child.guardHead
+        if (child.hold?.startsWith('injection suspect:')) child.injectionReleased = true
+        if (child.hold) {
+          child.holdRetries = 0
+          child.mergeAttempts = 0
+        }
+      }
+      clearHold(child)
+      rt.noted.clear()
+      // Persist the release before consuming its request; a replay cannot refill the cleared review hold.
+      save(rt)
+      rt.log(`${name} released by a person.`)
+    }
     rmSync(join(dir, name), { force: true })
-    if (!child) continue
-    changed = true
-    // Releasing a guard hold lets that exact commit merge; releasing a failure hold only retries it.
-    if (child.hold && child.guardHead) child.releasedHead = child.guardHead
-    if (child.hold?.startsWith('injection suspect:')) child.injectionReleased = true
-    clearHold(child)
-    child.holdRetries = 0
-    child.mergeAttempts = 0
-    rt.noted.clear()
-    rt.log(`${name} released by a person.`)
   }
-  if (changed) save(rt)
 }
 
 /** CLI form for clearing a held child under epic automation. */

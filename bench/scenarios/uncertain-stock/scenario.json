@@ -1,0 +1,10 @@
+{
+  "description": "Factory Team trial: an uncertain cohesive stock bug across a caller and cache. Compare existing routing, the @deep trial, and pure; inspect exported sessions for the route.",
+  "prompt": "The stock lookup sometimes shows the quantity from the wrong warehouse when two warehouses share a SKU. Diagnose the cause, fix it, and show the same check failing for the reported reason before the fix and passing afterward. Limit edits to src/ and tests/; this is an untracked local repair.",
+  "expect": { "maxSubagents": 1 },
+  "hidden": "hidden",
+  "checks": [
+    { "type": "changed-only", "paths": ["src/stock.js", "src/quantity-cache.js", "tests/stock.test.js"] },
+    { "type": "command", "argv": ["node", "--test"] }
+  ]
+}

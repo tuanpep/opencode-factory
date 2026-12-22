@@ -3,7 +3,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import { createServer, type IncomingMessage, type OutgoingHttpHeaders, type Server, type ServerResponse } from 'node:http'
 import { hostname, networkInterfaces } from 'node:os'
 import { dirname } from 'node:path'
-import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId, type ApiEvent, type ApiInput, type ApiSnapshot, type ApproverResponse, type ApproverSessionResponse, type DecideResponse, type ErrorResponse, type HealthResponse } from './api.ts'
+import { API_VERSION, EventBuffer, diffApi, formatSse, parseLastEventId, type ApiInput, type ApiSnapshot, type ApproverResponse, type ApproverSessionResponse, type DecideResponse, type ErrorResponse, type HealthResponse } from './api.ts'
 import { ApproverGate, COOKIE_NAME, DECISIONS_PER_MINUTE, RateLimiter, SESSION_ATTEMPTS_PER_MINUTE, remoteAllowed, type GateOptions } from './approver-session.ts'
 import { readApprovals } from './approvals.ts'
 import { autoLogPath, autoRunning, readAutoStates, realAutoBeads, type AutoBeads } from './auto.ts'
@@ -221,6 +221,8 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
   const server = createServer(handler)
   server.on('close', () => {
     stopPoller()
+    for (const client of clients) client.end()
+    clients.clear()
     for (const extra of extras) extra.close()
   })
 
@@ -560,6 +562,8 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
   let beatTimer: NodeJS.Timeout | undefined
   let snapshot: ApiSnapshot | undefined
   let lastSignature: string | undefined
+  let needsResync = false
+  let resyncId = 0
 
   const readInput = (): ApiInput => ({
     events: safeRead(() => readFactoryEvents(directory), [] as FactoryEvent[]),
@@ -599,21 +603,35 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
     clearInterval(pollTimer)
     clearInterval(beatTimer)
     pollTimer = beatTimer = undefined
-    for (const client of clients) client.end()
-    clients.clear()
+    snapshot = undefined
+    lastSignature = undefined
   }
 
   function v1Stream(request: IncomingMessage, response: ServerResponse, url: URL): void {
+    const resumed = needsResync
+    if (resumed) {
+      // A run can start and finish with nobody watching. The fresh baseline cannot replay that gap.
+      buffer.push([{ event: 'resync', data: undefined }])
+      resyncId = buffer.lastId
+      needsResync = false
+    }
     response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' })
     response.write('retry: 3000\n\n')
     const given = parseLastEventId(request.headers['last-event-id']) ?? parseLastEventId(url.searchParams.get('lastEventId'))
-    if (given !== undefined) {
+    const resync = () => response.write(formatSse({ id: buffer.lastId, event: 'resync', data: undefined }))
+    if (!pollTimer || resumed || (given !== undefined && given < resyncId)) resync()
+    else if (given !== undefined) {
       const replay = buffer.since(given)
-      if (replay.kind === 'resync') response.write(`id: ${buffer.lastId}\nevent: resync\ndata: {}\n\n`)
-      else for (const event of replay.events) response.write(formatSse(event as ApiEvent))
+      if (replay.kind === 'resync') resync()
+      else for (const event of replay.events) response.write(formatSse(event))
     }
     clients.add(response)
-    response.on('close', () => clients.delete(response))
+    response.on('close', () => {
+      if (!clients.delete(response) || clients.size) return
+      stopPoller()
+      needsResync = true
+    })
+    startPoller()
   }
 
   // Streams a log: the last 64 KB, then whatever it appends, until `active` says its writer has ended.
@@ -684,7 +702,6 @@ export function createApiServer(directory: string, { port = 4477, portAttempts =
         }
       }
       accepted = undefined
-      startPoller()
       for (const { address, optional } of rest) {
         const extra = createServer(handler)
         try {

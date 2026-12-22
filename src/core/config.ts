@@ -62,6 +62,7 @@ export interface FactoryConfig {
   maxRuns: number
   /** Failed merges (conflict or failed check) before a child waits for a person. */
   maxMergeAttempts: number
+  maxReviewRounds: number
   /** Globs a child may change only with a person's approval before it merges. */
   guardedPaths: string[]
   /**
@@ -267,6 +268,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     autoConcurrency: integer(path, 'autoConcurrency', 1, 8, 3),
     maxRuns: integer(path, 'maxRuns', 1, 64, 2),
     maxMergeAttempts: integer(path, 'maxMergeAttempts', 1, 10, 2),
+    maxReviewRounds: integer(path, 'maxReviewRounds', 1, 10, 2),
     stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
     autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
     guardedPaths: orDefault(

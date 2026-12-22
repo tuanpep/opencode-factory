@@ -3,6 +3,10 @@
   "default_agent": "factory",
   "permissions": [{ "action": "*", "resource": "*", "effect": "allow" }],
   "agents": {
+    "deep": {
+      "mode": "subagent",
+      "permissions": [{ "action": "subagent", "resource": "*", "effect": "deny" }]
+    },
     "research": {
       "mode": "subagent",
       "permissions": [{ "action": "subagent", "resource": "*", "effect": "deny" }]

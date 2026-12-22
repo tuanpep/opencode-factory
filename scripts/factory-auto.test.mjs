@@ -433,7 +433,7 @@ test('a merge conflict sends the child back to building with the conflict to res
       { id: 'ep.1', title: 'One', description: 'Change shared.' },
       { id: 'ep.2', title: 'Two', description: 'Change shared too.' },
     ]))
-    const config = configFor()
+    const config = configFor({ maxReviewRounds: 1 })
     const runPhase = fakeAgent(beads, (workdir, issue) => {
       const path = join(workdir, 'shared.txt')
       const text = readFileSync(path, 'utf8')
@@ -460,7 +460,7 @@ test('with autoApprove a closed child that conflicts is reopened, rebuilt, and l
       { id: 'ep.1', title: 'One', description: 'Change shared.' },
       { id: 'ep.2', title: 'Two', description: 'Change shared too.' },
     ]))
-    const config = configFor({ autoApprove: true })
+    const config = configFor({ autoApprove: true, maxReviewRounds: 1 })
     // Review approvals that a person already granted close the issue before the merge queue sees it.
     const runPhase = async (dir, issue, { workdir }) => {
       const phase = beads.db.get(issue).labels.find((label) => label.startsWith('factory:')).slice(8)
@@ -975,6 +975,52 @@ test('first PR receipt precedes the merge request and merged closure intent prec
     assert.equal(result.ship.closePending, false)
     assert.equal(git('branch', '--list', 'factory/ep'), '')
   } finally { cleanup() }
+})
+
+test('merge slot misses do not read Beads, commit the child, or repeat guard waivers', async (t) => {
+  const { directory, root, git, cleanup } = project()
+  t.after(cleanup)
+  const id = 'ep.1'
+  const beads = memoryBeads(epicIssues([{ id, title: 'A', description: 'Files: a.txt' }]))
+  const config = configFor({ autoApprove: true, guardedPaths: ['a.txt'] })
+  const state = await startEpic(directory, 'ep', { beads, config, approvedBy: 'tester' })
+  const worktree = join(worktreeRoot(directory), id)
+  const branch = `factory-work/${id}`
+  addWorktree(directory, worktree, branch, state.base)
+  state.children[id] = { issue: id, title: 'A', worktree, branch, base: state.base, claims: ['a.txt'], mergeAttempts: 0 }
+  beads.close(directory, id)
+  writeFileSync(join(worktree, 'a.txt'), 'change\n')
+
+  const { show, children } = beads
+  let reads = 0
+  beads.show = (...args) => { reads++; return show(...args) }
+  beads.children = (...args) => { reads++; return children(...args) }
+  const slots = runSlotsAt(join(root, 'slots'), 1)
+  const runtime = { directory, toplevel: directory, epic: 'ep', state, beads, config, slots, log: () => {}, now: () => new Date(), noted: new Set() }
+  const waivers = () => readFactoryEvents(directory).filter((event) => event.outcome === 'auto-approve-merge')
+  const release = slots.tryAcquire('outside')
+  assert.ok(release)
+  try {
+    assert.equal(await mergeChild(runtime, id), 'waits')
+    assert.equal(await mergeChild(runtime, id), 'waits')
+    assert.equal(reads, 0)
+    assert.equal(git('rev-parse', branch), state.base)
+    assert.equal(waivers().length, 0)
+  } finally { release() }
+
+  // A cancellation while queued must be read after capacity returns; the early exit must release the slot.
+  beads.addLabel(directory, id, 'factory:canceled')
+  await mergeChild(runtime, id)
+  assert.equal(reads, 3)
+  assert.equal(git('rev-parse', branch), state.base)
+  assert.equal(slots.holders().length, 0)
+
+  beads.removeLabel(directory, id, 'factory:canceled')
+  await mergeChild({ ...runtime, runCommand: async () => ({ exit: 0, output: '' }) }, id)
+  assert.equal(reads, 9, 'authorize before preflight and again before advancing the ref')
+  assert.equal(git('show', `${state.branch}:a.txt`), 'change')
+  assert.equal(waivers().length, 1)
+  assert.equal(slots.holders().length, 0)
 })
 
 for (const change of ['review', 'cancellation', 'epic scope', 'child scope', 'committed policy']) {

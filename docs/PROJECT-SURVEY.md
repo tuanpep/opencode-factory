@@ -7,6 +7,10 @@ A snapshot of where opencode-factory stands, so later work can start here instea
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
+## Changes in v0.19.1
+
+The bundled `deep` subagent is a trial route for bounded repairs with an uncertain cause. The `/deep` command remains on Factory. `expert` has read-only inspection permissions. See `docs/SKILL-ROUTING-REPLAYS.md`, `scripts/skill-routing.test.mjs`, and the `uncertain-stock` benchmark for the routing and proof checks.
+
 ## Changes in v0.19.0
 
 - An epic records its approved scope, pending merge and repair operations, and whether Beads closure was confirmed. A missing repair receipt requires manual reconciliation. The scheduler checks blockers and claims on both new and resumed phases. Merge logs distinguish dispatch wait from slot misses.
@@ -127,7 +131,11 @@ Each adapter turns a core function into an OpenCode tool, command, or hook. None
 
 These settings are edited in `factory.json` in the checkout and committed: Factory reads only HEAD, so HEAD stays the only source.
 
+`maxReviewRounds` defaults to 2 and accepts 1–10. The epic scheduler counts actual reviewer rejections from the event log, scoped to each child's admission or last explicit release of a review-budget hold. Merge send-backs and runs without an outcome use separate limits. Exhaustion holds the child even under `autoApprove` and does not stop eligible siblings. The next review after reviewer-requested rework checks prior blockers, the build hand-off, regressions, and current proof. `factory-schedule.test.mjs` covers restart, release, and focused prompt selection; `factory-auto.test.mjs` exercises both merge send-back paths with a one-round review budget.
+
 ### Board
+
+`daemon.ts` groups history by issue per refresh and dispatches unrelated work before awaiting PR observation. Single-issue checkout cleanup waits for an idle pass. `scripts/factory-daemon.test.mjs` covers both watchers and card equivalence. The API polls only while subscribed, fingerprints active markers instead of all run activity, and requests a resync after gaps in coverage (`scripts/factory-api.test.mjs`). Auto admission rereads Beads asynchronously and merge preflight reserves capacity first.
 
 `intake` (resting) → `triage` → `planning` → `building` → `review` → `done` or `canceled`. Moves that need a person: intake to planning, plan approved, review approved, done, and cancel. Labels from before the rename (`plan`, `build`) are read as the new names. A run that ends without `factory report`, `submit-plan`, or `verdict` is recorded as `no-outcome`.
 

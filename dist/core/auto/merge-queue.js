@@ -27,6 +27,20 @@ export async function mergeChild(rt, id) {
     }
     if (child.hold)
         return;
+    // Reserve atomically before authorization, Git preflight, or guard events. A miss leaves the queue head intact.
+    // Reconciliation above does not rerun checks and must still be able to recover an already-checked merge.
+    const release = takeSlot(rt, id, 'integrate');
+    if (!release)
+        return 'waits';
+    try {
+        await preflightAndLand(rt, state, child);
+    }
+    finally {
+        release();
+    }
+}
+async function preflightAndLand(rt, state, child) {
+    const id = child.issue;
     const authorization = await mergeAuthorization(rt, id);
     if (authorization.problem)
         return;
@@ -81,17 +95,7 @@ export async function mergeChild(rt, id) {
             return hold(rt, child, `${reasons.join('; ')}. Inspect ${child.worktree}, then run ${autoReleaseCommand(state.epic, id)} to merge it.`, 'approval');
         }
     }
-    // The integrate and holdout checks run agent-written code, so they take a run slot like a phase run. When every slot is
-    // busy, the merge waits for the next pass; nothing has changed yet, so nothing is lost.
-    const release = takeSlot(rt, id, 'integrate');
-    if (!release)
-        return 'waits';
-    try {
-        await land(rt, { id, state, child, approval, closed, tip, head, hard, epicScope: authorization.epicScope, childScope: authorization.childScope });
-    }
-    finally {
-        release();
-    }
+    await land(rt, { id, state, child, approval, closed, tip, head, hard, epicScope: authorization.epicScope, childScope: authorization.childScope });
 }
 async function mergeAuthorization(rt, id) {
     const { beads, directory, state, config } = rt;

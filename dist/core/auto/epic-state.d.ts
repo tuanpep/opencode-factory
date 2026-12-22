@@ -22,8 +22,12 @@ export interface ChildState {
     dropped?: string;
     /** Why the child waits for a person; `factory auto <epic> --release <issue>` clears it. */
     hold?: string;
-    /** approval: a decision autoApprove makes on its own; failure: something only a fix can move. */
+    /** Only approval holds can be cleared by autoApprove. */
     holdKind?: HoldKind;
+    /** First event log offset for this child after admission. */
+    reviewHistoryStart?: number;
+    /** First offset after a review-budget release; prior blockers remain in the prompt history. */
+    reviewBudgetStart?: number;
     /** The commit a guard hold stopped (guarded paths, deleted tests, edits outside the claim). */
     guardHead?: string;
     /** The commit a person allowed to merge past the guards; a later build is checked again. */
@@ -41,7 +45,7 @@ export interface ChildState {
     /** Retryable holds Factory has cleared by itself for this child. */
     holdRetries?: number;
 }
-export type HoldKind = 'approval' | 'failure';
+export type HoldKind = 'approval' | 'failure' | 'review-budget';
 export interface AutoState {
     epic: string;
     title: string;
@@ -86,6 +90,7 @@ export interface MergeIntent {
     childScope?: string;
 }
 export declare function issueApprovalScope(issue: BeadsIssue): string;
+export declare function matchesShippingPolicy(approved: string | undefined, config: FactoryConfig): boolean;
 export declare const epicApprovalScope: (issue: BeadsIssue, config: FactoryConfig, base: string, baseRef: string) => string;
 export declare function noteCleanupDebt(state: AutoState, path: string, error: unknown, log: Log): void;
 export interface ShipFix {

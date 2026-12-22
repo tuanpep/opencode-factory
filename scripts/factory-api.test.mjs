@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import * as api from '../dist/core/api.js'
+import { stateSignature } from '../dist/core/monitor.js'
 import { createApiServer, resolveTokenFile } from '../dist/core/web.js'
 
 const { API_VERSION, EventBuffer, diffApi, snapshotOf } = api
@@ -86,6 +87,7 @@ function sse(port, { path = `/api/v1/stream?token=${TOKEN}`, headers = {} } = {}
   const messages = []
   const state = { raw: '', messages, waiters: [] }
   const req = request({ host: '127.0.0.1', port, path, headers: { host: `127.0.0.1:${port}`, ...headers } })
+  state.ready = new Promise((resolve) => req.once('response', (res) => res.once('data', resolve)))
   req.on('response', (res) => {
     state.status = res.statusCode
     res.setEncoding('utf8')
@@ -385,10 +387,11 @@ test('/api/v1/stream sends typed events, replays after Last-Event-ID, and resync
   }
   try {
     const live = open()
-    await new Promise((resolve) => setTimeout(resolve, 200))
+    await live.ready
     assert.equal(live.status, 200)
     assert.match(live.raw, /^retry: 3000\n\n/)
-    assert.deepEqual(live.messages, [], 'a client with no id gets nothing extra')
+    await live.until((message) => message.event === 'resync')
+    assert.deepEqual(live.messages.map((message) => message.event), ['resync'], 'first subscription covers the gap after the initial fetch')
 
     appendFileSync(join(state, 'events.jsonl'), JSON.stringify({ at: '2026-12-19T11:00:00.000Z', issue: 'app-3', session: 's', agent: 'a', phase: 'building', outcome: 'advance', to: 'review', reason: 'done' }) + '\n')
     const moved = await live.until((message) => message.event === 'phase.moved')
@@ -422,18 +425,99 @@ test('/api/v1/stream sends typed events, replays after Last-Event-ID, and resync
 
     // Bearer works on the stream; a bad token is refused before any stream starts.
     const authed = open({ path: '/api/v1/stream', headers: bearer })
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await authed.ready
     assert.equal(authed.status, 200)
     const refused = open({ path: '/api/v1/stream' })
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await refused.ready
     assert.equal(refused.status, 403)
 
     // The old board stream is gone.
     const old = open({ path: `/api/stream?token=${TOKEN}` })
-    await new Promise((resolve) => setTimeout(resolve, 100))
+    await old.ready
     assert.equal(old.status, 404)
   } finally {
     for (const stream of streams) stream.close()
+    web.server.close()
+    cleanup()
+  }
+})
+
+test('stream signature tracks active markers without fingerprinting historical run activity', (t) => {
+  const { state, cleanup } = fixture()
+  t.after(cleanup)
+  const baseline = stateSignature(state)
+  writeFileSync(join(state, 'runs', `${RUN}.activity.json`), '{}')
+  writeFileSync(join(state, 'runs', `${RUN}.host.json`), '{}')
+  assert.equal(stateSignature(state), baseline)
+  writeFileSync(join(state, 'runs', 'app-1.active.json'), JSON.stringify(activeRun()))
+  assert.notEqual(stateSignature(state), baseline)
+})
+
+test('/api/v1/stream polls only with subscribers and resyncs after an unwatched gap', async () => {
+  const { dir, state, cleanup } = fixture()
+  const run = { ...activeRun(), pid: process.pid, startedAt: new Date().toISOString() }
+  writeFileSync(join(state, 'runs', 'app-1.active.json'), JSON.stringify(run))
+  let healthReads = 0
+  const config = { stuckMinutes: 20, get phaseTimeoutSeconds() { healthReads++; return 3600 } }
+  const { web, port } = await serve(dir, { overrides: { beads, config } })
+  const streams = []
+  const open = (options) => {
+    const stream = sse(port, options)
+    streams.push(stream)
+    return stream
+  }
+  const waitForPolls = () => new Promise((resolve) => setTimeout(resolve, 200))
+  try {
+    await waitForPolls()
+    assert.equal(healthReads, 0, 'listening alone does not poll')
+
+    const disconnected = new Promise((resolve) => web.server.once('connection', (socket) => socket.once('close', resolve)))
+    const live = open()
+    await live.ready
+    assert.ok(healthReads > 0, 'the first subscriber starts the poller')
+    writeFileSync(join(state, 'approvals.json'), JSON.stringify([approval()]))
+    const requested = await live.until((message) => message.event === 'approval.requested')
+    live.close()
+    await disconnected
+    const beforeGap = healthReads
+    writeFileSync(join(state, 'approvals.json'), JSON.stringify([approval('approved')]))
+    await waitForPolls()
+    assert.equal(healthReads, beforeGap, 'the last disconnect stops polling')
+
+    const options = { headers: { 'last-event-id': String(requested.id) } }
+    const resumed = open(options)
+    const resync = await resumed.until((message) => message.event === 'resync')
+    assert.ok(resync.id > requested.id)
+    assert.deepEqual(resumed.messages.map((message) => message.event), ['resync'])
+    const delayed = open(options)
+    await delayed.until((message) => message.event === 'resync')
+    assert.ok(healthReads > beforeGap, 'a subscriber restarts polling')
+
+    writeFileSync(join(state, 'approvals.json'), JSON.stringify([approval('approved'), { ...approval(), id: 'new-approval' }]))
+    const next = await resumed.until((message) => message.event === 'approval.requested')
+    assert.equal(next.data.id, 'new-approval')
+  } finally {
+    for (const stream of streams) stream.close()
+    web.server.close()
+    cleanup()
+  }
+})
+
+test('/api/v1/stream detects a run becoming stuck with no file changes', async () => {
+  const { dir, state, cleanup } = fixture()
+  const config = { phaseTimeoutSeconds: 1, stuckMinutes: 20 }
+  const { web, port } = await serve(dir, { overrides: { beads, config } })
+  const live = sse(port)
+  try {
+    await live.ready
+    writeFileSync(join(state, 'runs', 'app-1.active.json'), JSON.stringify({ ...activeRun(), pid: process.pid, startedAt: new Date().toISOString() }))
+    await live.until((message) => message.event === 'run.started')
+    assert.deepEqual(live.messages.map((message) => message.event), ['resync', 'run.started'])
+    const stuck = await live.until((message) => message.event === 'run.stuck')
+    assert.equal(stuck.data.run, RUN)
+    assert.match(stuck.data.reason, /running past/)
+  } finally {
+    live.close()
     web.server.close()
     cleanup()
   }

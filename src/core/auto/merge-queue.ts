@@ -26,6 +26,19 @@ export async function mergeChild(rt: Runtime, id: string): Promise<void | 'waits
     return reconcileMerge(rt, child, state.mergeIntent)
   }
   if (child.hold) return
+  // Reserve atomically before authorization, Git preflight, or guard events. A miss leaves the queue head intact.
+  // Reconciliation above does not rerun checks and must still be able to recover an already-checked merge.
+  const release = takeSlot(rt, id, 'integrate')
+  if (!release) return 'waits'
+  try {
+    await preflightAndLand(rt, state, child)
+  } finally {
+    release()
+  }
+}
+
+async function preflightAndLand(rt: Runtime, state: AutoState, child: ChildState): Promise<void> {
+  const id = child.issue
   const authorization = await mergeAuthorization(rt, id)
   if (authorization.problem) return
   const { approval, closed } = authorization
@@ -76,15 +89,7 @@ export async function mergeChild(rt: Runtime, id: string): Promise<void | 'waits
     }
   }
 
-  // The integrate and holdout checks run agent-written code, so they take a run slot like a phase run. When every slot is
-  // busy, the merge waits for the next pass; nothing has changed yet, so nothing is lost.
-  const release = takeSlot(rt, id, 'integrate')
-  if (!release) return 'waits'
-  try {
-    await land(rt, { id, state, child, approval, closed, tip, head, hard, epicScope: authorization.epicScope, childScope: authorization.childScope })
-  } finally {
-    release()
-  }
+  await land(rt, { id, state, child, approval, closed, tip, head, hard, epicScope: authorization.epicScope, childScope: authorization.childScope })
 }
 
 interface Landing {

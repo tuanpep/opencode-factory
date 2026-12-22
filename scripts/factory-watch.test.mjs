@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { observeEpic, setEpicWatch, readAutoState } from '../dist/core/auto.js'
-import { saveAutoState } from '../dist/core/auto/epic-state.js'
+import { saveAutoState, epicApprovalScope } from '../dist/core/auto/epic-state.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { mustGit } from '../dist/core/worktree.js'
 
@@ -25,6 +25,22 @@ function commitPolicy(dir, policy) {
   mustGit(dir, ['add', 'factory.json'])
   mustGit(dir, ['-c', 'user.name=test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'policy'])
 }
+
+test('legacy approvals retain the default review budget but not a changed policy', async (t) => {
+  const { dir, config } = fixture(t)
+  const { maxReviewRounds, ...legacy } = config
+  const state = readAutoState(dir, 'ep')
+  state.approvedShipping = JSON.stringify(legacy)
+  saveAutoState(dir, state)
+  const scope = (policy) => epicApprovalScope({ title: 'test' }, policy, 'base', 'main')
+  assert.equal(scope(config), scope(legacy))
+  assert.notEqual(scope({ ...config, maxReviewRounds: 3 }), scope(legacy))
+  setEpicWatch(dir, 'ep', 1, 0)
+  const gh = () => ({ exit: 0, stdout: JSON.stringify({ state: 'MERGED', url: state.ship.pr.url }) })
+  assert.equal(await observeEpic(dir, 'ep', { ...config, maxReviewRounds: 3 }, { now: 0, gh }), false)
+  assert.equal(await observeEpic(dir, 'ep', config, { now: 0, gh }), true)
+  assert.equal(readAutoState(dir, 'ep').ship.status, 'merged')
+})
 
 test('daemon tick closes recorded merges after shipping is disabled', async (t) => {
   const { dir, config } = fixture(t)

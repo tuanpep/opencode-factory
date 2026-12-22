@@ -50,6 +50,14 @@ test('a new, never-committed factory.json is flagged too', () => {
   }
 })
 
+test('maxReviewRounds defaults to two and accepts only whole numbers from one to ten', () => {
+  const parse = (maxReviewRounds) => parseFactoryConfig(JSON.stringify({ maxReviewRounds }), { requireTest: false })
+  assert.equal(parse().maxReviewRounds, 2)
+  assert.equal(parse(1).maxReviewRounds, 1)
+  assert.equal(parse(10).maxReviewRounds, 10)
+  for (const invalid of [0, 1.5, 11, '2']) assert.throws(() => parse(invalid), /maxReviewRounds/)
+})
+
 test('hardGuardedPaths defaults, extends the defaults, and drops one only with a "!" entry', () => {
   const base = { test: ['npm', 'test', '{test}'] }
   const parse = (extra) => parseFactoryConfig(JSON.stringify({ ...base, ...extra }), { requireTest: false })

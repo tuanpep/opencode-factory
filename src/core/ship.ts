@@ -148,6 +148,8 @@ export interface ShipInput {
   settleMs?: number
   /** Persist the PR before any merge request and the merge before branch cleanup. */
   persist?: (ship: ShipState) => void
+  /** Return the merge observation without recording or cleaning up the branch. */
+  deferMerge?: boolean
 }
 
 const SHA = /^[0-9a-f]{40}$/
@@ -366,6 +368,7 @@ export async function refreshShip(input: ShipInput, settle = false): Promise<Shi
     state.mergedAt = typeof data.mergedAt === 'string' ? data.mergedAt : state.updatedAt
     const commit = isRecord(data.mergeCommit) && typeof data.mergeCommit.oid === 'string' ? data.mergeCommit.oid : undefined
     if (commit) state.mergeCommit = commit
+    if (input.deferMerge) return state
     input.persist?.(state)
     event(input, 'pr-merged', `Pull request #${previous.pr.number} merged into ${previous.base}.`, { url: previous.pr.url, pr: previous.pr.number, ...(commit ? { commit } : {}) })
     if (input.config.deleteBranch && input.persist && previous.pushed) {

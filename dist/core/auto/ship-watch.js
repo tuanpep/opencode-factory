@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { isIssueID } from '../beads.js';
+import { matchesShippingPolicy } from './epic-state.js';
 import { readFactoryConfig } from '../config.js';
 import { machineRunSlots } from '../slots.js';
 import { describeShip, failedCheckLogs, readReviewThreads, realGh, realGitNet, refreshShip, shipDone, shipEpic, shipNeedsFix } from '../ship.js';
@@ -42,7 +43,7 @@ export async function shipAuto(directory, epic, options = {}) {
     }
 }
 export function needsShippingApproval(state, config) {
-    return Boolean(state && !config.autoApprove && config.ship && !shipDone(state.ship) && state.approvedShipping !== JSON.stringify(config));
+    return Boolean(state && !config.autoApprove && config.ship && !shipDone(state.ship) && !matchesShippingPolicy(state.approvedShipping, config));
 }
 async function shipLocked(directory, epic, { intervalSeconds = 15, signal, watch = true, ...deps } = {}) {
     const state = readAutoState(directory, epic);

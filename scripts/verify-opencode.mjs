@@ -10,6 +10,7 @@ const expectedAgents = {
   thermos: ['thermos-quality', 'thermos-review'],
   'opencode-workflow': [
     'code',
+    'deep',
     'pure',
     'review',
     'factory',
@@ -49,7 +50,6 @@ const deletedAssets = [
   'pstack/agents/comment-sicko.md',
   'thermos/agents/thermo-nuclear-code-quality-review-subagent.md',
   'thermos/agents/thermo-nuclear-review-subagent.md',
-  'opencode-workflow/opencode/agent/deep.md',
   'opencode-workflow/opencode/agent/fox.md',
   'opencode-workflow/opencode/agent/hawk.md',
   'opencode-workflow/opencode/agent/wolf.md',

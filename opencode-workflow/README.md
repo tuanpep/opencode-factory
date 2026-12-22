@@ -1,6 +1,6 @@
 # OpenCode workflow
 
-OpenCode workflow agents (`code`, `review`, `factory`, `pure`), slash commands, `WORKFLOW.md`, and `/learn`.
+OpenCode workflow agents, slash commands, and the shared `WORKFLOW.md`.
 
 Skills are portable. Agents, commands, and `opencode.json.template` are OpenCode-specific.
 
@@ -11,16 +11,20 @@ Skills are portable. Agents, commands, and `opencode.json.template` are OpenCode
 | `WORKFLOW.md` | Refreshed from the bundle only if the installer owns the local file and its contents have not changed. The package plugin also injects that text into `code`, `review`, and `factory` agent-loop requests. Leave it out of `instructions` so OpenCode does not load it a second time. `AGENTS.md` is untouched |
 | `opencode.json.template` | Used by the manual `installPlugins` API, not merged by the package plugin. It supplies `default_agent` and blanket `allow` permissions when absent, plus V2 `agents` leaf `subagent: deny` rules. Existing user settings take precedence except these leaf restrictions. No provider, API key, or model |
 | `opencode-model-routing.example.jsonc` | Copyable V2 subagent routing example with placeholders. It is documentation and is not installed |
-| `opencode/agent/*.md` | Primary `factory`; `code`, `review`, `pure`, and `learn` are subagents. `pure` denies skills. `factory` makes small changes itself and delegates large or independent work |
+| `opencode/agent/*.md` | Primary `factory`; `code`, `deep`, `review`, `pure`, and `learn` are subagents. `pure` denies skills. |
 | `opencode/command/*.md` | Slash commands (`/review`, `/deep`, `/learn`, …) |
 | `skills/` | `continual-learning`, `factory-triage`, `factory-plan`, `factory-build`, `factory-repro`, `factory-fix`, `factory-self-review`, `factory-review`, `factory-harness`, `factory-reflect` |
 | `models.conf.example` | A commented role-map placeholder copied to `~/.pstack/models.conf` only if that file is missing |
 
-Pstack ships Task targets in [pstack](../pstack/): `research` for read-only evidence, `worker` for one implementation or test slice, and `expert` for one high-risk judgment. Those three are leaves and cannot spawn further agents. Factory dispatches them as needed. The plugin does not pin these to a vendor or model. Run `/setup-factory` after install to configure installed subagents. `comments` and `ci-watcher` ship in pstack. Thermo subagents ship in [thermos](../thermos/).
+## How Factory routes daily work
+
+Factory handles small known-home changes itself and sends larger ones to `@code`. The `@deep` trial gives one leaf the diagnosis, edit, and proof for a bounded, cohesive change whose cause or home is unclear. `/deep` stays with Factory and is read-only unless you explicitly ask for a change. Use `@research` for bounded evidence, `@worker` for one independent edit or test slice with disjoint paths, and `@expert` for read-only judgment on one high-risk question. A `@deep` check never replaces a board outcome, station receipt, approval, or required review. Every subagent is a leaf.
+
+`research`, `worker`, `expert`, `comments`, and `ci-watcher` ship in [pstack](../pstack/). Thermo subagents ship in [thermos](../thermos/). The plugin does not pin agents to a model. Run `/setup-factory` to configure installed subagents if needed.
 
 Coding agents allow shell commands without prompting; read-only agents keep narrow inspection allowances. Shell access carries the host user's filesystem and network authority; this plugin does not supply a sandbox. Keep irreversible external writes subject to explicit user authorization. Prefer one agent for cohesive tasks; the worker cap is not a quota.
 
-To measure routing changes, replay representative past tasks with `pure` (single agent) and the routed workflow. Track accepted outcomes, wall time, model cost, rework, and verification failures. No performance or cost gain is claimed without a comparison.
+See the [Factory Team routing trial](../docs/SKILL-ROUTING-REPLAYS.md) for the baseline, treatment, and `pure` comparison. No performance or cost gain is claimed without a replay.
 
 ## Factory pilot
 
@@ -38,7 +42,7 @@ Intake checks the Beads ready queue and atomically claims the issue with a sessi
 
 Station tool calls are restricted to Factory. Intake and triage check station and subagent permissions before side effects. The bundled Factory agent asks before a station starts. If you keep a legacy or customized Factory definition, merge the station permission rule to get the same prompt.
 
-Factory selects the execution path by task. Small changes use one implementation agent; a bug with suitable evidence may use the stations; independent implementation slices can run in parallel with disjoint path ownership. Factory runs at most four active child sessions overall (up to two researchers and three workers within that total), with one coordinated verification run. The plugin enforces these counts: a `subagent` call from `factory` or a triage station that would pass them is refused until a child finishes. A child or station counts until its session goes idle, and counts again when it is resumed. The counts live in memory, so they reset when OpenCode restarts. Use one active Beads issue by default and preserve existing changes.
+Factory uses the delivery gates before the daily routes. Factory runs at most four active child sessions overall, including `@deep` and station children, with up to two researchers and three workers within that total. A child counts until it goes idle and counts again if resumed. The counts live in memory and reset when OpenCode restarts. Use one active Beads issue by default and preserve existing changes.
 
 ## After triage
 
@@ -99,7 +103,7 @@ Files: src/coupons.js, tests/coupons.test.js
 
 Factory reads `.factory/library/<domain>/INDEX.md` before it routes. Domains are `bug-with-test`, `known-home`, `unknown-cause`, and `workflow`. An entry is an adopted instruction file plus `EXPERIENCE.md` (`cue`, `lesson`, `evidence`, an optional `confidence`, and what each edit did). The next task still starts from the checked-in factory instructions. A cue is applied only when it matches, and that reuse is recorded. After verification, the reuse record takes an outcome (`helped`, `hurt`, or `no-effect`). The index counts the outcomes per entry and adds a caution to an entry that hurt at least as often as it helped. `/learn` still writes preferences and workspace facts to `AGENTS.md`. Those do not go in this library.
 
-`factory-reflect` stores a lesson after a verified before/after contrast. `factory-harness` edits factory instructions for a workflow failure: one invariant proposal and one domain proposal, a probe of each, then a compose that keeps a slot only when the probe's expected and observed texts differ. A probe whose run produced no outcome cannot be kept. An adoption lists one edit row per changed component, with a verdict (`helped`, `hurt`, `no observed effect`, or `confounded`). It is refused when a kept edit is marked `hurt`, or when no kept edit is marked `helped`. The budget is 2 per scope. These rules follow [Harness²](https://github.com/google-research/harness2)'s Propose–Probe–Compose step and its experience records. Compose and retain ask a person. A headless session leaves the compose pending until `factory harness-approve <id>`. Product bugs stay on the board.
+`factory-reflect` stores a lesson after a verified before/after contrast. `factory-harness` edits factory instructions for a workflow failure: one invariant proposal and one domain proposal, a probe of each, then a compose that keeps a slot only when the probe's expected and observed texts differ. A probe whose run produced no outcome cannot be kept. An adoption lists one edit row per changed component, with a verdict (`helped`, `hurt`, `no observed effect`, or `confounded`). It is refused when a kept edit is marked `hurt`, or when no kept edit is marked `helped`. The budget is 2 per scope. These rules follow [Harness²](https://github.com/google-research/harness2)'s Propose–Probe–Compose step and its experience records. Compose and retain ask a person. A headless session leaves the compose pending until `factory harness-approve <id>`. A harness lesson does not move or replace a board issue.
 
 Receipts are stored in `.git/factory/receipts/`, outside the checkout. The test and setup commands are the project's own code, run with your user permissions, so this is not an OS sandbox. Commit `.opencode/factory.json` only with commands you would run yourself.
 

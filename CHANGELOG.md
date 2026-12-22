@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.19.1
+
+### Changed
+
+- Factory can delegate one explicitly requested, uncertain repair to `@deep` for diagnosis, implementation, and proof. `/deep` investigations remain read-only unless a change is requested. `@expert` now advises from read-only evidence.
+
+### Fixed
+
+- Factory Auto pauses a child after two rejected reviews by default instead of repeatedly rebuilding it. Independent children can continue. Use `maxReviewRounds` to change the limit and `factory auto <epic> --release <issue>` to retry a held child.
+- Follow-up reviews focus on the previous blockers, the fixes, and their verification.
+- Auto rereads issues asynchronously and waits for an integration slot before preparing a merge. The daemon starts unrelated work before waiting on pull request checks.
+- Board refreshes index history by issue. The API stops polling when the last stream disconnects and skips historical activity files when checking for updates.
+
 ## 0.19.0
 
 ### Added

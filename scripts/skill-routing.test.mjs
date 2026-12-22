@@ -9,6 +9,12 @@ const root = new URL('../', import.meta.url)
 const read = (path) => readFileSync(new URL(path, root), 'utf8')
 const skill = (id) => read(`pstack/skills/${id}/SKILL.md`)
 const frontmatter = (text) => text.split(/^---\s*$/m)[1]
+const agentText = (bundle, id) => read(`${bundle}/opencode/agent/${id}.md`)
+const permissionRules = (text) =>
+  [...frontmatter(text).matchAll(/^\s*- action: "?([^"\n]+)"?\n\s*resource: "?([^"\n]*)"?\n\s*effect: (\w+)$/gm)].map(([, action, resource, effect]) => ({ action, resource, effect }))
+const matches = (pattern, text) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`).test(text)
+const permission = (rules, action, resource) =>
+  rules.findLast((rule) => matches(rule.action, action) && matches(rule.resource, resource))?.effect ?? 'ask'
 
 // These are asset-contract checks, not model selection or permission-enforcement tests.
 test('factory epic routing describes config approval and the holds that still apply', () => {
@@ -16,6 +22,49 @@ test('factory epic routing describes config approval and the holds that still ap
   assert.match(text, /autoApprove.*without asking/)
   assert.match(text, /(?:Hard|hard) guards.*injection.suspect.*failures/)
   assert.doesNotMatch(text, /only repeated failures stop a child/)
+})
+
+test('Factory gates the cohesive @deep trial on edit intent and keeps stations and other routes distinct', () => {
+  const factory = agentText('opencode-workflow', 'factory')
+  assert.match(factory, /### Delivery gates[\s\S]+### Daily routes/)
+  assert.match(factory, /Do not route delivery work that requires these gates to `@deep`/)
+  assert.match(factory, /Known home but large.*`@code`/)
+  assert.match(factory, /Read-only investigation.*`@research`/)
+  assert.match(factory, /Uncertain cohesive change.*explicitly asks for a fix.*one `@deep`/)
+  assert.match(factory, /Do not send `@research` first just to hand the same work to `@deep`/)
+  assert.match(factory, /independent slices.*`@worker`.*disjoint/)
+  assert.match(factory, /High-risk judgment.*`@expert`.*read-only/)
+  const command = read('opencode-workflow/opencode/command/deep.md')
+  assert.match(frontmatter(command), /^agent: factory$/m)
+  assert.match(command, /Unless the user explicitly requests a change, investigate read-only/)
+  assert.match(command, /do not bypass.*station/s)
+  assert.match(command, /\$ARGUMENTS/)
+})
+
+test('deep can edit and check but cannot start children or invoke Factory delivery actions', () => {
+  const deep = agentText('opencode-workflow', 'deep')
+  assert.match(frontmatter(deep), /^mode: subagent$/m)
+  assert.match(deep, /before editing.*same check/s)
+  assert.match(deep, /stop.*without editing/s)
+  const rules = permissionRules(deep)
+  for (const [action, resource, expected] of [
+    ['edit', 'src/cart.js', 'allow'], ['shell', 'node --test', 'allow'], ['subagent', 'research', 'deny'],
+    ...['factory-intake', 'factory-triage', 'factory-repro', 'factory-fix', 'factory_approve', 'factory_auto', 'factory_report_outcome', 'factory_record_review_verdict', 'submit_plan']
+      .map((action) => [action, 'start', 'deny']),
+  ]) assert.equal(permission(rules, action, resource), expected, `${action} ${resource}`)
+})
+
+test('expert judges from evidence and cannot edit, run shell, or delegate; research keeps narrow inspection', () => {
+  const expert = permissionRules(agentText('pstack', 'expert'))
+  const research = permissionRules(agentText('pstack', 'research'))
+  for (const rules of [expert, research]) {
+    assert.equal(permission(rules, 'edit', 'src/cart.js'), 'deny')
+    assert.equal(permission(rules, 'shell', 'node --test'), 'deny')
+    assert.equal(permission(rules, 'subagent', 'worker'), 'deny')
+  }
+  assert.equal(permission(expert, 'shell', 'git status --short'), 'deny')
+  assert.equal(permission(research, 'shell', 'git status --short'), 'allow')
+  assert.equal(permission(research, 'shell', 'git status --short && touch x'), 'deny')
 })
 
 test('orchestrated slash commands target factory and preserve their safeguards', () => {
@@ -139,15 +188,13 @@ test('quality review requires structural evidence rather than a file-size findin
 // so they hold only while every shipped subagent is a leaf. Rules are read in order; the last match wins.
 test('every shipped subagent denies spawning further subagents', () => {
   const dirs = ['pstack/opencode/agent/', 'thermos/opencode/agent/', 'opencode-workflow/opencode/agent/']
-  const rules = (text) =>
-    [...frontmatter(text).matchAll(/^\s*- action: "?([^"\n]+)"?\n\s*resource: "?([^"\n]*)"?\n\s*effect: (\w+)$/gm)].map(([, action, resource, effect]) => ({ action, resource, effect }))
   let checked = 0
   for (const dir of dirs) {
     for (const file of readdirSync(new URL(dir, root)).filter((name) => name.endsWith('.md'))) {
       const text = read(`${dir}${file}`)
       if (!/^mode: subagent$/m.test(frontmatter(text))) continue
       let effect = 'allow'
-      for (const rule of rules(text)) if ((rule.action === 'subagent' || rule.action === '*') && rule.resource === '*') effect = rule.effect
+      for (const rule of permissionRules(text)) if ((rule.action === 'subagent' || rule.action === '*') && rule.resource === '*') effect = rule.effect
       assert.equal(effect, 'deny', `${dir}${file} must deny the subagent action`)
       checked++
     }
@@ -158,18 +205,9 @@ test('every shipped subagent denies spawning further subagents', () => {
 // The headless phase agents' profiles, evaluated the way OpenCode does: the last matching rule wins, `*` matches any
 // text, and nothing matching means ask (treated here as not allowed).
 test('each factory-run phase agent allows only what its phase needs', () => {
-  const rules = (text) =>
-    [...frontmatter(text).matchAll(/^\s*- action: "?([^"\n]+)"?\n\s*resource: "?([^"\n]*)"?\n\s*effect: (\w+)$/gm)].map(([, action, resource, effect]) => ({ action, resource, effect }))
-  const glob = (pattern, text) => new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&').replaceAll('*', '.*').replaceAll('?', '.')}$`).test(text)
-  const effect = (agent, action, resource) => {
-    let result = 'ask'
-    for (const rule of rules(read(`opencode-workflow/opencode/agent/${agent}.md`))) {
-      if (glob(rule.action, action) && glob(rule.resource, resource)) result = rule.effect
-    }
-    return result
-  }
   const expect = (agent, cases) => {
-    for (const [action, resource, wanted] of cases) assert.equal(effect(agent, action, resource), wanted, `${agent} ${action} ${resource}`)
+    const rules = permissionRules(agentText('opencode-workflow', agent))
+    for (const [action, resource, wanted] of cases) assert.equal(permission(rules, action, resource), wanted, `${agent} ${action} ${resource}`)
   }
   const common = [
     ['subagent', 'code', 'deny'], ['question', '*', 'deny'], ['factory_approve', 'triage:advance', 'deny'], ['webfetch', 'https://example.com', 'deny'],
