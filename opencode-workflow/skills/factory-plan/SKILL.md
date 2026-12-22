@@ -6,7 +6,7 @@ disable-model-invocation: true
 
 # Factory plan
 
-The issue carries `factory:planning`. Write one plan a builder can follow with only the plan in hand, then submit it. A person approves it before any product code changes.
+The issue carries `factory:planning`. Before substantial work, state what must be true for the issue to be resolved. Write one plan a builder can follow with only the plan in hand, then submit it. A person approves it before any product code changes.
 
 **Continuity.** Start from the triage receipt (the `summary` in the triage event, or the linked reply). Verify its key claims against the current code; do not re-derive what still holds, and record any correction.
 
@@ -23,5 +23,5 @@ The issue carries `factory:planning`. Write one plan a builder can follow with o
    - **Assumptions**: every decision recorded above.
    - **Open questions**: only decisions a person must make, or none.
    Use exactly these headings; `submit_plan` refuses a plan missing any of them.
-4. Submit with `submit_plan`: `issue`, `plan: .factory/plans/<issue>.md`, and a reason summarizing the approach in a few sentences. The host asks the person to approve; approval moves the issue to `building`. If they decline, revise the plan from their feedback and submit again.
+4. Before submitting, check that the steps cover the requested outcome, fit the existing owner, and give the builder a way to check each requirement. Cut unrelated work. Make assumptions and open decisions clear without presenting planned checks as proof. Submit with `submit_plan`: `issue`, `plan: .factory/plans/<issue>.md`, and a reason summarizing the approach in a few sentences. The host asks the person to approve; approval moves the issue to `building`. If they decline, revise the plan from their feedback and submit again.
 5. When the plan cannot be written, end the phase with `factory_report_outcome` instead: `rest` when a person must decide something first, `done` when the work is already done, `cancel` when it is not worth doing. Say why in the reason.

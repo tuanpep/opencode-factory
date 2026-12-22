@@ -62,6 +62,7 @@ export interface FactoryConfig {
      * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
      */
     autoApprove: boolean;
+    qualification: 'off' | 'shadow' | 'enforce';
     /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
     sandbox: SandboxConfig;
     /** Memory, CPU, and process caps for each run (of-gci.4). Absent entries are not limited. */

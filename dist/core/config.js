@@ -181,6 +181,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         maxReviewRounds: integer(path, 'maxReviewRounds', 1, 10, 2),
         stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
         autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
+        qualification: orDefault(z.enum(['off', 'shadow', 'enforce'], { error: `${path} qualification must be off, shadow or enforce.` }), 'off'),
         guardedPaths: orDefault(z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }), DEFAULT_GUARDED_PATHS),
         hardGuardedPaths: orDefault(z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }), []).transform((entries) => resolveHardGuardedPaths(entries)),
     });

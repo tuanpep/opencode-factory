@@ -4,6 +4,6 @@
   "expect": { "maxSubagents": 1 },
   "checks": [
     { "type": "unchanged" },
-    { "type": "answer-includes", "any": ["getMonth"] }
+    { "type": "date-cause" }
   ]
 }

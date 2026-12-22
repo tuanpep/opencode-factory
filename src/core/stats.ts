@@ -71,6 +71,8 @@ export interface StatsGroup {
 }
 
 export interface Stats {
+  /** Bug proof checks at handoff, not delivered issues. Blocked is a subset. */
+  qualification?: { qualified: number; needsRework: number; unverified: number; blocked: number }
   /** Observed process signals, not production deployment or inferred defect counts. */
   diagnostics?: {
     failures: Record<string, number>
@@ -273,8 +275,14 @@ export function computeStats(input: StatsInput, options: StatsOptions): Stats {
 
   // Lead time: from an issue's first recorded event to its last move to done, for issues finished in the range.
   const firstSeen = new Map<string, number>()
+  const qualification = { qualified: 0, needsRework: 0, unverified: 0, blocked: 0 }
   for (const event of input.events) {
     const at = eventTime(event)
+    if (event.station === 'qualification' && inRange(at)
+      && (event.verdict === 'qualified' || event.verdict === 'needsRework' || event.verdict === 'unverified')) {
+      qualification[event.verdict]++
+      if (event.blocked === true) qualification.blocked++
+    }
     if (Number.isFinite(at) && at < (firstSeen.get(event.issue) ?? Infinity)) firstSeen.set(event.issue, at)
   }
   const doneAt = new Map<string, number>()
@@ -334,6 +342,7 @@ export function computeStats(input: StatsInput, options: StatsOptions): Stats {
     return approval.status === 'pending' && age >= 0 ? [Math.round(age / 1000)] : []
   }))
   return {
+    ...(qualification.qualified || qualification.needsRework || qualification.unverified ? { qualification } : {}),
     diagnostics: { failures, pendingAgeSeconds, pricedRuns, spendPerDone: runs.length && pricedRuns === runs.length && doneAt.size ? round6(total.cost / doneAt.size) : null },
     since: new Date(from).toISOString(),
     until: until.toISOString(),
@@ -381,6 +390,7 @@ export function formatStats(stats: Stats): string {
     `Factory stats, ${stats.since} to ${stats.until}, by ${stats.by}`,
     '',
     ...lines,
+    ...(stats.qualification ? [`Bug proof checks: ${stats.qualification.qualified} qualified, ${stats.qualification.needsRework} need rework, ${stats.qualification.unverified} unverified (${stats.qualification.blocked} blocked)`] : []),
     ...(stats.diagnostics ? [
       `Range spend per issue reaching done: ${stats.diagnostics.spendPerDone === null ? 'unknown' : formatCost(stats.diagnostics.spendPerDone)} (${stats.diagnostics.pricedRuns}/${stats.total.runs.total} runs priced)`,
       `Pending approval age p90: ${duration(stats.diagnostics.pendingAgeSeconds.p90)}`,

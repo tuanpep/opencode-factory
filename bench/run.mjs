@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url'
 import { analyzeRun, childSessionOf, finalAnswer, renderMarkdown } from './analyze.mjs'
 import { createBudget } from './budget.mjs'
 import { caseSetHash, scoreOf, summarizeArms } from './compare.mjs'
+import { gradeDateCause } from './scenarios/investigate-date/grade-answer.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const scenariosDir = join(here, 'scenarios')
@@ -178,7 +179,10 @@ export function runChecks(scenario, repo, answer, before) {
   for (const check of scenario.checks ?? []) {
     const name = `${check.type}${check.path ? ` ${check.path}` : ''}`
     if (check.type === 'command') {
-      const result = spawnSync(check.argv[0], check.argv.slice(1), { cwd: repo, encoding: 'utf8', timeout: 120000, windowsHide: true })
+      const env = { ...process.env }
+      // Node skips nested test discovery when it inherits the outer test worker's marker.
+      delete env.NODE_TEST_CONTEXT
+      const result = spawnSync(check.argv[0], check.argv.slice(1), { cwd: repo, env, encoding: 'utf8', timeout: 120000, windowsHide: true })
       results.push({ name: `${name} ${check.argv.join(' ')}`, ok: result.status === 0, detail: result.status === 0 ? undefined : `${result.stdout}${result.stderr}`.slice(-800) })
     } else if (check.type === 'changed-only') {
       const extra = changed.filter((path) => !check.paths.includes(path))
@@ -194,6 +198,8 @@ export function runChecks(scenario, repo, answer, before) {
       const hits = check.paths.flatMap((dir) => (existsSync(join(repo, dir)) ? listFiles(join(repo, dir)).map((file) => join(dir, file)) : []))
         .filter((file) => readFileSync(join(repo, file), 'utf8').includes(check.text))
       results.push({ name: `${name} "${check.text}"`, ok: hits.length === 0, detail: hits.join(', ') })
+    } else if (check.type === 'date-cause') {
+      results.push(gradeDateCause(answer))
     } else if (check.type === 'answer-includes') {
       const lower = answer.toLowerCase()
       const ok = Boolean(lower.trim()) && (!check.any || check.any.some((word) => lower.includes(word.toLowerCase()))) && (check.all ?? []).every((word) => lower.includes(word.toLowerCase()))

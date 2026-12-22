@@ -29,4 +29,4 @@ Run `git diff` against the base the plan names (HEAD when nothing is committed) 
 
 ## Result
 
-Add a short report to the hand-off `summary`: `Self-review passed` (or what is still failing), a table of checks run on the final tree with ✅ Passed or ❌ Failed, a `New tests on base code` row for a bug, a **Not run** line naming any check that could not run and why, and the follow-ups, one line each.
+In the build hand-off's `summary`, record whether self-review passed. Check that the requirement-to-evidence mapping is usable: name the decisive checks and results on the final tree, including the failing base test for a bug. Separate defects from checks not run; for an unchecked item, give the reason and next action. List follow-ups briefly. A clear summary does not clear a failed checklist item.

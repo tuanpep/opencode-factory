@@ -11,6 +11,7 @@ export interface StateSnapshot {
     approver?: Record<string, string>;
 }
 export declare function snapshotFactoryState(directory: string, env?: NodeJS.ProcessEnv): StateSnapshot;
+export declare function lastLedgerHashes(directory: string): Map<string, string>;
 /**
  * The state files that changed other than through Factory's writers, or an empty list. A write and its ledger line are
  * two steps, so a mismatch is read again briefly before it counts.

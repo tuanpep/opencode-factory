@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -89,6 +89,24 @@ test('session events become a readable log, a raw event file, and a session ID',
     assert.equal(out.session(), 'ses_test1')
     assert.deepEqual(seen, ['ses_test1'])
     assert.equal(formatSessionEvent({ type: 'step_start' }), undefined)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Windows session runner launches the npm CLI executable without a shell', { skip: process.platform !== 'win32' }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'factory npm '))
+  try {
+    const bin = join(dir, 'node_modules', '@opencode', 'cli', 'bin')
+    mkdirSync(bin, { recursive: true })
+    copyFileSync(process.execPath, join(bin, 'opencode.exe'))
+    writeFileSync(join(dir, 'opencode.cmd'), '@exit /b 42')
+    const runner = { ...parseRunner('opencode'), command: ['opencode', '--version'] }
+    const result = await spawnRunner(runner, {
+      prompt: 'p', promptFile: join(dir, 'p.md'), issue: 'app-a1', phase: 'review', directory: dir, agent: PHASE_AGENTS.review,
+      env: { SystemRoot: process.env.SystemRoot, Path: dir }, timeoutSeconds: 30, logPath: join(dir, 'run.log'),
+    })
+    assert.equal(result.exit, 0, result.error)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

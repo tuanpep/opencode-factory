@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Factory agents tie claims to the requested outcome and distinguish blocked work from proven results. Offline controls test whether the benchmark accepts shallow answers.
+- Projects can observe (`qualification: "shadow"`) or block (`"enforce"`) Beads bug handoffs without current station proof. The default is `"off"`. `factory stats` and Console Insights report check counts.
+
 ## 0.19.1
 
 ### Changed

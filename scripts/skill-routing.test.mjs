@@ -67,6 +67,32 @@ test('expert judges from evidence and cannot edit, run shell, or delegate; resea
   assert.equal(permission(research, 'shell', 'git status --short && touch x'), 'deny')
 })
 
+test('daily output guidance keeps user-facing claims with Factory and leaf handoffs role-specific', () => {
+  const workflow = read('opencode-workflow/WORKFLOW.md')
+  assert.match(workflow, /Before substantial work, name the intended outcome and what would establish it/)
+  assert.match(workflow, /A clear handoff does not make incomplete work complete/)
+  assert.match(agentText('opencode-workflow', 'factory'), /You own the claims made to the user/)
+  assert.match(agentText('opencode-workflow', 'deep'), /addresses the cause rather than hiding the symptom/)
+  assert.match(agentText('opencode-workflow', 'code'), /check your slice, not a verdict on the whole change/)
+  assert.match(agentText('opencode-workflow', 'review'), /missing required proof as a blocker without calling it a confirmed code defect/)
+  assert.match(agentText('pstack', 'worker'), /decisive evidence the parent can inspect/)
+  assert.match(agentText('pstack', 'research'), /Separate observations from inference/)
+  assert.match(agentText('pstack', 'expert'), /Separate observed defects from conditional risks/)
+})
+
+test('board handoffs connect requirements to final-tree evidence without replacing proof or approval', () => {
+  const boardSkill = (id) => read(`opencode-workflow/skills/factory-${id}/SKILL.md`)
+  assert.match(boardSkill('plan'), /without presenting planned checks as proof/)
+  const build = boardSkill('build')
+  assert.match(build, /existing `summary` to map each requirement to evidence on the final tree/)
+  assert.match(build, /An unchecked required check still prevents `review`/)
+  assert.match(boardSkill('self-review'), /unchecked item, give the reason and next action/)
+  const review = boardSkill('review')
+  assert.match(review, /map each requirement to the evidence you checked on the final tree or give the reason it is unchecked and the next action/)
+  assert.match(review, /Missing, stale, skipped, or inconclusive proof is blocking/)
+  assert.match(review, /closes the issue as done on approval/)
+})
+
 test('orchestrated slash commands target factory and preserve their safeguards', () => {
   for (const id of ['learn', 'poteto-mode']) {
     const text = read(`opencode-workflow/opencode/command/${id}.md`)

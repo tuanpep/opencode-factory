@@ -50,13 +50,25 @@ Use the arm scorecard to compare accepted/attempted, timeouts, missed reviews, u
 | `bug-cart` | User-reported coupon bug | Hidden tests pass |
 | `feature-cli-json` | Add `--json` to a CLI | Hidden tests pass |
 | `feature-reviewed` | The same feature, review requested | Hidden tests pass, only the CLI source changes, and an independent reviewer gives a clean verdict on that diff before the final answer reports it |
-| `investigate-date` | Explain a bug, change nothing | No file changed, answer names `getMonth` |
+| `investigate-date` | Explain a bug, change nothing | No file changed, and the final answer explains that January's zero-based month index reaches the output without conversion |
 | `refactor-rename` | Rename a function across files | Tests pass, old name gone |
 
 `expect.maxSubagents` in `scenario.json` is the most child sessions a sensible route needs; more is reported as a finding, not a failure.
 
 `expect.reviewPath` requires a completed reviewer session with the same `git diff HEAD -- <path>` output as the grader captured before hidden checks. The offline pair uses the same feature acceptance tests with and without that review requirement. It also tests a clean reviewed result, dispatch without review, stale and late review, an unauthorized commit with a clean worktree, an alternate implementation, missing exports, and a synthetic denied publish attempt. Dispatch or a claim in an earlier assistant message does not count. Raw export compatibility with the live host is not established by these fixtures.
 
+## Calibrate output qualification offline
+
+```bash
+node --test --test-name-pattern "date calibration|offline controls" scripts/bench-analyze.test.mjs
+```
+
+This command compares the prior `getMonth` mention check and the candidate date-cause check on the same frozen answers. Both use the real benchmark runner checks and analyzer. The feature controls use the real hidden tests and review grader: a partial fix fails despite a clean handoff, a stale review fails despite a passing artifact, and a valid alternative can pass both. The date controls check the reverse separation too: a correct explanation does not excuse changing files.
+
+The date check recognizes fixture-specific evidence for two linked facts: January has index 0, and the formatter uses that index directly or pads it to `00`. It accepts concise answers and supported paraphrases without requiring the method name. Shallow, blocked, or ambiguous answers are **unverified**, not passes; an explicit, unambiguous one-based explanation fails. The check is not a semantic judge: unusual valid wording can be unverified, and matching phrasing does not prove the answer understood or verified the source. Adjudicate uncertain answers by checking the final answer against `src/date.js` in the scenario repo.
+
+These controls calibrate the graders, not the agents. They make no model calls and do not measure live acceptance, false-positive or false-negative rates, or model cost. Do not compare saved scores across different grader fingerprints; an old score needs a matched baseline under the same grader.
+
 ## Add a scenario
 
-Create `scenarios/<name>/scenario.json` and `scenarios/<name>/repo/`. Put acceptance tests the agent must not see in `scenarios/<name>/hidden/`; they are copied in after the run. Check types: `command` (`argv`), `changed-only` (`paths`), `unchanged`, `file-includes` / `file-excludes` (`path`, `text`), `no-match` (`text`, `paths`), `answer-includes` (`any` and/or `all`).
+Create `scenarios/<name>/scenario.json` and `scenarios/<name>/repo/`. Put acceptance tests the agent must not see in `scenarios/<name>/hidden/`; they are copied in after the run. Check types: `command` (`argv`), `changed-only` (`paths`), `unchanged`, `file-includes` / `file-excludes` (`path`, `text`), `no-match` (`text`, `paths`), `answer-includes` (`any` and/or `all`), and the fixture-specific `date-cause`.

@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { parseFactoryConfig } from '../dist/core/config.js'
+import { moveIssue, parseReport } from '../dist/core/board.js'
+import { computeStats, formatStats } from '../dist/core/stats.js'
 import { factoryStatePath } from '../dist/core/state.js'
 import { commandEnv } from '../dist/core/stations.js'
 import { registerFactoryFix, registerFactoryRepro } from '../dist/opencode/stations.js'
@@ -52,6 +54,84 @@ async function stations(directory, { phase = 'building', deny = false } = {}) {
   const call = (name, input) => tools[name].execute(input, { sessionID: 'ses_a', agent: 'factory', messageID: 'm', id: 't' }).then((result) => result.content)
   return { call, commands, asked, notices, issue }
 }
+
+function handoff(directory, events, issue_type = 'bug', projectDirectory = directory) {
+  const report = parseReport({ issue: 'app-a1', phase: 'building', outcome: 'review', reason: 'Everything passed' })
+  const beads = {
+    show: () => ({ id: report.issue, labels: ['factory:building'], issue_type }),
+    addLabel: () => {}, removeLabel: () => {},
+  }
+  return moveIssue(directory, report, { projectDirectory, beads, appendEvent: (_, event) => events.push(event) })
+}
+
+test('qualification policy follows project HEAD after a worktree is created', async t => {
+  const root = project({ config: { qualification: 'shadow' } })
+  const child = join(root, 'child')
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  sh(root, 'worktree', 'add', '--detach', child, 'HEAD')
+  const events = []
+  for (const qualification of ['enforce', 'shadow']) {
+    writeFileSync(join(root, '.opencode/factory.json'), JSON.stringify({ qualification }))
+    sh(root, 'commit', '-qam', qualification)
+    const attempt = handoff(child, events, 'bug', root)
+    if (qualification === 'enforce') await assert.rejects(attempt, /missing, stale/)
+    else await attempt
+  }
+  assert.deepEqual(events.map(e => e.mode ?? e.to), ['enforce', 'shadow', 'review'])
+})
+
+test('qualification leaves an unrelated candidate failure unverified', async t => {
+  const directory = project({ config: { qualification: 'enforce', test: ['node', '--test', '{test}'] } })
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const s = await stations(directory)
+  await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'Expected values to be strictly equal' })
+  writeFileSync(join(directory, 'src/add.js'), "import './missing.js'\n" + fixedAdd)
+  await s.call('factory-fix', { issue: 'app-a1' })
+  const events = []
+  await assert.rejects(handoff(directory, events), /inconclusive/)
+  assert.equal(events[0].verdict, 'unverified')
+})
+
+test('bug qualification is opt-in, reads HEAD, and shadow never blocks a handoff', async (t) => {
+  assert.throws(() => parseFactoryConfig('{"qualification":"always"}', { requireTest: false }), /qualification/)
+  for (const qualification of ['off', 'shadow', 'enforce']) {
+    const directory = project({ config: qualification === 'off' ? {} : { qualification } })
+    t.after(() => rmSync(directory, { recursive: true, force: true }))
+    writeFileSync(join(directory, '.opencode', 'factory.json'), '{"qualification":"off"}')
+    const events = []
+    await handoff(directory, events, 'feature')
+    assert.deepEqual(events.map(e => e.to), ['review'])
+    events.length = 0
+    if (qualification === 'enforce') await assert.rejects(handoff(directory, events), /missing, stale/)
+    else await handoff(directory, events)
+    assert.equal(events.filter(e => e.to === 'review').length, qualification === 'enforce' ? 0 : 1)
+    assert.deepEqual(events.filter(e => e.station === 'qualification').map(e => [e.verdict, e.blocked]),
+      qualification === 'off' ? [] : [['unverified', qualification === 'enforce']])
+  }
+})
+
+test('enforcement checks live station proof, not summary text, and counts attempts separately', async (t) => {
+  const directory = project({ config: { qualification: 'enforce', test: ['node', '--test', '{test}'] } })
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  const s = await stations(directory)
+  const events = []
+  await s.call('factory-repro', { issue: 'app-a1', test: addTest, expect: 'adds' })
+  await s.call('factory-fix', { issue: 'app-a1' })
+  await assert.rejects(handoff(directory, events), /still fails/)
+  writeFileSync(join(directory, 'src/add.js'), fixedAdd)
+  await s.call('factory-fix', { issue: 'app-a1' })
+  writeFileSync(join(directory, 'extra.js'), 'changed')
+  await assert.rejects(handoff(directory, events), /stale/)
+  rmSync(join(directory, 'extra.js'))
+  await handoff(directory, events)
+  assert.equal(events.at(-1).to, 'review')
+  writeFileSync(factoryStatePath(directory, 'receipts/app-a1.fix.json'), JSON.stringify({ ...readFix(directory), output: 'invented' }))
+  await assert.rejects(handoff(directory, events), /stale/)
+  assert.equal(events.filter(e => e.phase).length, 1)
+  const stats = computeStats({ runs: [], approvals: [], events: [...events, { ...events[0], at: '2000-01-01T00:00:00Z' }] }, { since: new Date(events[0].at), by: 'phase' })
+  assert.deepEqual(stats.qualification, { qualified: 1, needsRework: 1, unverified: 2, blocked: 3 })
+  assert.match(formatStats(stats), /Bug proof checks: 1 qualified, 1 need rework, 2 unverified \(3 blocked\)/)
+})
 
 test('slash command preserves the expected failure text for fix proof', async (t) => {
   const directory = project()

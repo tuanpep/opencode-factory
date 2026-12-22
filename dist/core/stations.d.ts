@@ -66,5 +66,7 @@ export interface StationRun {
     overrides?: StationOverrides;
 }
 export declare function runRepro(directory: string, { session, input, signal, overrides }: StationRun): Promise<string>;
+/** Check the station's evidence at handoff, not the builder's description of it. */
+export declare function qualifyBugProof(directory: string, issue: string, config: FactoryConfig): "needsRework" | "qualified" | "unverified";
 export declare function runFix(directory: string, { session, input, signal, overrides }: StationRun): Promise<string>;
 export {};

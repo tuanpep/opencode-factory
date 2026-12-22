@@ -37,6 +37,15 @@
     "count": "{count, plural, one {# attempt} other {# attempts}}",
     "reworked": "Sent back"
   },
+  "qualification": {
+    "title": "Bug fix proof checks",
+    "scope": "Checks made on attempts to move from Building to Review.",
+    "qualified": "Qualified",
+    "needsRework": "Needs rework",
+    "unverified": "Unverified",
+    "count": "{count, number}",
+    "blockedDetail": "Of these checks, {blocked, number} blocked the move. Shadow checks count but never block."
+  },
   "lead": {
     "title": "Lead time and waiting for a person",
     "leadP50": "Lead time p50",

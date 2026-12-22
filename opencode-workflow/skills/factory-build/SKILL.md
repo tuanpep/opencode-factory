@@ -22,6 +22,8 @@ Say which of these are done and which remain. The issue, packet, and any reporte
 
 Read `.factory/plans/<issue>.md`. If it is missing, report `replan` with the reason "plan missing" and stop.
 
+Before implementing, identify the approved outcome and the evidence each requirement needs.
+
 If the issue came back from review, use the blockers in the epic's **Review rework** section or the `request-changes` event that returned this issue to building. Confirm each blocker against the code, fix the confirmed ones with tests, and explain each resolution or evidence-backed disagreement in the hand-off. Do not implement `followUps` or redo work the findings do not touch.
 
 ## 2. Implement
@@ -43,7 +45,7 @@ Run the plan's full set of checks on the final tree; every one passes. For a bug
 
 End the phase with one `factory_report_outcome` call, `phase: building`:
 
-- `review`: the change is ready for an independent review. Put the hand-off in `summary`: what changed, each check and its result, the receipt paths, and anything not run with the reason.
+- `review`: the change is ready for an independent review, not done. Use the existing `summary` to map each requirement to evidence on the final tree: the relevant change, exact check and result, and receipt path where applicable. For anything unchecked, give the reason and next action. An unchecked required check still prevents `review`; report the blocker rather than treating the summary as proof. Use the same mapping for progress when blocked. Keep it short.
 - `replan`: the plan was wrong.
 - `done` or `cancel`: only when nothing is left to build or the work is not worth doing. Both ask the person.
 

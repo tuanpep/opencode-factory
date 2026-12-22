@@ -66,6 +66,13 @@ export interface StatsGroup {
     };
 }
 export interface Stats {
+    /** Bug proof checks at handoff, not delivered issues. Blocked is a subset. */
+    qualification?: {
+        qualified: number;
+        needsRework: number;
+        unverified: number;
+        blocked: number;
+    };
     /** Observed process signals, not production deployment or inferred defect counts. */
     diagnostics?: {
         failures: Record<string, number>;

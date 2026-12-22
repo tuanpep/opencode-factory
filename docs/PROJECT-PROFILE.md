@@ -45,6 +45,7 @@ Use these to settle a design question before asking the user.
 7. **Core stays host-free.** `src/core/` imports nothing from OpenCode. Adapters in `src/opencode/` stay thin.
 8. **Few dependencies.** Runtime dependencies are `zod` and `jsonc-parser`. Adding one needs a reason in the commit.
 9. **Plain writing.** Docs, skills, and agent prompts use short, declarative sentences.
+10. **Qualify the outcome.** The result must advance the user's goal without making the recipient reconstruct the work. Check the artifact separately from the handoff. Calibrate new gates against bad work, valid alternatives and honest uncertainty before enabling them.
 
 ## Definition of done
 
@@ -81,6 +82,8 @@ Versioning: a minor bump for new features or a changed tool or CLI contract; a p
 | 8. Sandbox | An OS boundary around each phase run: bubblewrap on Linux first (optional `sandbox: "bwrap"`, 0.16.0). In 0.17.0: runs can move only their own branch ref, `test`, `integrate`, and `holdout` run under bwrap with no network, a `container` mode (Docker or Podman, not yet run against a real engine), and per-run resource `limits`. Next: provider-only network (of-gci.3). Design in `docs/SANDBOX.md` | In progress |
 
 ## Delivery reliability (v0.19.0)
+
+Output qualification is rolling out in stages. Offline controls and role-specific guidance come first. Bug proof at handoff is opt-in, with shadow counts in Insights before local enforcement. Compare active human effort and missed defects on matched work before expanding enforcement. Neither approval latency nor a passing benchmark measures recipient effort.
 
 The current changes add recovery records, scoped approval, isolated bug proof, worktree ownership checks, scheduler admission checks, bounded PR observation and offline grading controls. The serial integration queue remains the default. In the two-epic simulation, prioritizing waiting merges increased build wait at every tested capacity. Do not enable that policy or speculative merging without evidence from representative workloads. Live model replay, Windows and Linux integration coverage, and observed delivery outcomes remain release gates.
 

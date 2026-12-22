@@ -8,6 +8,7 @@ import { phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { git } from './git.js';
 import { writeJson } from './json.js';
+import { lastLedgerHashes } from './tamper.js';
 import { isTestFile } from './worktree.js';
 import { sandboxedRun } from './check-sandbox.js';
 import { spawnGroup } from './process.js';
@@ -180,6 +181,42 @@ function fingerprint(directory) {
         return `${name}\0${stat.mode & 0o111}\0${hash(readFileSync(path))}`;
     });
     return { candidate, diffHash: hash(JSON.stringify(files)) };
+}
+/** Check the station's evidence at handoff, not the builder's description of it. */
+export function qualifyBugProof(directory, issue, config) {
+    try {
+        const ledger = lastLedgerHashes(directory);
+        const receipt = (station) => {
+            const name = `receipts/${issue}.${station}.json`;
+            const bytes = readFileSync(factoryStatePath(directory, name));
+            if (ledger.get(name) !== hash(bytes))
+                throw new Error('Unrecorded receipt');
+            return JSON.parse(bytes.toString('utf8'));
+        };
+        const repro = ReproReceipt.parse(receipt('repro'));
+        const fix = receipt('fix');
+        if (!config.test || repro.issue !== issue || repro.verdict !== 'failing' || !repro.expect?.trim()
+            || !isRecord(fix) || fix.kind !== 'factory-fix-v1' || fix.issue !== issue || fix.base !== repro.base
+            || fix.test !== repro.test || fix.testHash !== repro.testHash || fix.expect !== repro.expect
+            || JSON.stringify(config.setup) !== JSON.stringify(repro.setup?.command)
+            || JSON.stringify(fill(config.test, repro.test)) !== JSON.stringify(repro.command)
+            || JSON.stringify(fix.command) !== JSON.stringify(repro.command))
+            return 'unverified';
+        const current = fingerprint(directory);
+        if (fix.candidate !== current.candidate || fix.diffHash !== current.diffHash)
+            return 'unverified';
+        if (fix.verdict === 'still-failing') {
+            return typeof fix.output === 'string' && fix.output.includes(repro.expect) ? 'needsRework' : 'unverified';
+        }
+        const proof = fix.reproof;
+        if (fix.verdict !== 'fixed' || fix.exit !== 0 || fix.timedOut !== false || !isRecord(proof)
+            || proof.withoutFix !== 'failed' || proof.signatureMatched !== true || proof.withFix !== 'passed')
+            return 'unverified';
+        return 'qualified';
+    }
+    catch {
+        return 'unverified';
+    }
 }
 function matchesCandidate(directory, expected) {
     try {

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
-import { appendFileSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { basename, dirname, extname, join, resolve } from 'node:path'
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isIssueID, readBeadsIssue } from './beads.ts'
 import { BOARD, phaseOf } from './board.ts'
@@ -417,12 +417,28 @@ export interface RunnerResult {
   activity?: RunActivity
 }
 
+// npm exposes a .cmd shim on Windows. Run the native CLI directly so prompts never pass through cmd.exe.
+function windowsOpenCode(env: NodeJS.ProcessEnv): string {
+  const dirs = (env.PATH ?? env.Path ?? '').split(';').map(dir => dir.replace(/^"(.*)"$/, '$1')).filter(isAbsolute)
+  for (const dir of dirs) {
+    const exe = join(dir, 'opencode.exe')
+    if (existsSync(exe)) return exe
+    if (!existsSync(join(dir, 'opencode.cmd'))) continue
+    const cli = join(dir, 'node_modules', '@opencode', 'cli', 'bin', 'opencode.exe')
+    if (existsSync(cli)) return cli
+  }
+  return 'opencode'
+}
+
 export async function spawnRunner(runner: Runner, { env, timeoutSeconds, logPath, eventsPath, onSession, onSpawn, activity, sandboxArgs, wrap, limitPrefix, ...slots }: RunnerInvocation): Promise<RunnerResult> {
   const native = runner.host === 'opencode'
   const live = native && activity ? createActivityWriter(activity.path, activity.run) : undefined
   const onEvent = live ? (event: unknown) => live.update((current, now) => applyRunEvent(current, event, now)) : undefined
   const events = native ? createSessionLog(logPath, eventsPath ?? logPath.replace(/\.log$/, '.events.jsonl'), onSession, onEvent) : undefined
   const command = fill(runner.command, slots)
+  if (native && process.platform === 'win32' && !wrap && !sandboxArgs && command[0] === 'opencode') {
+    command[0] = windowsOpenCode(env)
+  }
   const { exit, timedOut, error } = await spawnGroup(wrapLimits(limitPrefix, wrap ? wrap(command) : sandboxArgs ? wrapCommand(sandboxArgs, command) : command), {
     cwd: slots.directory,
     env,
@@ -570,8 +586,12 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     // The run reports through a socket Factory serves, not by writing state. If the socket cannot start, the run
     // falls back to direct writes and the tamper check below stays the only guard.
     try {
-      channel = await startRunChannel({ directory: workdir, run: id, issue: issueID, phase, role: PHASE_ROLES[phase], now })
+      channel = await startRunChannel({ directory: workdir, run: id, issue: issueID, phase, role: PHASE_ROLES[phase], now, move: { projectDirectory: directory } })
     } catch (error) {
+      if (workdir !== directory && phase === 'building' && issue.issue_type === 'bug'
+        && config.qualification !== readFactoryConfig(workdir, { requireTest: false }).qualification) {
+        throw new Error(`Cannot apply project qualification policy without a state channel: ${errorMessage(error)}`)
+      }
       appendFileSync(logPath, `factory: no state channel for this run (${errorMessage(error)}); it will write state directly.\n`)
     }
     const runEnv: NodeJS.ProcessEnv = {

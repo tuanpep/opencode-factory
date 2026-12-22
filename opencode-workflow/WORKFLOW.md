@@ -4,7 +4,7 @@
 
 ## Daily loop
 
-1. **Understand.** When the request names the file and the change, read those files and edit them in this response. Read project `AGENTS.md` or `docs/agent-progress.md` only when the home is unknown or the request cites them.
+1. **Understand.** Before substantial work, name the intended outcome and what would establish it. For small work, the request and a deciding check can be enough. When the request names the file and the change, read those files and edit them in this response. Read project `AGENTS.md` or `docs/agent-progress.md` only when the home is unknown or the request cites them.
 2. **Implement.** Smallest change in the existing home. Plan only when the approach is uncertain. Do not run a command whose only question is whether the requested text is already absent.
 3. **Verify and Replay.** Use the narrowest trusted check. To demonstrate a fix, run the same check before and after the change: it must fail for the reported reason, then pass. A baseline pass or setup failure is inconclusive; a candidate that still reproduces the bug is not fixed. Run each check once; rerun only if relevant files changed since. While iterating, run only the focused check; run the full suite, linters, and other repository-wide checks once, on the final diff. Run browser and other timing-sensitive tests alone, never in parallel with other checks. When a check already fails for an unrelated reason, note it once and do not rerun it. Use finite shell timeouts. The next model call after that check reports the result.
 4. **Review.** For a large or risky change, Factory dispatches `@review` on the diff and the proof: one review, one batch of fixes, one recheck.
@@ -18,6 +18,8 @@ Every model call resends the whole context, so calls cost more than commands. Is
 When the owning module is not obvious, follow **principle-extend-the-existing-home**. A new project, package, or top-level module has no home yet. Stop. Run `/architect` and write no module files until that skill has written its Practice section.
 
 ## Compact evidence
+
+Before handing off, check that the work serves the requested purpose, is correct to the extent claimed, has evidence for that claim, stays proportionate, and is usable by the recipient. Fix material gaps within scope or say what remains unchecked, why, and what would resolve it. A clear handoff does not make incomplete work complete. Use the checks already required by the route; this is not a separate phase or report.
 
 For a task that explicitly requests **compact evidence mode**, prefer brief tool outputs and child handoffs while retaining full local evidence artifacts, redacted when needed. Report the exact check and exit status or timeout, the failing test and relevant lines where applicable, the scope and uncertainty, and the evidence path. Give the reviewer access to the actual diff and evidence; summaries do not replace proof. This opt-in applies only to that task and does not globally truncate output.
 

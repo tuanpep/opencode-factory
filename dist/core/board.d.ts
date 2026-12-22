@@ -20,6 +20,8 @@ export type Approver = (report: Report) => Promise<'approved' | 'pending'>;
 /** The ship step for single issues, loaded only when one moves: tests pass fakes for `gh` and `git`. */
 export type ShipOptions = import('./single.ts').SingleDeps;
 export interface MoveOptions {
+    /** Parent checkout for policy; receipts and test commands belong to the run checkout. */
+    projectDirectory?: string;
     ship?: ShipOptions | undefined;
     approve?: Approver | undefined;
     beads?: Partial<BeadsClient> | undefined;

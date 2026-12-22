@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pendingApprovals, requestApproval, settleApproval } from './approvals.js';
 import { isIssueID, realBeads } from './beads.js';
+import { readFactoryConfig } from './config.js';
 import { appendFactoryEvent } from './state.js';
 import { INJECTION_LABEL, issueInjectionFlags } from './untrusted.js';
 import { errorMessage, isRecord, } from './types.js';
@@ -149,6 +150,22 @@ export async function moveIssue(directory, input, options = {}) {
     const current = currentPhase(issue.labels);
     if (!current || current.phase !== report.phase) {
         throw new Error(`${report.issue} is in phase ${current?.phase ?? 'none'}, not ${report.phase}. Report an outcome for its current phase; nothing changed.`);
+    }
+    if (issue.issue_type === 'bug' && report.phase === 'building' && report.outcome === 'review') {
+        const project = options.projectDirectory ?? directory;
+        const policy = readFactoryConfig(project, { requireTest: false });
+        const mode = policy.qualification;
+        if (mode !== 'off') {
+            const { qualifyBugProof } = await import('./stations.js');
+            const config = project === directory ? policy : readFactoryConfig(directory, { requireTest: false });
+            const verdict = qualifyBugProof(directory, report.issue, config);
+            const blocked = mode === 'enforce' && verdict !== 'qualified';
+            // This observation is not a phase outcome, even when it stops the handoff.
+            appendEvent(directory, { at: now().toISOString(), issue: report.issue, ...actorFields(actor),
+                station: 'qualification', mode, verdict, blocked });
+            if (blocked)
+                throw new Error(`Bug proof ${verdict === 'needsRework' ? 'still fails' : 'is missing, stale or inconclusive'}. Check the repro and rerun factory-fix on this candidate before requesting review.`);
+        }
     }
     if (report.approve && !actor.approvedBy) {
         // A single issue that ships: the plan the person approves says that approving covers shipping it.

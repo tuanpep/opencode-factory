@@ -355,6 +355,35 @@ function AttemptsPanel({ stats }: { stats: StatsResponse }) {
   );
 }
 
+function QualificationPanel({
+  counts,
+}: {
+  counts: NonNullable<StatsResponse["qualification"]>;
+}) {
+  const t = useTranslations("Insights");
+  const outcomes = ["qualified", "needsRework", "unverified"] as const;
+  return (
+    <Panel id="qualification" title={t("qualification.title")}>
+      <Text size="xs" c="dimmed">
+        {t("qualification.scope")}
+      </Text>
+      <Group gap="xl" wrap="wrap">
+        {outcomes.map((key) => (
+          <Figure
+            key={key}
+            label={t(`qualification.${key}`)}
+            value={t("qualification.count", { count: counts[key] })}
+            testId={`qualification-${key}`}
+          />
+        ))}
+      </Group>
+      <Text size="xs" c="dimmed">
+        {t("qualification.blockedDetail", { blocked: counts.blocked })}
+      </Text>
+    </Panel>
+  );
+}
+
 function LeadPanel({ stats }: { stats: StatsResponse }) {
   const t = useTranslations("Insights");
   const { leadTime, humanWait } = stats;
@@ -503,7 +532,19 @@ export function InsightsPanels({
   byDay: StatsResponse;
 }) {
   const t = useTranslations("Insights");
-  if (isEmptyRange(byPhase)) return <Empty>{t("empty")}</Empty>;
+  const proof = byPhase.qualification && (
+    <QualificationPanel counts={byPhase.qualification} />
+  );
+  if (isEmptyRange(byPhase)) {
+    const empty = <Empty>{t("empty")}</Empty>;
+    if (!proof) return empty;
+    return (
+      <Stack gap="md">
+        {proof}
+        {empty}
+      </Stack>
+    );
+  }
   return (
     <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="md">
       <CostPanel byDay={byDay} byPhase={byPhase} />
@@ -513,6 +554,7 @@ export function InsightsPanels({
       <LeadPanel stats={byPhase} />
       <GatesPanel stats={byPhase} />
       <ToolsPanel stats={byPhase} />
+      {proof}
     </SimpleGrid>
   );
 }

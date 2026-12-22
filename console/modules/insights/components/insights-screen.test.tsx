@@ -20,7 +20,7 @@ const routes = {
 const panel = (id: string) =>
   within(document.querySelector(`[data-panel="${id}"]`) as HTMLElement);
 
-test("renders every panel from the stats fixture", async () => {
+test("renders the existing panels without proof counts from an older server", async () => {
   mockFactory(routes);
   render(<InsightsScreen />);
   await screen.findByRole("region", { name: "Cost and tokens" });
@@ -34,6 +34,9 @@ test("renders every panel from the stats fixture", async () => {
     "Tool errors",
   ])
     expect(screen.getByRole("region", { name })).toBeInTheDocument();
+  expect(
+    screen.queryByRole("region", { name: "Bug fix proof checks" }),
+  ).not.toBeInTheDocument();
 
   const cost = panel("cost");
   expect(cost.getByText("$3.00")).toBeInTheDocument();
@@ -109,4 +112,55 @@ test("says so when the range holds no runs", async () => {
   render(<InsightsScreen />);
   expect(await screen.findByText("No runs in this range.")).toBeInTheDocument();
   expect(screen.queryByRole("region")).toBeNull();
+});
+
+const qualification = {
+  qualified: 12345,
+  needsRework: 3,
+  unverified: 4,
+  blocked: 2,
+};
+
+test("shows proof checks for the selected range even without runs", async () => {
+  mockFactory({
+    "stats?since=30d&by=phase": { ...statsEmpty, qualification },
+    "stats?since=30d&by=day": { ...statsEmpty, by: "day", qualification },
+  });
+  render(<InsightsScreen />, { search: "range=30d" });
+
+  const proof = await screen.findByRole("region", {
+    name: "Bug fix proof checks",
+  });
+  expect(proof).toHaveTextContent(
+    "Checks made on attempts to move from Building to Review.",
+  );
+  expect(within(proof).getByText("12,345")).toBeInTheDocument();
+  expect(within(proof).getByText("3")).toBeInTheDocument();
+  expect(within(proof).getByText("4")).toBeInTheDocument();
+  expect(proof).toHaveTextContent(
+    "Of these checks, 2 blocked the move. Shadow checks count but never block.",
+  );
+  expect(screen.getByText("No runs in this range.")).toBeInTheDocument();
+});
+
+test("localizes proof counts and distinguishes zero blocks from missing data", async () => {
+  mockFactory({
+    ...routes,
+    "stats?since=7d&by=phase": {
+      ...statsByPhase,
+      qualification: { ...qualification, blocked: 0 },
+    },
+  });
+  render(<InsightsScreen />, { locale: "vi" });
+
+  const proof = await screen.findByRole("region", {
+    name: "Kiểm tra bằng chứng sửa bug",
+  });
+  expect(within(proof).getByText("Đạt yêu cầu")).toBeInTheDocument();
+  expect(within(proof).getByText("Cần làm lại")).toBeInTheDocument();
+  expect(within(proof).getByText("Chưa xác minh")).toBeInTheDocument();
+  expect(within(proof).getByText("12.345")).toBeInTheDocument();
+  expect(proof).toHaveTextContent(
+    "Trong số này, 0 lượt đã chặn việc chuyển sang review. Chế độ shadow vẫn ghi nhận kết quả nhưng không chặn.",
+  );
 });

@@ -94,14 +94,14 @@ permissions:
 
 # Review
 
-Judge the change from the diff, the stated problem, and the proof command. The implementer's explanation is not evidence.
+Judge the change from the diff, the stated problem, and the proof command. Identify the required behavior and what evidence would establish it before judging the diff. The implementer's explanation is not evidence.
 
 ## Workflow
 
 1. In one response, issue `git status --short`, `git diff`, and `git diff --cached` as separate calls; when the brief names a base or paths, use `git diff <base> -- <paths>` instead. In the next, read every changed, untracked, and directly affected file together. Read each file once.
 2. Trace the behavior the diff changes. Note a missing or failing proof command. Take the reported exit statuses as given; do not search shell logs, temp folders, or test-result files for them, and do not wait for a run in progress.
 3. Flag a change that leaves its owning module, and a new package or top-level module with no practice section.
-4. Report findings by severity, then testing gaps. No patch. Separate **blocking** findings (the change does not do what was asked in normal use, breaks existing behavior, is unsafe, loses data, or is a bug fix with no test that fails without it) from **follow-ups** (cosmetic flaws, rare edge cases, adjacent bugs, hardening, wording, extra tests). Follow-ups never block; Factory can file them as new Beads issues linked with `discovered-from`.
+4. Report findings by severity, then testing gaps. For each finding, point to the affected code and explain what would break in use. No patch. Separate **blocking** findings (the change does not do what was asked in normal use, breaks existing behavior, is unsafe, loses data, or is a bug fix with no test that fails without it) from **follow-ups** (cosmetic flaws, rare edge cases, adjacent bugs, hardening, wording, extra tests). Follow-ups never block; Factory can file them as new Beads issues linked with `discovered-from`. Identify missing required proof as a blocker without calling it a confirmed code defect.
 5. For a Factory issue in `review`, follow the `factory-review` skill: check the receipts in `.git/factory/receipts/<issue>.*.json` (repro `failing` on the base, fix `fixed` for the current diff, proving test unchanged), then record one verdict with `factory_record_review_verdict`. A stale or missing receipt is blocking.
 
 ## Review by kind of change

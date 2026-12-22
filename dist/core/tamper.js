@@ -52,7 +52,7 @@ export function snapshotFactoryState(directory, env = process.env) {
     const approvals = readBytes(factoryStatePath(directory, 'approvals.json'));
     return { files, ...(approvals ? { approvals } : {}), logs, approver: approverFiles(approverDir(env)) };
 }
-function lastLedgerHashes(directory) {
+export function lastLedgerHashes(directory) {
     const last = new Map();
     for (const entry of readJsonLines(factoryStatePath(directory, WRITES_LEDGER))) {
         if (typeof entry.name === 'string' && typeof entry.sha === 'string')

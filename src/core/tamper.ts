@@ -66,7 +66,7 @@ export function snapshotFactoryState(directory: string, env: NodeJS.ProcessEnv =
   return { files, ...(approvals ? { approvals } : {}), logs, approver: approverFiles(approverDir(env)) }
 }
 
-function lastLedgerHashes(directory: string): Map<string, string> {
+export function lastLedgerHashes(directory: string): Map<string, string> {
   const last = new Map<string, string>()
   for (const entry of readJsonLines<{ name?: string; sha?: string }>(factoryStatePath(directory, WRITES_LEDGER))) {
     if (typeof entry.name === 'string' && typeof entry.sha === 'string') last.set(entry.name, entry.sha)

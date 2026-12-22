@@ -37,6 +37,15 @@
     "count": "{count} lần thử",
     "reworked": "Bị trả về"
   },
+  "qualification": {
+    "title": "Kiểm tra bằng chứng sửa bug",
+    "scope": "Chỉ tính các lượt kiểm tra khi issue được đề xuất chuyển từ building sang review.",
+    "qualified": "Đạt yêu cầu",
+    "needsRework": "Cần làm lại",
+    "unverified": "Chưa xác minh",
+    "count": "{count, number}",
+    "blockedDetail": "Trong số này, {blocked, number} lượt đã chặn việc chuyển sang review. Chế độ shadow vẫn ghi nhận kết quả nhưng không chặn."
+  },
   "lead": {
     "title": "Thời gian hoàn thành và chờ người",
     "leadP50": "Thời gian hoàn thành p50",

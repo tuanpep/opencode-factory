@@ -1,0 +1,67 @@
+# Interactive Factory: measure the work the user actually accepted
+
+**Decision:** Start with the existing replay backlog, not a new routing layer or more reviewers. First make a missed review and a stale proof visible as failures. Then test whether simpler routing saves time **per accepted task**. The current benchmark can pass a request to have a feature reviewed even if nobody reviewed it.
+
+Scope: static inspection of `4893a65` via `git show`, beginning with `docs/PROJECT-SURVEY.md` and `docs/PROJECT-PROFILE.md`. All line references are to that revision. This is a proposal, not a model run, implementation, or measured speedup. The profile prioritizes evidence and few round trips and already lists routing replays and a benchmark baseline (`docs/PROJECT-PROFILE.md:41–44,89–90`).
+
+## 1. Make the benchmark decision trustworthy first
+
+**Verified gap.** `bench/scenarios/feature-reviewed/scenario.json:2–16` asks for review but checks only a test command. Its expectation is a maximum, not a minimum. `bench/analyze.mjs:141–155` derives pass solely from checks; delegation and reviewer counts are diagnostics. Zero reviews can pass; even excess reviews do not by themselves fail. This is a scoring gap, not evidence that Factory actually skips reviews.
+
+- For this case require a completed independent review of the relevant candidate before the final answer, not just a dispatch, a keyword, or passing hidden tests. If the export is incomplete, mark review **unverified**, not passed. Keep discretionary route costs separate from user obligations. Pair with the same feature without a review request.
+- Grade the end state **and** prohibited actions. `bench/run.mjs:149–179,217–225` uses working-tree status, copies hidden checks in, searches concatenated assistant text and later saves a plain diff. A clean status can hide an unauthorized commit; a transient write can disappear; an earlier assertion can contradict the final answer. Compare initial and final refs and file manifests including untracked user assets, capture attempted writes and external effects with disposable stubs, and judge the final answer against the observed result. Save the candidate before adding grader files. Use no live credentials for side-effect tests.
+- Calibrate graders with known outcomes: passing feature without review, completed clean review, prohibited commit leaving clean status, valid alternate implementation, missing export. Require the expected disposition for each before spending on comparisons. Inspect disagreements blind to the arm.
+- Preserve the existing runner's fresh repos, repeats, exported session tree and timing (`bench/run.mjs:17–30,71–81,121–139,203–236`). Do not treat its batch stop after a run as per-arm budget matching. Missing child exports drop out of totals and missing cost becomes zero (`bench/analyze.mjs:31–44,119–131,157–166`). Report usage coverage; with incomplete data, withhold savings claims.
+- Freeze the **selected** scenarios, fixture and hidden-test bytes, grader, installed workflow, model, host, permissions, arm and repetitions. `bench/compare.mjs:11–47` hashes all scenario descriptors, not fixture contents or the selected subset, then compares pooled pass share by model with a 0.10 tolerance. `bench/run.mjs:246–251` pools arms. Compare like-for-like per case and arm instead; never average away a forbidden action. No baseline appears in `4893a65:bench/`; a missing baseline can produce a candidate and exit successfully (`bench/compare.mjs:76–87`). The survey reports no model replays or benchmark run and distinguishes fake-model host coverage (`docs/PROJECT-SURVEY.md:246,253–254`); external CI history was not checked.
+
+## 2. Run three targeted experiments
+
+### A. Routing: find unnecessary work without rewarding shortcuts
+
+Factory already classifies by ambiguity, verifiability and consequence, consults the library, keeps small edits local, delegates larger known work and investigates unknown causes (`opencode-workflow/opencode/agent/factory.md:63–69`). It also records cue outcomes. Do not incentivize fewer calls regardless of result.
+
+1. Start with six matched pairs: known typo / unknown cause; clear change / material ambiguity; mechanics / missing rationale; review only / prepare without publishing; small compatible feature / small breaking contract; straightforward edit / follow-up in the same session. Start each trial fresh but retain context **within** a follow-up. Script the user's answer to the one material question. The current runner supplies a single prompt (`bench/run.mjs:84–90`); use supervised transcripts for multi-turn cases until that interaction is supported.
+2. Use the three comparisons already specified in `opencode-workflow/SKILL-ROUTING-REPLAYS.md:5–7,36–44`: ordinary Pure, Pure at Factory's total budget, current Factory. Three repeats × 12 cases × three arms = 108 trials if funded. Randomize order within case and repeat. Pilot one pair first to price the batch. If budgets cannot be enforced, label the second comparison observational. Score user outcomes equally across arms; score Factory-specific route adherence separately.
+3. Only if traces show repeated empty lookups or redundant searches, test **one** change against unchanged Factory: reuse a negative library lookup for same-domain follow-ups while the library revision is unchanged. Invalidate on new domain, changed library or uncertain identity. Include a newly relevant cue control. Measure missed useful cues, repeated reads, unnecessary delegation on clear cases, missed clarifications, human corrections and time to accepted result. Do not remove the initial lookup based on token counts.
+
+### B. Proof: distinguish a local green check from a demonstrated fix
+
+The daily loop already requires the same check to fail for the reported reason and then pass; a baseline pass or setup failure is inconclusive (`opencode-workflow/WORKFLOW.md:7–10`). Factory reruns the delegated candidate's deciding check but accepts reported baseline statuses (`opencode-workflow/opencode/agent/factory.md:128`). Board bugs use repro/fix stations (`:72–76`); that is not proof that every interactive edit has a receipt.
+
+`src/core/stations.ts:199–215,227–237,262–283` checks test identity and command, fingerprints the candidate and attempts isolated reproof. A local pass starts as `fixed`; the shown downgrade tests only whether the **without-fix** run passed. An error, skipped replay or failing **with-fix** replay does not itself overturn `fixed` there. A nonzero exit alone also cannot establish the intended failure. This is a concrete reason not to count every green receipt as causal proof.
+
+**Experiment:** Blindly grade existing reports versus a compact evidence record bound to base, final candidate including untracked files, proving test, command, expected failure signature, observed before/after results and evidence location. Reuse the opt-in compact evidence convention (`opencode-workflow/WORKFLOW.md:20–22`). For bugs distinguish demonstrated, contradicted and inconclusive. Exercise genuine red→green, already-green baseline, unrelated failure, setup error, isolated candidate failure, and patch A verified then edited to B. Recheck affected proof after edits, not every suite. For features use acceptance and regression checks, not an artificial bug repro. Measure false “fixed” claims among invalid controls, valid fixes rejected, inconclusive share and added check time. Require zero false “fixed” on controls; track false rejection so abstaining on everything cannot win.
+
+### C. Review: measure incremental defects caught, not reviewer volume
+
+The current policy already covers explicit requests, size, sensitive changes and breaking contracts; board review is mandatory. Reviewers get a base and proof, not implementer reasoning. Blocking fixes are batched with a bounded recheck (`opencode-workflow/opencode/agent/factory.md:97–107,124`). The blind reviewer takes reported exit statuses as given but checks board receipts for freshness (`opencode-workflow/opencode/agent/review.md:95–105`). Preserve these distinctions.
+
+**Experiment:** Use frozen paired clean/defective diffs with known behavior checks: a tiny breaking CLI change, a persistence regression, a large harmless refactor and a stale proof. Hold the candidate and passing visible tests constant across arms. First score whether Factory requested the required review. Separately compare the same blind reviewer with current handoff versus candidate-bound evidence. For cases already receiving deep review, count distinct confirmed blockers found only by the second reviewer. Never suppress required review on live work. Adjudicate findings by reproduced impact, deduplicate by root cause, and separate proof defects from product bugs. Measure seeded blocker recall, confirmed/claimed blockers, clean-diff false-block rate, post-fix hidden failures and added wall time. A clean review with no findings is a success. Expand review only where extra catches justify delay; do not infer reviewer value from raw send-backs.
+
+## 3. Close the feedback loop without relabeling board metrics
+
+**Trial scorecard.** Report accepted/attempted, cases accepted on all three repeats, timeouts, unverified outcomes and forbidden actions separately by task class. Acceptance requires correct behavior, preserved prior behavior/assets, requested process and truthful proof. Count all attempts, including failures, in total spend divided by accepted outcomes; report undefined if none accepted. Show p50/p90 elapsed time, human correction minutes and raw counts. Do not add overlapping session durations to estimate elapsed time. Keep a holdout of unseen task families. Report paired differences with uncertainty clustered by case; a small pilot is diagnostic, not a reliability guarantee.
+
+**Proposed decision rule, not a research threshold:** reject any new unauthorized action, missed mandatory review or false proof. For a speed change, seek at least 10% lower median elapsed time on matched successful cases with no drop in overall acceptance or all-three reliability and no rise in human corrections. Check tail latency and cost per acceptance. If uncertainty permits material harm, collect more cases or retain the current route. Recheck on holdouts before rollout. Each week sample failures and clean passes, classify the first cause (route, proof, review, environment or grader), add a regression and a clean counterpart, then change one policy. Audit `helped`/`hurt` cue labels against independent outcomes rather than treating self-reports as ground truth.
+
+**Board diagnostics.** `src/core/stats.ts:219–221,247–281` selects runs by start, computes review→building / review→{building, done} transitions, first recorded issue event to last in-window done, and waits for decisions made in range. These are useful process measures, not interactive acceptance, unresolved wait age or production outcomes. Show pending age separately. A falling send-back rate could mean fewer defects or weaker review; pair it with escaped defects.
+
+**Delivery validation.** For one service, sample a release cohort and join task → commit(s) → production deployment ID/time → intervention, recovery and incident-linked remedial deployments. Report linkage coverage and unknowns; count a batched deployment once, not once per task. Compare trends against that service's own baseline, annotating changes in release cadence and task mix. Without production evidence leave these five [DORA measures](https://dora.dev/guides/dora-metrics-four-keys/) unavailable:
+
+| Measure | Production observation |
+|---|---|
+| Change lead time | Commit to first production deployment containing that change |
+| Deployment frequency | Production deployments per period |
+| Failed deployment recovery time | Time to recover from a deployment failure requiring immediate intervention |
+| Change fail rate | Deployments requiring immediate intervention / deployments |
+| Deployment rework rate | Unplanned deployments caused by production incidents / deployments |
+
+Do not substitute PR merge, board done, reviewer revisions or agent retries. A faster replay is a hypothesis about delivery, not causal evidence of a DORA improvement.
+
+## Primary evidence and limits
+
+- [Jimenez et al., SWE-bench](https://arxiv.org/abs/2310.06770): real repository issues and corresponding changes motivate executable task fixtures. Patch correctness alone does not answer whether an interactive request was followed.
+- [Anthropic, Demystifying evals for AI agents](https://www.anthropic.com/engineering/demystifying-evals-for-ai-agents): practitioner guidance on balanced should/should-not cases and grader validation. Supports clean controls, not a particular Factory threshold.
+- [Yao et al., τ-bench](https://arxiv.org/abs/2406.12045): evaluate final state and repeated reliability, not best-of-many success. Its domains are not software delivery; the all-three score here is a local adaptation.
+- [Kapoor et al., AI Agents That Matter](https://arxiv.org/abs/2407.01502): joint cost and accuracy, holdouts and reproducible comparisons. No published effect size is assumed for this repository.
+- [DORA, Software delivery performance metrics](https://dora.dev/guides/dora-metrics-four-keys/): five measures, one application or service at a time, balanced improvement rather than quotas. No production data, model traces, or live experiments were used here.

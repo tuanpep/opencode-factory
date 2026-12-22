@@ -77,6 +77,7 @@ export interface FactoryConfig {
    * cancel outcomes, guarded or out-of-claim changes, replans). The integrate check still gates every merge.
    */
   autoApprove: boolean
+  qualification: 'off' | 'shadow' | 'enforce'
   /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
   sandbox: SandboxConfig
   /** Memory, CPU, and process caps for each run (of-gci.4). Absent entries are not limited. */
@@ -271,6 +272,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     maxReviewRounds: integer(path, 'maxReviewRounds', 1, 10, 2),
     stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
     autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
+    qualification: orDefault(z.enum(['off', 'shadow', 'enforce'], { error: `${path} qualification must be off, shadow or enforce.` }), 'off'),
     guardedPaths: orDefault(
       z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }),
       DEFAULT_GUARDED_PATHS,

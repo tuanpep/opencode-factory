@@ -3,11 +3,14 @@
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
 - Surveyed at: v0.19.0 (2026-12-21)
+- Windows runner update (2026-12-22): `src/core/runner.ts` resolves the native OpenCode executable from PATH or the global npm shim directory for local sessions. `scripts/factory-session-runner.test.mjs` covers the npm layout without a command shell.
 - Release check: `npm run check`. Platform-specific and opt-in tests may be skipped. The previous snapshot tested OpenCode 2.4.6 and 2.6.4 and passed `npm run console:check` and `npm run console:build`.
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
 ## Changes in v0.19.1
+
+Unreleased: role-specific output qualification and offline controls distinguish evidence from unsupported claims. `src/core/board.ts` checks Beads bugs at building → review when committed `qualification` is `shadow` or `enforce` (default `off`). `qualifyBugProof` in `stations.ts` checks ledger-backed receipts against the candidate. A `station: qualification` event records mode, verdict and blocked flag without reporting a phase outcome. `stats.ts` exposes optional `qualification` counts (`qualified`, `needsRework`, `unverified`, `blocked`) to the CLI, `/api/v1/stats` and Console Insights. These are proof attempts, not judgments of the complete deliverable.
 
 The bundled `deep` subagent is a trial route for bounded repairs with an uncertain cause. The `/deep` command remains on Factory. `expert` has read-only inspection permissions. See `docs/SKILL-ROUTING-REPLAYS.md`, `scripts/skill-routing.test.mjs`, and the `uncertain-stock` benchmark for the routing and proof checks.
 
@@ -200,7 +203,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `factory-slots.test.mjs` | 17 | Run-slot pool: limit, stale holders, `maxRuns` and its environment override, daemon gating, `slotUsage` with a stale holder, `collectCapacity`, the daemon pid file; integrate waits for a free slot and then proceeds; `limits` parsing, container flags, the `systemd-run` prefix, `prlimit` fallback, probe, check wrapping, `runPhase` wiring and refusal; the opt-in `FACTORY_TEST_LIMITS=1` runaway-runner kill |
 | `factory-harness.test.mjs` | 10 | Harness library core (suspension, forget) and OpenCode tools |
 | `factory-harness-cli.test.mjs` | 7 | The compiled CLI against a temporary repository: `harness-propose`, `harness-probe` (`--no-outcome`), `harness-compose` (`--edit` parsing and the Harness² rules), `harness-approve` refusal without a terminal, `lesson`, `library` (suspended entries), `library-forget`, `library-reuse`, each with an error case |
-| `factory-repro.test.mjs` | 10 | Repro and fix stations, receipts, the fix re-proof (real fix, a test that passes without the source change is `unproven`, test-only change skipped) |
+| `factory-repro.test.mjs` | 21 | Repro and fix stations, isolated reproof, qualification modes, linked checkout policy, unrelated failures, current and stale candidates, altered receipts and stats |
 | `factory-humanless.test.mjs` | 8 | Full auto without a person: transient attempt counting and retry delay, the passing-failure filter, orphaned run recovery (record once, kill the runner group only when `isRunnerOf` confirms it), transient runs riding past `maxAttempts`, and a self-clearing hold |
 | `factory-audit.test.mjs` | 4 | Hash chain: `factory audit` names an edited middle line and exits 1, an unchained legacy log then chains from genesis, a long last line and a torn tail, and four processes appending in parallel keep a valid chain |
 | `factory-channel.test.mjs` | 4 | State channel: an honest run reports through the channel, the CLI inside a run reports through it, a wrong token, another issue, a wrong phase, no approve endpoint and bad bodies are refused with no state moved, the socket is removed after the run, oversize body |
