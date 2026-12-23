@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../dist/core/harness.js'
-import { registerFactoryHarness } from '../dist/opencode/harness.js'
+import { libraryNote, registerFactoryHarness } from '../dist/opencode/harness.js'
 
 function checkout() {
   const directory = mkdtempSync(join(tmpdir(), 'factory-harness-'))
@@ -200,4 +200,45 @@ test('forgetEntry moves the entry to .retired, logs the reason, and drops it fro
   assert.match(readFileSync(join(root, '.retired', 'RETIRED.md'), 'utf8'), /`cue` retired by person: it misled two tasks/)
   assert.doesNotMatch(readLibraryIndex(directory, 'known-home'), /when verify is skipped/)
   rmSync(directory, { recursive: true, force: true })
+})
+
+test('the library note names only domains with entries that still load, and is absent when the library cannot be read', async () => {
+  const directory = checkout()
+  const ctx = { session: { get: async () => ({ id: 's', location: { directory } }) } }
+  assert.equal(await libraryNote(ctx, 's'), 'Harness library: empty.')
+  stageLesson(directory, { id: 'cue', domain: 'known-home', ...experience, expected: 'verify skipped', observed: 'verify ran' })
+  assert.equal(await libraryNote(ctx, 's'), 'Harness library: empty.', 'a staged lesson does not load yet')
+  applyStaged(directory, 'cue')
+  assert.equal(await libraryNote(ctx, 's'), 'Harness library: entries in known-home.')
+  for (const task of ['one', 'two', 'three']) recordReuse(directory, { domain: 'known-home', task, entry: 'cue', note: 'matched', outcome: 'hurt' })
+  assert.equal(await libraryNote(ctx, 's'), 'Harness library: empty.', 'a suspended entry does not load')
+  rmSync(join(directory, '.factory'), { recursive: true, force: true })
+  writeFileSync(join(directory, '.factory'), 'not a folder')
+  assert.equal(await libraryNote(ctx, 's'), undefined, 'the agent falls back to factory_library_read')
+  assert.equal(await libraryNote(ctx, undefined), undefined)
+  assert.equal(await libraryNote({ session: { get: async () => { throw new Error('gone') } } }, 's'), undefined)
+  rmSync(directory, { recursive: true, force: true })
+})
+
+test('only the factory agent receives the library note', async () => {
+  const directory = checkout()
+  const config = mkdtempSync(join(tmpdir(), 'factory-harness-config-'))
+  const original = process.env.OPENCODE_CONFIG_DIR
+  try {
+    process.env.OPENCODE_CONFIG_DIR = config
+    const { default: plugin } = await import('../dist/index.js')
+    let hook
+    const registry = { transform: async () => {} }
+    await plugin.setup({ options: {}, agent: registry, command: registry, tool: registry, session: { hook: async (_name, fn) => { hook = fn }, get: async () => ({ id: 's', location: { directory } }) } })
+    for (const [agent, expected] of [['factory', 1], ['code', 0], ['review', 0], ['worker', 0]]) {
+      const event = { agent, sessionID: 's', system: [] }
+      await hook(event)
+      assert.equal(event.system.filter((part) => part.text.startsWith('Harness library:')).length, expected, agent)
+    }
+  } finally {
+    if (original === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = original
+    rmSync(config, { recursive: true, force: true })
+    rmSync(directory, { recursive: true, force: true })
+  }
 })

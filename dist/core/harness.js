@@ -404,6 +404,10 @@ export function readLibraryIndex(directory, domainInput, options = {}) {
     const at = full.indexOf(`\n${SUSPENDED_HEADING}\n`);
     return (at < 0 ? full : `${full.slice(0, at)}\n`).slice(0, INDEX_MAX);
 }
+/** Domains whose index has at least one entry agents may load. Suspended entries do not count. */
+export function activeLibraryDomains(directory) {
+    return DOMAINS.filter((domain) => /^- `/m.test(readLibraryIndex(directory, domain)));
+}
 /** Retire an entry: keep its files under .retired, log why, and drop it from the index. */
 export function forgetEntry(directory, input, by) {
     if (!isRecord(input))

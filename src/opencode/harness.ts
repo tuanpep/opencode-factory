@@ -1,5 +1,5 @@
 // OpenCode tools for the harness library and one contrastive edit step.
-import { applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.ts'
+import { activeLibraryDomains, applyStaged, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.ts'
 import type { HostContext, JsonSchemaProperty, ToolContext } from './host.ts'
 import { sessionDirectory } from './board.ts'
 import { addFactoryTool, assertAction } from './tool.ts'
@@ -36,6 +36,20 @@ async function approve(ctx: HostContext, sessionID: string, context: ToolContext
   if (env.FACTORY_RUN) return false
   await assertAction(ctx, { sessionID, context, action: 'factory_approve', resource: `harness:${id}` })
   return true
+}
+
+/**
+ * One line telling the factory agent which library domains hold entries, so an empty library costs no tool calls.
+ * Undefined when the library cannot be read; the agent then calls factory_library_read as usual.
+ */
+export async function libraryNote(ctx: HostContext, sessionID: string | undefined): Promise<string | undefined> {
+  if (!sessionID) return undefined
+  try {
+    const domains = activeLibraryDomains(await sessionDirectory(ctx, sessionID))
+    return domains.length ? `Harness library: entries in ${domains.join(', ')}.` : 'Harness library: empty.'
+  } catch {
+    return undefined
+  }
 }
 
 export async function registerFactoryHarness(ctx: HostContext, overrides: HarnessOverrides = {}): Promise<void> {

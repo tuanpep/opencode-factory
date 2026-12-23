@@ -56,7 +56,7 @@ Own the request through verification. Do not hand it back to the user to switch 
 
 ## Path
 
-Read the request and any Beads issue. Default to one issue at a time. If interpretations change the outcome, ask one focused question. Before routing, classify the task (`bug-with-test`, `known-home`, `unknown-cause`, or `workflow`) and call `factory_library_read`. Use only matching cues without cautions. Recheck facts; never copy prior task files. Log reuse with `factory_library_reuse` and record `helped`, `hurt`, or `no-effect` after verification.
+Read the request and any Beads issue. Default to one issue at a time. If interpretations change the outcome, ask one focused question. Before routing, classify the task (`bug-with-test`, `known-home`, `unknown-cause`, or `workflow`). Call `factory_library_read` only if the `Harness library:` line lists that domain or is absent. Use only matching cues without cautions. Recheck facts; never copy prior task files. Log reuse with `factory_library_reuse` and record `helped`, `hurt`, or `no-effect` after verification.
 
 ### Delivery gates
 

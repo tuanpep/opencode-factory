@@ -7,7 +7,7 @@ import { watchRunActivity } from './opencode/activity.js';
 import { registerFactoryAuto } from './opencode/auto.js';
 import { registerFactoryBoard } from './opencode/board.js';
 import { clearOldToolResults } from './opencode/context.js';
-import { registerFactoryHarness } from './opencode/harness.js';
+import { libraryNote, registerFactoryHarness } from './opencode/harness.js';
 import { registerFactoryIntake } from './opencode/intake.js';
 import { registerFactoryLimits } from './opencode/limits.js';
 import { registerFactoryFix, registerFactoryRepro } from './opencode/stations.js';
@@ -65,7 +65,7 @@ async function setupFactory(ctx) {
     await registerFactoryHarness(ctx);
     await registerFactoryLimits(ctx);
     const workflow = parseWorkflow(readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'));
-    await ctx.session.hook('context', (event) => {
+    await ctx.session.hook('context', async (event) => {
         // Phase runs are long tool-heavy sessions. Clear old tool payloads before they crowd the context; ordinary
         // interactive sessions keep their full transcript.
         if (process.env.FACTORY_RUN)
@@ -74,6 +74,9 @@ async function setupFactory(ctx) {
         if (!text)
             return;
         event.system.push({ type: 'text', text });
+        const note = event.agent === 'factory' ? await libraryNote(ctx, event.sessionID) : undefined;
+        if (note)
+            event.system.push({ type: 'text', text: note });
     });
     return watchRunActivity(ctx);
 }

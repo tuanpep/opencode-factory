@@ -54,6 +54,8 @@ export declare function libraryEntries(directory: string, domain: Domain): strin
 export declare function readLibraryIndex(directory: string, domainInput: unknown, options?: {
     includeSuspended?: boolean;
 }): string;
+/** Domains whose index has at least one entry agents may load. Suspended entries do not count. */
+export declare function activeLibraryDomains(directory: string): Domain[];
 /** Retire an entry: keep its files under .retired, log why, and drop it from the index. */
 export declare function forgetEntry(directory: string, input: unknown, by: string): string;
 export declare function proposeHarness(directory: string, input: unknown): string;

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Factory tells its agent which harness library domains have active entries, so an empty library no longer costs tool calls. The agent still calls `factory_library_read` when its domain has entries or the library cannot be checked.
+- The benchmark accepts review evidence that OpenCode exports as a list of text parts. Previously every live `feature-reviewed` run failed. The `investigate-date` check recognizes more correct explanations and leaves claimed conversions unverified. Scores from the old graders need a new baseline.
+
 ## 0.20.1
 
 - Headless OpenCode phase runs set tool-output limits and compaction defaults unless `OPENCODE_CONFIG_CONTENT` is passed through to the runner. The `allowlist` environment policy does not pass through this variable. When a request exceeds roughly 100,000 tokens, Factory clears older tool-result payloads while keeping the last three results and Factory state-tool results. Interactive sessions are unchanged.

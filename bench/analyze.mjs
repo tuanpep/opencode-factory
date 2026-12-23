@@ -18,6 +18,13 @@ export function childSessionOf(part) {
   return /sessionID:\s*([A-Za-z0-9_-]+)/.exec(text)?.[1]
 }
 
+/** A tool call's text result. OpenCode exports either a string or a list of text parts. */
+function outputText(part) {
+  const output = part.state?.output ?? part.state?.content ?? ''
+  if (!Array.isArray(output)) return String(output)
+  return output.map((item) => (typeof item === 'string' ? item : item?.text ?? '')).join('\n')
+}
+
 const toolName = (part) => part?.name ?? part?.tool ?? 'unknown'
 const isReviewer = (agent) => ['review', 'thermos-review', 'thermos-quality'].includes(agent)
 
@@ -141,7 +148,7 @@ function reviewStatus({ parentID, sessions, links, missingExports, candidateDiff
       message.content?.some((part) => part.type === 'tool' && ['shell', 'bash'].includes(toolName(part)) &&
         part.state?.status === 'completed' && part.state.input?.command === `git diff HEAD -- ${reviewPath}` &&
         num(part.time?.completed ?? part.state.time?.completed) <= num(verdict.time.created) &&
-        normalize((part.state.output ?? part.state.content ?? '').toString()) === patch))
+        normalize(outputText(part)) === patch))
     if (sawPatch) return 'completed'
   }
   return 'missing'

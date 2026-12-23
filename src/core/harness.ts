@@ -466,6 +466,11 @@ export function readLibraryIndex(directory: string, domainInput: unknown, option
   return (at < 0 ? full : `${full.slice(0, at)}\n`).slice(0, INDEX_MAX)
 }
 
+/** Domains whose index has at least one entry agents may load. Suspended entries do not count. */
+export function activeLibraryDomains(directory: string): Domain[] {
+  return DOMAINS.filter((domain) => /^- `/m.test(readLibraryIndex(directory, domain)))
+}
+
 /** Retire an entry: keep its files under .retired, log why, and drop it from the index. */
 export function forgetEntry(directory: string, input: unknown, by: string): string {
   if (!isRecord(input)) throw new Error('forget input must be an object.')

@@ -1,12 +1,13 @@
 // Recognize the causal chain in this fixture, not a general-purpose prose grade.
 const monthIndex = [
   /\bgetmonth(?:\(\))? (?:is |returns? (?:a |the )?)zero[- ](?:based|indexed)\b/,
+  /\bgetmonth\(\) returns (?:0|zero)\b/,
   /\bmonths? (?:(?:are|is) (?:counted|indexed|numbered) (?:from|starting at)|starts? at) (?:0|zero)\b/,
   /\bjanuary (?:returns?|is|maps to) (?:month index )?(?:0|zero)\b|\b(?:0|zero) (?:for|means|represents) january\b/,
 ]
 const rawIndex = [
   /\bpad\s*\(\s*(?:date\.)?getmonth\(\)\s*\)/,
-  /\b(?:pads?|formats?|renders?|prints?|writes?|outputs?) (?:the raw (?:month )?(?:index|value|result)|0|zero) (?:directly )?(?:(?:as|to|into) (?:["']?00\b|two digits\b)|with a leading zero\b)/,
+  /\b(?:pads?|formats?|renders?|prints?|writes?|outputs?) (?:the raw (?:month )?(?:index|value|result)|(?:that|the|this) (?:0|zero|value|index|result)|0|zero) (?:directly )?(?:(?:as|to|into) (?:["']?00\b|two digits\b)|with a leading zero\b)/,
   /\b(?:0|zero) (?:is |gets )?(?:zero[- ]|left[- ])?padded to ["']?00\b/,
   /\b(?:uses?|inserts?|interpolates?|writes?|prints?) (?:the )?(?:raw |zero[- ]based )?(?:month )?(?:index|value|result|that index|it) (?:directly|as[- ]is|unchanged|without (?:converting|adding (?:1|one)))/,
 ]
@@ -16,7 +17,7 @@ export function gradeDateCause(answer) {
   const text = answer.toLowerCase().replaceAll('`', '').replace(/\s+/g, ' ').trim()
   const name = 'date-cause: January index reaches the formatter without conversion'
   // Leave hedged, negated or competing explanations for manual adjudication.
-  const converted = /\b(?:adds?|plus) (?:one|1)\b|\+\s*1\b|\b(?:increment|convert)(?:s|ed|ing)?\b/.test(text)
+  const converted = /\b(?:adds?|plus) (?:one|1)\b|(?<!\bwithout (?:first )?)\badding (?:one|1)\b|\+\s*1\b|\b(?:increment|convert)(?:s|ed|ing)?\b/.test(text)
   const ambiguous = converted || /\?|\b(?:maybe|might|could be|possibly|probably|guess|unsure|not|never)\b/.test(text)
   const indices = monthIndex.map(pattern => pattern.exec(text)).filter(Boolean)
   const zeroBased = indices.length > 0

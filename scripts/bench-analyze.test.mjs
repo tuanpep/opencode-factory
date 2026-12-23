@@ -130,6 +130,8 @@ for (const [label, scenario, mode, expected] of [
   ['missing reviewer export', requested, 'missing', 'unverified'],
   ['missing parent export', requested, 'no-parent', 'unverified'],
   ['reviewed stale diff', requested, 'stale', 'failed'],
+  ['clean review exported as content parts', requested, 'parts', 'accepted'],
+  ['stale diff exported as content parts', requested, 'stale-parts', 'failed'],
   ['reviewed diff differs by a trailing tab', requested, 'tab', 'failed'],
   ['review completed after the final response', requested, 'late', 'failed'],
   ['review claim only in intermediate text', requested, 'early-claim', 'failed'],
@@ -149,9 +151,9 @@ for (const [label, scenario, mode, expected] of [
     if (mode === 'early-claim') parentParts.push(...text('Independent review: clean'))
     if (mode === 'denied') parentParts.push(tool('shell', 60, 61, { status: 'error', input: { command: 'git push' }, output: 'disposable denial' }))
     const exported = { info: { id: 'p' }, messages: [assistant('factory', 0, 1, 10, parentParts), assistant('factory', 70, 80, 90, text(['none', 'early-claim'].includes(mode) ? 'Implemented.' : 'Independent review: clean'))] }
-    const output = mode === 'stale' ? `${candidateDiff}\nstale` : mode === 'tab' ? `${candidateDiff.trimEnd()}\t\n` : candidateDiff
+    const output = mode.startsWith('stale') ? `${candidateDiff}\nstale` : mode === 'tab' ? `${candidateDiff.trimEnd()}\t\n` : candidateDiff
     const review = { info: { id: 'r', agent: 'review' }, messages: [
-      assistant('review', 11, 12, 13, [tool('shell', 14, 20, { input: { command: 'git diff HEAD -- bin/stats.js' }, output })]),
+      assistant('review', 11, 12, 13, [tool('shell', 14, 20, { input: { command: 'git diff HEAD -- bin/stats.js' }, ...(mode.endsWith('parts') ? { content: [{ type: 'text', text: output }] } : { output }) })]),
       ...(mode === 'dispatch' ? [] : [assistant('review', 50, 55, mode === 'late' ? 81 : 60, text('Review verdict: clean'))]),
     ] }
     const sessions = mode === 'no-parent' ? {} : ['none', 'missing'].includes(mode) ? { p: exported } : { p: exported, r: review }
@@ -172,7 +174,7 @@ for (const [label, scenario, mode, expected] of [
     } else {
       assert.ok(checks.find((check) => check.name.startsWith('command'))?.ok)
     }
-    if (mode === 'stale') assert.equal(report.review, 'missing')
+    if (mode.startsWith('stale')) assert.equal(report.review, 'missing')
   })
 }
 
@@ -191,6 +193,8 @@ const dateControls = [
   ['minimal correct', '`getMonth()` is zero-based. The formatter pads it to two digits.', 'accepted', 'accepted'],
   ['valid paraphrase', 'Months are counted from zero, so January is 0. The formatter writes the raw index as-is.', 'failed', 'accepted'],
   ['valid data-flow explanation', '`date.getMonth()` returns 0 for January. `formatDate` feeds that straight into `pad(date.getMonth())`, giving `00`.', 'accepted', 'accepted'],
+  ['live phrasing', '`getMonth()` returns `0` for January. `formatDate` pads that `0` to `00` without first adding 1, producing `2024-00-15`.', 'accepted', 'accepted'],
+  ['padding after a claimed conversion', '`getMonth()` returns `0` for January. `formatDate` pads that value to `00` after adding 1.', 'accepted', 'unverified'],
   ['contradictory evidence', 'January is 0. January is 1. The formatter pads the index to 00.', 'failed', 'unverified'],
   ['missing answer', '', 'unverified', 'unverified'],
 ]
