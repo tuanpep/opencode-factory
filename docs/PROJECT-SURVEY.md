@@ -2,22 +2,29 @@
 
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
-- Surveyed at: v0.19.0 (2026-12-21)
+- Surveyed at: v0.20.1 (2026-12-23)
+- Windows station commands: `src/core/stations.ts` resolves bare `npm` to the Node installation's bundled CLI. `scripts/factory-repro.test.mjs` exercises an offline `npm ci`, failing regression and passing fix in a disposable project.
 - Windows runner update (2026-12-22): `src/core/runner.ts` resolves the native OpenCode executable from PATH or the global npm shim directory for local sessions. `scripts/factory-session-runner.test.mjs` covers the npm layout without a command shell.
 - Local check: `npm run check:fast -- scripts/factory-daemon.test.mjs` compiles once, validates assets and runs only the named test files. Omitting filenames skips tests. This does not check committed `dist/` drift.
 - Release check: `npm run check`. Platform-specific and opt-in tests may be skipped. The previous snapshot tested OpenCode 2.4.6 and 2.6.4 and passed `npm run console:check` and `npm run console:build`.
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
 
-## Changes in v0.19.1
+## Changes in v0.20.1
+
+`runPhase` sets OpenCode's `OPENCODE_CONFIG_CONTENT` for the native session runner with tool output limits (16 KiB / 400 lines) and `compaction.buffer` 800000 unless the caller already sets that variable. Interactive sessions keep the user's configuration. `src/opencode/context.ts` clears older tool-result payloads from large headless requests. Tests: `scripts/factory-session-runner.test.mjs` and `scripts/factory-context.test.mjs`.
+
+Factory records restored refs and approval data in the write ledgers. `bench/analyze.mjs` ignores trailing non-assistant records when extracting the final answer.
+
+## Changes in v0.20.0
+
+The `real-world-testing` workflow skill guides regression test design and proof review across projects. `scripts/skill-routing.test.mjs` checks installation, not model selection.
 
 `src/core/stats.ts` groups operational recovery by the first primary failure's cause. The optional `recovery` field in `factory stats --json` and `GET /api/v1/stats` feeds Console Insights. Count one episode from the first failed run ending in range until a primary report in the same issue and phase visit, including a request for approval. Further failures do not restart the clock. An unresolved episode lacks a matching report by the cutoff; it does not imply the issue is still blocked. Missing or ambiguous run evidence is counted separately. See `scripts/factory-stats.test.mjs` and `console/modules/insights/components/insights-screen.test.tsx`.
 
 `WORKFLOW.md` shares the [engineering principles](PROJECT-PROFILE.md#engineering-principles) with `factory`, `code` and `review`. Factory passes relevant constraints to `deep` and `worker` in their briefs. `scripts/install.test.mjs` checks the shared section reaches all three direct recipients.
 
 `src/core/runner.ts` includes just that section from the workflow in every automated phase prompt, including Epic Auto, on both session and command runners. Phase skills apply it to triage, planning, building, self-review and review. Tests: `scripts/factory-session-runner.test.mjs` and `scripts/factory-schedule.test.mjs`.
-
-`runPhase` adds OpenCode's `OPENCODE_CONFIG_CONTENT` for the native session runner with `tool_output` limits (16 KiB / 400 lines) and `compaction.buffer` 800000, unless the caller already sets that variable. Interactive sessions keep the user's configuration. Tests: `scripts/factory-session-runner.test.mjs`.
 
 `GET /api/v1/runs/:runId/session` serves the read-only Console Session tab. `web.ts` binds the request to the primary run; `session-log.ts` reads up to 1,000,000 bytes of recorded events and returns at most 500 matching metadata entries. Missing or ambiguous evidence is unavailable. This projection omits prompts, tool arguments, outputs and error text; the separate Log and Trace views are unchanged. Tests: `scripts/factory-api.test.mjs`, `scripts/opencode-smoke.test.mjs` and `console/e2e/console.spec.ts`.
 
@@ -168,6 +175,8 @@ Each adapter turns a core function into an OpenCode tool, command, or hook. None
 
 `shadowReview` (default off) enables `src/core/runner-shadow.ts` for native epic child reviews under active `bwrap`. `runner-shadow-candidate.ts` captures bounded raw changes including new files. A separate tool-denied session uses the operator-configured review model before normal review. See [setup and limitations](../SETUP.md#experimental-second-review-for-epic-children). Advisory logs use `.shadow.log` and `.shadow.events.jsonl` beside the run log. Native sandbox execution still needs a Linux or WSL2 trial.
 
+`runner.ts` checks for unexpected ref moves and missing worktree metadata before starting primary review. It records an integrity hold without restoring Git refs when the writer is unknown. `scripts/factory-shadow.test.mjs` contrasts this with primary-run rollback.
+
 `test` (argv with `{test}`), `setup`, `timeoutSeconds` 600, `env` [], `runner` (`"opencode"` preset or `{ command, stdin, env }`), `concurrency` 1 (max 8), `maxAttempts` 2, `phaseTimeoutSeconds` 3600, `runEnv` `"scrub"` (or `"allowlist"`; what a phase run inherits, see `run-env.ts`), `integrate`, `holdout` (`{ command, path }`; see `holdout.ts`; `mergeChild` and `syncWithBase` run it after `integrate`; a failure goes back like a failing `integrate` with only the failure count; `startEpic` refuses a path inside the repository), `autoConcurrency` 3, `maxRuns` 2 (max 64; agents at once across every Factory process on the machine, `FACTORY_MAX_RUNS` overrides), `limits` (`{ memoryMB?, cpus?, pids?, required? }`, positive numbers, absent means no limit; see `limits.ts`), `maxMergeAttempts` 2, `guardedPaths` (defaults: lockfiles, `.github/**`, migrations, `auth/**`, `factory.json`, `.opencode/**`), `hardGuardedPaths` (defaults `.github/workflows/**`, `.github/actions/**`, `factory.json`, `.opencode/**`, `.beads/**`; a project's list extends them and `"!<pattern>"` removes one; always holds for a person, even under `autoApprove`; `mergeChild` records the released blob ids in `AutoState.hardReleased`, and `shipEpic` refuses to push when the epic's diff against the fetched base, else the start commit, has a hard-guard file whose content is not in that record), `stuckMinutes` 20, `autoApprove` false, `sandbox` (`"none"` default, `"bwrap"`, `"container"`, or `{ mode, required: false, network: "full", readOnly: [], readWrite: [], engine?, image? }`; `bwrap` is Linux and WSL2 only, see `sandbox.ts`; `container` needs `image` (zod error otherwise), takes `engine` `docker` or `podman` and `network` `full` or `none`, see `container.ts`; `required` refuses a run that cannot be sandboxed instead of falling back; `bwrap` has only `network: "full"`), `ship` (off when absent; `pr` `ready`, `autoMerge` false, `remote` `origin`, `deleteBranch` true, `requireChecks` true, `watchMinutes` 60, `fixAttempts` 2; a draft cannot auto-merge).
 
 These settings are edited in `factory.json` in the checkout and committed: Factory reads only HEAD, so HEAD stays the only source.
@@ -262,6 +271,8 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 | `init-repo.test.mjs`, `beads-integration.test.mjs` | 1, 2 | Repo init (the Beads file also covers the claim race). Real `bd` (opt-in: `FACTORY_TEST_BEADS=1`) |
 
 ## History in one screen
+
+- **v0.20.1 (12-23):** limits headless OpenCode context, records tamper restores, and fixes benchmark answer extraction.
 
 - **v0.19.0 (12-21):** Scoped approval, checked merge and repair recovery, protected worktree cleanup, opt-in PR observation, stricter fix proof and benchmark grading.
 

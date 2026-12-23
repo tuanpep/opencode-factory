@@ -24,6 +24,7 @@ export interface ChildState {
     hold?: string;
     /** Only approval holds can be cleared by autoApprove. */
     holdKind?: HoldKind;
+    advisoryRun?: string;
     /** First event log offset for this child after admission. */
     reviewHistoryStart?: number;
     /** First offset after a review-budget release; prior blockers remain in the prompt history. */

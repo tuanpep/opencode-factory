@@ -219,6 +219,7 @@ test('installation preserves explicit-only skills and bounded investigator resou
       ['pstack', 'skills/poteto-mode/playbooks/orchestrate.md'],
       ['thermos', 'skills/thermos/SKILL.md'],
       ['opencode-workflow', 'skills/factory-plan/SKILL.md'],
+      ['opencode-workflow', 'skills/real-world-testing/SKILL.md'],
     ]) assert.equal(readFileSync(join(destination, resource), 'utf8'), read(`${bundle}/${resource}`))
   } finally {
     rmSync(destination, { recursive: true, force: true })

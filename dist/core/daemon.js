@@ -5,7 +5,7 @@ import { boardBeadsShow, readBeadsIssuesAsync } from './beads.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig, resolvePhaseLimit } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
-import { failedAttempts, failureCause, isTransientRun, isWorkingPhase, phaseRuns, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.js';
+import { failedAttempts, failureCause, isTransientRun, isWorkingPhase, phaseRuns, readRuns, recoverOrphanRuns, releasedAdvisoryHold, retryDelay, runPhase } from './runner.js';
 import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
 const emptyColumns = () => Object.fromEntries(PHASES.map((phase) => [phase, []]));
@@ -70,6 +70,8 @@ export async function collectBoard(directory, { show, showMany, runScope = 'issu
                 lastEvent: issueEvents.at(-1),
                 lastRun: runScope === 'phase' && latest?.result !== 'tampered' ? phaseRuns(id, phase, history).at(-1) : latest,
             };
+            if (runScope === 'phase' && card.lastRun && releasedAdvisoryHold(card.lastRun, issueEvents))
+                card.lastRun = undefined;
             if (runScope === 'phase' && isWorkingPhase(phase) && card.lastRun && isTransientRun(card.lastRun)) {
                 const delay = retryDelay(directory, id, phase, nowMs, history);
                 if (delay > 0)

@@ -12,15 +12,9 @@
   "maxRuns": 2,
   "maxMergeAttempts": 2,
   "autoApprove": true,
-  "hardGuardedPaths": [
-    "!.github/workflows/**",
-    "!.github/actions/**",
-    "!factory.json",
-    "!.opencode/**",
-    "!.beads/**"
-  ],
+  "qualification": "shadow",
   "ship": {
     "autoMerge": "squash",
-    "requireChecks": false
+    "requireChecks": true
   }
 }

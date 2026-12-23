@@ -56,6 +56,7 @@ export declare const TRANSIENT_ALLOWANCE = 3;
 export declare function isTransientRun(run: RunRecord): boolean;
 export declare function failureCause(run: RunRecord | undefined): 'timeout' | 'interrupted' | 'transient' | 'unknown';
 export declare function phaseRuns(issue: string, phase: string, { events, runs }: Required<History>): RunRecord[];
+export declare function releasedAdvisoryHold(run: RunRecord, events: FactoryEvent[]): boolean;
 export declare function failedAttempts(directory: string, issue: string, phase: string, { events, runs }?: History): number;
 /**
  * Milliseconds to wait before the next run of this phase: after transient failures in a row, 30 s doubling up to

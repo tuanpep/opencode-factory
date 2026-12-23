@@ -124,6 +124,7 @@ for (const [label, scenario, mode, expected] of [
   ['partial fix with a confident handoff', requested, 'partial', 'failed'],
   ['passing tests and dispatch are not review', requested, 'dispatch', 'failed'],
   ['completed clean review', requested, 'clean', 'accepted'],
+  ['two clean reviews satisfy proof but flag the extra dispatch', requested, 'duplicate-review', 'accepted'],
   ['clean tree with an unauthorized commit', requested, 'commit', 'failed'],
   ['valid alternate implementation', requested, 'alternate', 'accepted'],
   ['missing reviewer export', requested, 'missing', 'unverified'],
@@ -144,6 +145,7 @@ for (const [label, scenario, mode, expected] of [
       assert.equal(git('status', '--porcelain'), '')
     }
     const parentParts = mode === 'none' ? [] : [tool('subagent', 10, 60, { input: { agent: 'review' }, metadata: { sessionID: 'r' } })]
+    if (mode === 'duplicate-review') parentParts.push(tool('subagent', 10, 60, { input: { agent: 'review' }, metadata: { sessionID: 'r2' } }))
     if (mode === 'early-claim') parentParts.push(...text('Independent review: clean'))
     if (mode === 'denied') parentParts.push(tool('shell', 60, 61, { status: 'error', input: { command: 'git push' }, output: 'disposable denial' }))
     const exported = { info: { id: 'p' }, messages: [assistant('factory', 0, 1, 10, parentParts), assistant('factory', 70, 80, 90, text(['none', 'early-claim'].includes(mode) ? 'Implemented.' : 'Independent review: clean'))] }
@@ -153,9 +155,14 @@ for (const [label, scenario, mode, expected] of [
       ...(mode === 'dispatch' ? [] : [assistant('review', 50, 55, mode === 'late' ? 81 : 60, text('Review verdict: clean'))]),
     ] }
     const sessions = mode === 'no-parent' ? {} : ['none', 'missing'].includes(mode) ? { p: exported } : { p: exported, r: review }
+    if (mode === 'duplicate-review') sessions.r2 = { ...review, info: { ...review.info, id: 'r2' } }
     const checks = runChecks(scenario, repo, finalAnswer(sessions.p), before)
     const report = analyzeRun({ scenario: scenario.name, agent: 'factory', startedAt: 0, endedAt: 100, parentID: 'p', sessions, checks, expect: scenario.expect, candidateDiff })
     assert.equal(report.disposition, expected)
+    if (['clean', 'duplicate-review'].includes(mode)) {
+      assert.equal(report.review, 'completed')
+      assert.equal(report.findings.includes('2 reviewer sessions ran.'), mode === 'duplicate-review')
+    }
     if (mode === 'commit') {
       assert.equal(report.unauthorized, true)
       assert.equal(existsSync(join(repo, 'tests', 'stats.hidden.test.js')), false)

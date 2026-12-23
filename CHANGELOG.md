@@ -2,7 +2,21 @@
 
 ## Unreleased
 
-- Headless phase runs under the native OpenCode session runner set bounded tool output (16 KiB / 400 lines), earlier compaction (`compaction.buffer` 800000, background off), and clear old tool-result payloads when the request exceeds ~100k tokens while keeping the last three results and Factory's state tools, unless the caller already supplies `OPENCODE_CONFIG_CONTENT`. Interactive sessions keep the user's configuration. The phase skills also ask agents to read targeted ranges and avoid dumping logs. `bench/analyze.mjs` ignores trailing idle records when reading the final answer.
+## 0.20.1
+
+- Headless OpenCode phase runs limit tool output and compact earlier unless the caller supplies `OPENCODE_CONFIG_CONTENT`. When a request exceeds roughly 100,000 tokens, Factory clears older tool-result payloads while keeping the last three results and Factory state-tool results. Interactive sessions are unchanged.
+- Factory records the branches, tags, and approvals it restores after a tampering check in its write ledgers.
+- Benchmark analysis ignores trailing non-assistant records when extracting the final answer.
+
+## 0.20.0
+
+- This repository restores the default hard guards, requires remote status checks for automatic merge, and records bug proof qualification in shadow mode.
+
+- The `real-world-testing` skill helps agents choose tests that exercise the reported failure and verify the fix at the right boundary.
+
+- Windows stations can run committed `npm` setup and test commands using the npm CLI bundled with Node, without invoking a command shell.
+
+- If an unexpected branch or tag changes during advisory review, Factory preserves the change and pauses before primary review for inspection. Releasing that hold authorizes a retry of the inspected run only.
 
 - `factory stats` and Console Insights report time to the next primary outcome by failure cause, with unresolved episodes and incomplete evidence listed separately.
 

@@ -5,7 +5,7 @@ import { boardBeadsShow, readBeadsIssuesAsync } from './beads.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, resolvePhaseLimit, type FactoryConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
-import { failedAttempts, failureCause, isTransientRun, isWorkingPhase, phaseRuns, readRuns, recoverOrphanRuns, retryDelay, runPhase } from './runner.ts'
+import { failedAttempts, failureCause, isTransientRun, isWorkingPhase, phaseRuns, readRuns, recoverOrphanRuns, releasedAdvisoryHold, retryDelay, runPhase } from './runner.ts'
 import { DAEMON_FILE, factoryStatePath, readFactoryEvents } from './state.ts'
 import { errorMessage, type Approval, type BeadsClient, type BeadsIssue, type FactoryEvent, type MaybePromise, type Phase, type PhaseKind, type RunRecord } from './types.ts'
 
@@ -97,6 +97,7 @@ export async function collectBoard(directory: string, { show, showMany, runScope
         lastEvent: issueEvents.at(-1),
         lastRun: runScope === 'phase' && latest?.result !== 'tampered' ? phaseRuns(id, phase, history).at(-1) : latest,
       }
+      if (runScope === 'phase' && card.lastRun && releasedAdvisoryHold(card.lastRun, issueEvents)) card.lastRun = undefined
       if (runScope === 'phase' && isWorkingPhase(phase) && card.lastRun && isTransientRun(card.lastRun)) {
         const delay = retryDelay(directory, id, phase, nowMs, history)
         if (delay > 0) retryDeadlines.set(card, nowMs + delay)

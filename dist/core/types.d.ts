@@ -122,6 +122,8 @@ export interface RunRecord {
     timedOut: boolean;
     error?: string;
     result: RunResult;
+    /** Ref inspection stopped an advisory session before primary execution. */
+    advisoryHold?: boolean;
     outcome?: string;
     to?: string;
     log: string;

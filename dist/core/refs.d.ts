@@ -34,13 +34,15 @@ export declare function noteRefMove(workdir: string, ref?: string): void;
  */
 export declare function looseSiblings(directory: string, branch: string | undefined): string[];
 export interface FindOptions {
+    /** Compare and start the next interval from this exact read, including authorized moves. */
+    advanceBaseline?: boolean;
     /** The run's own branch, `refs/heads/...`. */
     own?: string | undefined;
     /** Other refs allowed to move, such as the branches of other active runs. */
     excuse?: readonly string[];
 }
 /** The refs that moved or vanished during the run, apart from the ones that may. */
-export declare function findMovedRefs(directory: string, before: RefSnapshot, { own, excuse }?: FindOptions): RefProblems;
+export declare function findMovedRefs(directory: string, before: RefSnapshot, { own, excuse, advanceBaseline }?: FindOptions): RefProblems;
 /** Puts the moved refs back at their snapshot values. Returns the refs it could not restore. */
 export declare function restoreRefs(directory: string, moved: readonly MovedRef[]): string[];
 /** Report lines such as `refs/heads/main (moved)`, for the tamper event. */

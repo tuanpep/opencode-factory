@@ -265,6 +265,7 @@ export const isPassingFailure = (text) => TRANSIENT_ERROR.test(text) || PASSING_
 export function clearHold(child) {
     child.hold = undefined;
     child.holdKind = undefined;
+    child.advisoryRun = undefined;
     child.holdRetry = undefined;
     child.heldAt = undefined;
 }

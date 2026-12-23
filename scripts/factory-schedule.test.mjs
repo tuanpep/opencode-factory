@@ -106,6 +106,29 @@ test('new work and resumed phases share overlap and exclusivity admission', asyn
   assert.deepEqual([...rt.running.keys()], ['ep.2'])
 })
 
+test('explicit release resumes only the inspected advisory hold', async (t) => {
+  const id = 'ep.1'
+  const { rt, get, calls, stop, advance } = await fixture(t, [{ id, description: 'Files: a.txt' }])
+  await autoTick(rt)
+  await stop(id)
+  get(id).labels = ['factory:review']
+  const pause = run => writeFileSync(factoryStatePath(rt.directory, 'runs.jsonl'), JSON.stringify({
+    id: run, issue: id, phase: 'review', startedAt: rt.now().toISOString(), result: 'tampered', advisoryHold: true,
+  }) + '\n', { flag: 'a' })
+  pause('first')
+  await autoTick(rt)
+  assert.ok(rt.state.children[id].hold)
+  advance(1000)
+  await releaseChild(rt.directory, rt.epic, id, { beads: rt.beads, now: rt.now, resume: false })
+  await autoTick(rt)
+  assert.deepEqual(calls, [id, id])
+  await stop(id)
+  pause('second')
+  await autoTick(rt)
+  assert.ok(rt.state.children[id].hold)
+  assert.deepEqual(calls, [id, id])
+})
+
 test('phase limits bound Auto retries without changing the auto-return budget', async (t) => {
   const { rt, get, calls, stop } = await fixture(t, [
     { id: 'ep.1', description: 'Files: src/a.ts' },

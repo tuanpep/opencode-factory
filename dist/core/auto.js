@@ -348,6 +348,7 @@ export async function releaseChild(directory, epic, issueID, { by = 'person', be
     }
     appendFactoryEvent(directory, {
         at: now().toISOString(), issue: issueID, session: 'auto', agent: by, source: 'auto', phase: phase ?? 'none', outcome: 'release',
+        ...(phase === 'review' && child.hold && child.advisoryRun ? { advisoryRun: child.advisoryRun } : {}),
         to: phase === 'review' ? 'review' : 'building', approvedBy: by, reason: `Released from hold: ${was ?? 'no hold'}`.slice(0, 1000),
     });
     mkdirSync(releasesPath(directory, epic), { recursive: true });

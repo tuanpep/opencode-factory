@@ -301,11 +301,17 @@ export function phaseRuns(issue: string, phase: string, { events, runs }: Requir
 /** The attempt count reported for an issue whose last run was tampered; far past any maxAttempts. */
 const TAMPERED_ATTEMPTS = 99
 
+export function releasedAdvisoryHold(run: RunRecord, events: FactoryEvent[]): boolean {
+  return run.advisoryHold === true && !!run.id && events.some(event => event.issue === run.issue && event.source === 'auto'
+    && event.outcome === 'release' && event.phase === 'review' && event.approvedBy && event.advisoryRun === run.id)
+}
+
 // Runs without an outcome since the issue last entered its current phase. Transient failures count only past the
 // allowance, so a locked database or a provider outage does not use up a child's attempts.
 export function failedAttempts(directory: string, issue: string, phase: string, { events = readFactoryEvents(directory), runs = readRuns(directory) }: History = {}): number {
   // A tampered run holds the issue for a person: until one runs it by hand, the count stays past any attempt limit.
-  if (runs.filter((run) => run.issue === issue).at(-1)?.result === 'tampered') return TAMPERED_ATTEMPTS
+  const latest = runs.filter((run) => run.issue === issue).at(-1)
+  if (latest?.result === 'tampered' && !releasedAdvisoryHold(latest, events)) return TAMPERED_ATTEMPTS
   const failed = phaseRuns(issue, phase, { events, runs }).filter((run) => run.result === 'no-outcome')
   const transient = failed.filter(isTransientRun).length
   return failed.length - transient + Math.max(0, transient - TRANSIENT_ALLOWANCE)
@@ -719,7 +725,8 @@ export async function runPhase(directory: string, issueID: string, { overrides =
         // Neither the operator's live session nor the primary record should point at the advisory session.
         updateActive({ childPid: undefined })
         // No branch belongs to the advisory session. Preserve unattributed changes for inspection.
-        if (refsBefore) advisoryChanges.push(...describeProblems(findMovedRefs(directory, refsBefore, { excuse: otherRunBranches(directory, id) })))
+        if (!refsBefore) throw new Error('Missing Git ref snapshot before primary review.')
+        advisoryChanges.push(...describeProblems(findMovedRefs(directory, refsBefore, { advanceBaseline: true, excuse: otherRunBranches(directory, id) })))
       } else appendFileSync(logPath, 'factory: shadow review requires the native OpenCode runner and an active bwrap sandbox; skipped.\n')
     }
     const paused = advisoryChanges.length > 0
@@ -736,6 +743,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     await channel?.close()
     // The agent must not approve itself or forge evidence by writing Factory's state: see tamper.ts.
     const tampered = await findTampering(directory, before)
+    const advisoryOnly = paused && !tampered.length
     // Nor may it move a branch other than its own, which would defeat the merge queue: see refs.ts.
     if (paused) tampered.push(...advisoryChanges.map(line => `git: ${line}`))
     const refProblems = !paused && refsBefore ? findMovedRefs(directory, refsBefore, { own: ownBranch, excuse: otherRunBranches(directory, id) }) : undefined
@@ -748,13 +756,14 @@ export async function runPhase(directory: string, issueID: string, { overrides =
     // The session's own error, such as OpenCode failing to write its database, says more than the exit code.
     const sessionError = result.activity?.error ?? hostActivity?.error
     if (tampered.length > 0) {
-      restoreApprovals(directory, before)
+      if (!paused || tampered.includes('approvals.json')) restoreApprovals(directory, before)
       const reason = paused
         ? `Unexpected changes during advisory review (${tampered.join(', ')}). The primary review did not start. Git changes were left intact; inspect ${issueID} before retrying.`
         : `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored, approvals.json was restored, and moved branches were put back; a person must look at ${issueID}.`
       const run: RunRecord = {
         id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(), exit: result.exit, timedOut: result.timedOut,
         error: reason, result: 'tampered', log: logPath, ...sandboxFields, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
+        ...(advisoryOnly ? { advisoryHold: true } : {}),
       }
       recordRun(directory, run)
       appendFactoryEvent(directory, { at: run.endedAt, issue: issueID, session: id, agent: 'runner', source: 'runner', phase, outcome: 'tampered', reason, files: tampered })
