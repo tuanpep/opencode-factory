@@ -9,6 +9,8 @@ import { takeOverStaleLock, withBeadsLock } from '../dist/core/beads.js'
 import { proposeHarness } from '../dist/core/harness.js'
 import { writeJsonAtomic } from '../dist/core/json.js'
 import { spawnGroup } from '../dist/core/process.js'
+import { findMovedRefs, restoreRefs, snapshotRefs } from '../dist/core/refs.js'
+import { findTampering, restoreApprovals, snapshotFactoryState } from '../dist/core/tamper.js'
 import { createApiServer } from '../dist/core/web.js'
 import { headlessActor } from '../dist/opencode/board.js'
 
@@ -150,6 +152,40 @@ async function tamperRun(agent) {
   const run = await runPhase(r.dir, 'app-1', { runSlot: 'held', overrides: { config, show, spawn, gitStatus: () => '' } })
   return { run, r, state }
 }
+
+test('an overlapping snapshot recognizes an approval restore as a Factory write', async (t) => {
+  const { dir, cleanup } = repo()
+  t.after(cleanup)
+  const state = join(dir, '.git', 'factory')
+  mkdirSync(state, { recursive: true })
+  const path = join(state, 'approvals.json')
+  writeFileSync(path, '[]\n')
+  const original = snapshotFactoryState(dir)
+  writeFileSync(path, '[{"status":"approved"}]\n')
+  const overlapping = snapshotFactoryState(dir)
+  restoreApprovals(dir, original)
+  assert.equal(readFileSync(path, 'utf8'), '[]\n')
+  assert.deepEqual(await findTampering(dir, overlapping, { retries: 0 }), [])
+})
+
+test('an overlapping snapshot recognizes a Git ref restore as a Factory move', (t) => {
+  const { dir, cleanup } = repo()
+  t.after(cleanup)
+  const git = (...args) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim()
+  const commit = (message) => git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-q', '--allow-empty', '-m', message)
+  commit('original')
+  git('branch', 'protected')
+  commit('new')
+  const ref = 'refs/heads/protected'
+  const original = git('rev-parse', ref)
+  const moved = git('rev-parse', 'HEAD')
+  git('update-ref', ref, moved)
+  const overlapping = snapshotRefs(dir)
+  assert.ok(overlapping)
+  assert.deepEqual(restoreRefs(dir, [{ ref, before: original, after: moved }]), [])
+  assert.equal(git('rev-parse', ref), original)
+  assert.deepEqual(findMovedRefs(dir, overlapping).moved, [])
+})
 
 test('a run that rewrites approvals.json is recorded as tampered and the file is restored', async () => {
   const pending = [{ id: 'app-1.advance.aaa', status: 'pending', requestedAt: 'x', actor: {}, extra: {}, report: { issue: 'app-1', phase: 'planning', outcome: 'advance' } }]
