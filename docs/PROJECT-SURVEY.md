@@ -12,7 +12,7 @@ A snapshot of where opencode-factory stands, so later work can start here instea
 
 ## Changes in v0.20.1
 
-`runPhase` sets OpenCode's `OPENCODE_CONFIG_CONTENT` for the native session runner with tool output limits (16 KiB / 400 lines) and `compaction.buffer` 800000 unless the caller already sets that variable. Interactive sessions keep the user's configuration. `src/opencode/context.ts` clears older tool-result payloads from large headless requests. Tests: `scripts/factory-session-runner.test.mjs` and `scripts/factory-context.test.mjs`.
+`runPhase` sets OpenCode's `OPENCODE_CONFIG_CONTENT` for the native session runner with tool output limits (16 KiB / 400 lines) and `compaction.buffer` 800000 unless the variable is already set in the filtered runner environment. The `allowlist` policy drops the caller's value. Interactive sessions keep the user's configuration. `src/opencode/context.ts` clears older tool-result payloads from large headless requests. Tests: `scripts/factory-session-runner.test.mjs` and `scripts/factory-context.test.mjs`.
 
 Factory records restored refs and approval data in the write ledgers. `bench/analyze.mjs` ignores trailing non-assistant records when extracting the final answer.
 

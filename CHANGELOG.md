@@ -4,7 +4,7 @@
 
 ## 0.20.1
 
-- Headless OpenCode phase runs limit tool output and compact earlier unless the caller supplies `OPENCODE_CONFIG_CONTENT`. When a request exceeds roughly 100,000 tokens, Factory clears older tool-result payloads while keeping the last three results and Factory state-tool results. Interactive sessions are unchanged.
+- Headless OpenCode phase runs set tool-output limits and compaction defaults unless `OPENCODE_CONFIG_CONTENT` is passed through to the runner. The `allowlist` environment policy does not pass through this variable. When a request exceeds roughly 100,000 tokens, Factory clears older tool-result payloads while keeping the last three results and Factory state-tool results. Interactive sessions are unchanged.
 - Factory records the branches, tags, and approvals it restores after a tampering check in its write ledgers.
 - Benchmark analysis ignores trailing non-assistant records when extracting the final answer.
 
