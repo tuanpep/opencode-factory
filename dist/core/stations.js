@@ -12,6 +12,7 @@ import { lastLedgerHashes } from './tamper.js';
 import { isTestFile } from './worktree.js';
 import { sandboxedRun } from './check-sandbox.js';
 import { spawnGroup } from './process.js';
+import { isLinearMcpToken } from './run-env.js';
 import { appendFactoryEvent, factoryStatePath, recordStateWrite } from './state.js';
 import { isRecord } from './types.js';
 const testPathPattern = /^(?!\.git\/)(?:\.?[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/;
@@ -20,9 +21,10 @@ const OUTPUT_LIMIT = 4000;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 export function commandEnv(names, source = process.env) {
     const env = { CI: '1' };
-    for (const name of [...BASE_ENV, ...names])
-        if (source[name] !== undefined)
+    for (const name of [...BASE_ENV, ...names]) {
+        if (!isLinearMcpToken(name) && source[name] !== undefined)
             env[name] = source[name];
+    }
     return env;
 }
 // Windows npm.cmd needs a shell. Launch the bundled CLI with its sibling Node instead.

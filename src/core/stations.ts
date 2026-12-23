@@ -12,6 +12,7 @@ import { lastLedgerHashes } from './tamper.ts'
 import { isTestFile } from './worktree.ts'
 import { sandboxedRun } from './check-sandbox.ts'
 import { spawnGroup } from './process.ts'
+import { isLinearMcpToken } from './run-env.ts'
 import { appendFactoryEvent, factoryStatePath, recordStateWrite } from './state.ts'
 import { isRecord, type AppendEvent, type BeadsClient } from './types.ts'
 
@@ -23,7 +24,9 @@ const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).dige
 
 export function commandEnv(names: string[], source: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
   const env: NodeJS.ProcessEnv = { CI: '1' }
-  for (const name of [...BASE_ENV, ...names]) if (source[name] !== undefined) env[name] = source[name]
+  for (const name of [...BASE_ENV, ...names]) {
+    if (!isLinearMcpToken(name) && source[name] !== undefined) env[name] = source[name]
+  }
   return env
 }
 

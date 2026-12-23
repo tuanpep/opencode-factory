@@ -20,6 +20,7 @@ import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe
 import { intakeIssue, parseFactoryIntake } from '../core/intake.ts'
 import { runHealth, type RunHealth } from '../core/monitor.ts'
 import { runPhase } from '../core/runner.ts'
+import { LINEAR_MCP_TOKEN } from '../core/run-env.ts'
 import { auditLogs } from '../core/state.ts'
 import { formatStats, parseSince, readStats } from '../core/stats.ts'
 import { runFix, runRepro } from '../core/stations.ts'
@@ -33,6 +34,8 @@ Board: ${OPEN_PHASES.map((phase) => `${phase} (${Object.keys(BOARD[phase].outcom
 
   factory init                               write a ${CONFIG_PATH} template (commit it yourself)
   factory intake <issue>                     claim a ready Beads issue, write its packet, put it in triage
+  factory linear-check <team> <issue>        verify standalone read-only Linear MCP access (e.g. AGE AGE-31)
+                                              requires ${LINEAR_MCP_TOKEN} in the environment
   factory run <issue>                        run the issue's current phase once with the configured runner
   factory status                             show the board, pending approvals, and recent runs
   factory stats [--since 7d] [--by phase|day] [--json]
@@ -300,6 +303,13 @@ export async function main(argv: string[] = process.argv.slice(2), env: Env = pr
   const { values, positionals } = parseArgs({ args: argv, options, allowPositionals: true, strict: true })
   const [command, ...args] = positionals
   if (!command || values.help || command === 'help') return HELP
+  if (command === 'linear-check') {
+    if (env.FACTORY_RUN) throw new Error('A phase run cannot check the Linear connection.')
+    const [team, key] = need(args, 2, 'factory linear-check <team> <issue>')
+    const { checkLinearIssue } = await import('../core/linear-mcp.ts')
+    const issue = await checkLinearIssue({ team, key, token: env[LINEAR_MCP_TOKEN] })
+    return JSON.stringify(issue)
+  }
   const directory = checkout(values.dir)
   const who = actor(env)
   switch (command) {

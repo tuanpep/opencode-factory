@@ -14,7 +14,7 @@ import { killProcessGroup, spawnGroup } from './process.js';
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity } from './activity.js';
 import { createSessionLog } from './session-log.js';
 import { machineRunSlots, RunSlotsBusyError } from './slots.js';
-import { phaseEnvironment } from './run-env.js';
+import { isLinearMcpToken, phaseEnvironment } from './run-env.js';
 import { runShadowReview } from './runner-shadow.js';
 import { approverDir } from './approver.js';
 import { holdoutReach, resolveHoldoutPath } from './holdout.js';
@@ -563,7 +563,8 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             const dataDir = join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode');
             if (opencode) {
                 store = join(runs, `${id}.data`);
-                const warning = (overrides.seedStore ?? seedStore)(store, { program: runner.command[0], env });
+                const authEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !isLinearMcpToken(name)));
+                const warning = (overrides.seedStore ?? seedStore)(store, { program: runner.command[0], env: authEnv });
                 if (warning)
                     appendFileSync(logPath, `factory: ${warning}.\n`);
             }

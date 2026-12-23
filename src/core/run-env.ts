@@ -1,6 +1,8 @@
 // Which environment variables a phase run inherits. A building agent's shell can read and send anything it
 // inherits, so Factory's own credentials stay out of it by default.
 export type RunEnvPolicy = 'scrub' | 'allowlist'
+export const LINEAR_MCP_TOKEN = 'FACTORY_LINEAR_MCP_TOKEN'
+export const isLinearMcpToken = (name: string): boolean => name.toUpperCase() === LINEAR_MCP_TOKEN
 
 const DENIED_NAMES = new Set(
   ['GH_TOKEN', 'GITHUB_TOKEN', 'GH_ENTERPRISE_TOKEN', 'GITLAB_TOKEN', 'NPM_TOKEN', 'NODE_AUTH_TOKEN', 'GOOGLE_APPLICATION_CREDENTIALS', 'HEROKU_API_KEY', 'DOCKER_AUTH_CONFIG', 'KUBECONFIG', 'SSH_AUTH_SOCK', 'VAULT_TOKEN'],
@@ -25,7 +27,7 @@ export function phaseEnvironment(env: NodeJS.ProcessEnv, policy: RunEnvPolicy, p
     if (value === undefined) continue
     // The holdout path is for the holdout command alone; no phase run ever inherits it.
     // The approver directory and its settings are the same: only Factory's own processes use them.
-    if (name === 'FACTORY_HOLDOUT' || name.startsWith('FACTORY_APPROVER')) {
+    if (name === 'FACTORY_HOLDOUT' || name.startsWith('FACTORY_APPROVER') || isLinearMcpToken(name)) {
       removed.push(name)
       continue
     }

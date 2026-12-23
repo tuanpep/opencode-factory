@@ -295,7 +295,15 @@ test('runPhase: for the opencode runner the store is seeded, bound over the data
   try {
     const overrides = (report) => ({
       sandboxProbe: ready,
-      seedStore: (store, options) => { seeded.push(store); mkdirSync(store, { recursive: true }); writeFileSync(join(store, 'marker'), 'x'); assert.equal(options.program, 'opencode'); return undefined },
+      seedStore: (store, options) => {
+        assert.equal(options.env.FACTORY_LINEAR_MCP_TOKEN, undefined)
+        assert.equal(options.env.factory_linear_mcp_token, undefined)
+        assert.equal(options.env.PATH, process.env.PATH)
+        seeded.push(store)
+        mkdirSync(store, { recursive: true })
+        writeFileSync(join(store, 'marker'), 'x')
+        assert.equal(options.program, 'opencode')
+      },
       spawn: async (_r, invocation) => {
         const bound = binds(invocation.sandboxArgs).find((x) => x.from.endsWith('.data'))
         assert.match(bound.to, /\/opencode$/, 'bound over the OpenCode data directory')
@@ -303,7 +311,7 @@ test('runPhase: for the opencode runner the store is seeded, bound over the data
         return { exit: report ? 0 : 1, timedOut: false }
       },
     })
-    const failed = await runPhase(p.directory, 'app-1', { overrides: overrides(false) })
+    const failed = await runPhase(p.directory, 'app-1', { overrides: overrides(false), env: { ...process.env, FACTORY_LINEAR_MCP_TOKEN: 'fixture', factory_linear_mcp_token: 'fixture' } })
     assert.equal(failed.result, 'no-outcome')
     assert.ok(existsSync(join(seeded[0], 'marker')), 'the store of a failed run is kept')
     const ok = await runPhase(p.directory, 'app-1', { overrides: overrides(true) })

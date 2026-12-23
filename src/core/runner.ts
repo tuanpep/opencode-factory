@@ -14,7 +14,7 @@ import { killProcessGroup, spawnGroup, type SpawnResult } from './process.ts'
 import { ACTIVITY_FILE, applyRunEvent, createActivityWriter, readActivityFile, HOST_ACTIVITY_FILE, mergeActivity, type RunActivity } from './activity.ts'
 import { createSessionLog } from './session-log.ts'
 import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
-import { phaseEnvironment } from './run-env.ts'
+import { isLinearMcpToken, phaseEnvironment } from './run-env.ts'
 import { runShadowReview, type shadowModel } from './runner-shadow.ts'
 import { approverDir } from './approver.ts'
 import { holdoutReach, resolveHoldoutPath } from './holdout.ts'
@@ -654,7 +654,8 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       const dataDir = join(xdg('XDG_DATA_HOME', '.local/share'), 'opencode')
       if (opencode) {
         store = join(runs, `${id}.data`)
-        const warning = (overrides.seedStore ?? seedStore)(store, { program: runner.command[0] as string, env })
+        const authEnv = Object.fromEntries(Object.entries(env).filter(([name]) => !isLinearMcpToken(name)))
+        const warning = (overrides.seedStore ?? seedStore)(store, { program: runner.command[0] as string, env: authEnv })
         if (warning) appendFileSync(logPath, `factory: ${warning}.\n`)
       }
       let holdout: string | undefined
