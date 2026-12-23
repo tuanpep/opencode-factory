@@ -107,6 +107,33 @@ test('a headless run records moves under the run and refuses other issues', () =
   assert.deepEqual(headlessActor('ses_x', 'app-b2', 'factory', {}), { session: 'ses_x', agent: 'factory', extra: {} })
 })
 
+test('the native session runner bounds phase output and compaction unless the caller sets OpenCode config', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-phase-config-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q', directory], { timeout: 10000 })
+  const show = () => ({ ...issue, labels: ['factory:triage'] })
+  const config = parseFactoryConfig(JSON.stringify({ runner: 'opencode' }), { requireTest: false })
+  let seen
+  const spawn = async (_runner, invocation) => {
+    seen = invocation
+    return { exit: 0, timedOut: false }
+  }
+  const env = { PATH: process.env.PATH }
+  await runPhase(directory, issue.id, { env, runSlot: 'held', overrides: { config, show, spawn } })
+  assert.deepEqual(JSON.parse(seen.env.OPENCODE_CONFIG_CONTENT), {
+    tool_output: { max_bytes: 16384, max_lines: 400 },
+    compaction: { buffer: 800000, background: false },
+  })
+
+  const custom = '{"tool_output":{"max_bytes":2048}}'
+  await runPhase(directory, issue.id, { env: { ...env, OPENCODE_CONFIG_CONTENT: custom }, runSlot: 'held', overrides: { config, show, spawn } })
+  assert.equal(seen.env.OPENCODE_CONFIG_CONTENT, custom)
+
+  const cli = parseFactoryConfig(JSON.stringify({ runner: { command: [process.execPath, '-e', '0', '{promptFile}'] } }), { requireTest: false })
+  await runPhase(directory, issue.id, { env, runSlot: 'held', overrides: { config: cli, show, spawn } })
+  assert.equal(seen.env.OPENCODE_CONFIG_CONTENT, undefined)
+})
+
 test('session events become a readable log, a raw event file, and a session ID', () => {
   const dir = mkdtempSync(join(tmpdir(), 'factory-session-log-'))
   try {

@@ -22,7 +22,8 @@ const toolName = (part) => part?.name ?? part?.tool ?? 'unknown'
 const isReviewer = (agent) => ['review', 'thermos-review', 'thermos-quality'].includes(agent)
 
 function finalMessage(exported) {
-  const message = Array.isArray(exported?.messages) ? exported.messages.at(-1) : undefined
+  const messages = Array.isArray(exported?.messages) ? exported.messages : []
+  const message = messages.findLast((item) => item?.type === 'assistant')
   if (message?.type !== 'assistant' || message.error || num(message.time?.completed) === undefined) return
   if (message.content?.some((part) => part.type === 'tool')) return
   return message

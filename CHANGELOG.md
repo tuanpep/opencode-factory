@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Headless phase runs under the native OpenCode session runner set bounded tool output (16 KiB / 400 lines), earlier compaction (`compaction.buffer` 800000, background off), and clear old tool-result payloads when the request exceeds ~100k tokens while keeping the last three results and Factory's state tools, unless the caller already supplies `OPENCODE_CONFIG_CONTENT`. Interactive sessions keep the user's configuration. The phase skills also ask agents to read targeted ranges and avoid dumping logs. `bench/analyze.mjs` ignores trailing idle records when reading the final answer.
+
 - `factory stats` and Console Insights report time to the next primary outcome by failure cause, with unresolved episodes and incomplete evidence listed separately.
 
 - Status and Console Now distinguish temporary retry delays from exhausted retries. They identify timeouts and interruptions from primary runs and keep temporary waits out of the attention count.

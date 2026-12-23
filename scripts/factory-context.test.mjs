@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { CLEARED_TOOL_RESULT, clearOldToolResults, estimateTokens } from '../dist/opencode/context.js'
+
+const big = (size) => 'x'.repeat(size)
+const result = (text, type = 'text') => type === 'content' ? { type: 'content', value: [{ type: 'text', text }] } : { type, value: text }
+const toolMessage = (id, name, text, type = 'text') => ({ role: 'tool', content: [{ type: 'tool-result', id, name, result: result(text, type) }] })
+
+test('clearOldToolResults leaves a request below the trigger unchanged', () => {
+  const messages = [toolMessage('1', 'read', 'small')]
+  const before = JSON.stringify(messages)
+  const outcome = clearOldToolResults({ system: [], messages })
+  assert.deepEqual(outcome, { cleared: 0, freedTokens: 0 })
+  assert.equal(JSON.stringify(messages), before)
+})
+
+test('clearOldToolResults clears old tool results and keeps recent ones verbatim', () => {
+  const messages = [
+    toolMessage('old', 'read', big(500_000)),
+    toolMessage('recent-1', 'read', big(5_000)),
+    toolMessage('recent-2', 'read', big(5_000)),
+    toolMessage('recent-3', 'read', big(5_000)),
+  ]
+  const outcome = clearOldToolResults({ system: [{ type: 'text', text: 'phase prompt' }], messages })
+  assert.equal(outcome.cleared, 1)
+  assert.ok(outcome.freedTokens > 100_000)
+  assert.equal(messages[0].content[0].result.value, CLEARED_TOOL_RESULT)
+  for (const message of messages.slice(1)) assert.match(message.content[0].result.value, /^x+$/)
+  assert.equal(messages[0].content[0].id, 'old', 'the tool call record stays in the message')
+})
+
+test('clearOldToolResults keeps Factory state tools and clears content result payloads with a marker', () => {
+  const messages = [
+    toolMessage('old-read', 'read', big(300_000), 'content'),
+    toolMessage('state', 'factory_report_outcome', big(200_000), 'json'),
+    toolMessage('recent-1', 'read', big(1_000)),
+    toolMessage('recent-2', 'read', big(1_000)),
+    toolMessage('recent-3', 'read', big(1_000)),
+  ]
+  const outcome = clearOldToolResults({ messages })
+  assert.equal(outcome.cleared, 1)
+  assert.deepEqual(messages[0].content[0].result, { type: 'content', value: [{ type: 'text', text: CLEARED_TOOL_RESULT }] })
+  assert.equal(messages[1].content[0].result.value, big(200_000))
+})
+
+test('clearOldToolResults waits for enough savings and ignores an already cleared transcript', () => {
+  const messages = [
+    toolMessage('old', 'read', big(2_000)),
+    toolMessage('recent', 'read', big(1_000)),
+  ]
+  const before = messages[0].content[0].result.value
+  const skipped = clearOldToolResults({ messages }, { triggerTokens: 100, keepRecentToolResults: 1, clearAtLeastTokens: 5_000 })
+  assert.deepEqual(skipped, { cleared: 0, freedTokens: 0 })
+  assert.equal(messages[0].content[0].result.value, before)
+
+  const bigMessages = [
+    toolMessage('old', 'read', big(500_000)),
+    toolMessage('recent-1', 'read', big(1_000)),
+    toolMessage('recent-2', 'read', big(1_000)),
+    toolMessage('recent-3', 'read', big(1_000)),
+  ]
+  assert.equal(clearOldToolResults({ messages: bigMessages }).cleared, 1)
+  const second = clearOldToolResults({ messages: bigMessages })
+  assert.equal(second.cleared, 0)
+  assert.equal(estimateTokens(bigMessages) > 100_000, false)
+})

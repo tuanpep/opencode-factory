@@ -6,6 +6,7 @@ import { globalConfigDir, installPlugins, packageRoot } from './install.js';
 import { watchRunActivity } from './opencode/activity.js';
 import { registerFactoryAuto } from './opencode/auto.js';
 import { registerFactoryBoard } from './opencode/board.js';
+import { clearOldToolResults } from './opencode/context.js';
 import { registerFactoryHarness } from './opencode/harness.js';
 import { registerFactoryIntake } from './opencode/intake.js';
 import { registerFactoryLimits } from './opencode/limits.js';
@@ -65,6 +66,10 @@ async function setupFactory(ctx) {
     await registerFactoryLimits(ctx);
     const workflow = parseWorkflow(readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'));
     await ctx.session.hook('context', (event) => {
+        // Phase runs are long tool-heavy sessions. Clear old tool payloads before they crowd the context; ordinary
+        // interactive sessions keep their full transcript.
+        if (process.env.FACTORY_RUN)
+            clearOldToolResults(event);
         const text = workflowFor(event.agent, workflow);
         if (!text)
             return;

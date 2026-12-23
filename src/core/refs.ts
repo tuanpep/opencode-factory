@@ -188,6 +188,7 @@ export function restoreRefs(directory: string, moved: readonly MovedRef[]): stri
   for (const { ref, before, after } of moved) {
     const result = runGit(directory, after ? ['update-ref', ref, before, after] : ['update-ref', ref, before])
     if (!result.ok) failed.push(ref)
+    else noteRefMove(directory, ref)
   }
   return failed
 }

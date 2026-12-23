@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 
 import { dirname } from 'node:path'
 import { approverDir, approverFiles } from './approver.ts'
 import { readJsonLines } from './json.ts'
-import { factoryStatePath, stateFileHash, WRITES_LEDGER } from './state.ts'
+import { factoryStatePath, recordStateWrite, stateFileHash, WRITES_LEDGER } from './state.ts'
 
 /*
  * Detects a phase agent that wrote Factory's state files directly, to approve itself or forge evidence.
@@ -117,4 +117,5 @@ export function restoreApprovals(directory: string, before: StateSnapshot): void
   mkdirSync(dirname(path), { recursive: true })
   if (before.approvals) writeFileSync(path, before.approvals)
   else if (existsSync(path)) writeFileSync(path, '[]\n')
+  recordStateWrite(directory, 'approvals.json')
 }

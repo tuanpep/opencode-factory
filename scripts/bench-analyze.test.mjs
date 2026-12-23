@@ -39,6 +39,11 @@ test('sessionMetrics splits model wait, generation, tools, and subagents', () =>
   assert.match(metrics.answer, /getMonth/)
 })
 
+test('finalAnswer ignores trailing non-assistant records', () => {
+  const exported = { messages: [assistant('factory', 0, 1, 2, text('Fixed.')), { type: 'idle', time: { created: 3, idle: 4 } }] }
+  assert.equal(finalAnswer(exported), 'Fixed.')
+})
+
 test('childSessionOf falls back to the sessionID line in the tool output', () => {
   assert.equal(childSessionOf({ state: { content: [{ type: 'text', text: 'done\nsessionID: ses_abc' }] } }), 'ses_abc')
   assert.equal(childSessionOf({ state: {} }), undefined)

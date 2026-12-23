@@ -56,6 +56,13 @@ export function isWorkingPhase(phase: unknown): phase is WorkingPhase {
   return typeof phase === 'string' && Object.hasOwn(PHASE_SKILLS, phase)
 }
 
+// Native phase runs get bounded tool output and earlier compaction through OpenCode's inline config. This applies
+// only to the phase process; interactive sessions keep the user's configuration. A caller-supplied value wins.
+const PHASE_OPENCODE_CONFIG = JSON.stringify({
+  tool_output: { max_bytes: 16384, max_lines: 400 },
+  compaction: { buffer: 800000, background: false },
+})
+
 export function readSkill(name: string, root: string = PACKAGE_ROOT): string {
   const text = readFileSync(join(root, 'opencode-workflow', 'skills', name, 'SKILL.md'), 'utf8')
   return text.replace(/^---\n[\s\S]*?\n---\n/, '').replace(/<!--[\s\S]*?-->\n*/g, '').trim()
@@ -620,9 +627,11 @@ export async function runPhase(directory: string, issueID: string, { overrides =
       }
       appendFileSync(logPath, `factory: no state channel for this run (${errorMessage(error)}); it will write state directly.\n`)
     }
+    const providedConfig = extraEnv.OPENCODE_CONFIG_CONTENT ?? inherited.env.OPENCODE_CONFIG_CONTENT
     const runEnv: NodeJS.ProcessEnv = {
       ...inherited.env, ...extraEnv, FACTORY_RUN: id, FACTORY_ISSUE: issueID, FACTORY_PHASE: phase, FACTORY_ROLE: PHASE_ROLES[phase], FACTORY_CLI: cliCommand(),
       ...(channel ? { FACTORY_CHANNEL: channel.socketPath, FACTORY_CHANNEL_TOKEN: channel.token } : {}),
+      ...(runner.host === 'opencode' && providedConfig === undefined ? { OPENCODE_CONFIG_CONTENT: PHASE_OPENCODE_CONFIG } : {}),
     }
     if (limits.warning) appendFileSync(logPath, `factory: ${limits.warning}\n`)
     let sandboxArgs: string[] | undefined
