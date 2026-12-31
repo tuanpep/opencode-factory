@@ -3,7 +3,8 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from 'node:os'
 import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { z } from 'zod'
-import { isIssueID, readBeadsIssue } from './beads.ts'
+import { isIssueID } from './beads.ts'
+import { tracker } from './tracker.ts'
 import { phaseOf } from './board.ts'
 import { readFactoryConfig, type FactoryConfig } from './config.ts'
 import { git } from './git.ts'
@@ -137,7 +138,7 @@ const field = (input: unknown, name: string): unknown => (isRecord(input) ? inpu
 
 // Repro: the new test must fail on the unchanged HEAD, in a throwaway worktree, before any fix.
 export async function runRepro(directory: string, { session = 'cli', input, signal, overrides = {} }: StationRun): Promise<string> {
-  const beads = { show: readBeadsIssue, ...overrides.beads }
+  const beads = { show: tracker.show, ...overrides.beads }
   const testFile = field(input, 'test')
   const expect = field(input, 'expect')
   if (expect !== undefined && (typeof expect !== 'string' || !expect || expect.length > 200)) throw new Error('expect must be a short string the failure output should contain.')
@@ -345,7 +346,7 @@ async function reproveFix(directory: string, receipt: ReproReceipt, identity: Ca
 
 // Fix: the same test, unchanged since the repro, must now pass in the candidate checkout.
 export async function runFix(directory: string, { session = 'cli', input, signal, overrides = {} }: StationRun): Promise<string> {
-  const beads = { show: readBeadsIssue, ...overrides.beads }
+  const beads = { show: tracker.show, ...overrides.beads }
   const issue = await checkIssue(directory, field(input, 'issue'), ['building', 'review'], beads)
   const receiptPath = factoryStatePath(directory, `receipts/${issue}.repro.json`)
   if (!existsSync(receiptPath)) throw new Error(`No repro receipt for ${issue}. Run factory-repro with a failing test first.`)

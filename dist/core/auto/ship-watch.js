@@ -12,7 +12,7 @@ import { errorMessage } from '../types.js';
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from '../holdout.js';
 import { noteRefMove } from '../refs.js';
 import { assertOwnedTip, checkedOutBranches, mergeInto, moveBranch, mustGit, prepareIntegration, removeWorktree, revParse, runGit } from '../worktree.js';
-import { realAutoBeads, autoActor, readAutoState, saveAutoState, commandNotFound, describeAuto, describeEpicShip, lockEpic, noteCleanupDebt } from './epic-state.js';
+import { realAutoBeads, autoActor, readAutoState, saveAutoState, epicShipped, isWorkItem, commandNotFound, describeAuto, describeEpicShip, lockEpic, noteCleanupDebt } from './epic-state.js';
 /** The pull request body: the epic, each child and the commit it landed as, and the check that gated every merge. */
 export function pullRequestBody(state, config) {
     const children = Object.values(state.children);
@@ -59,10 +59,10 @@ async function shipLocked(directory, epic, { intervalSeconds = 15, signal, watch
             return { ship, text: describeEpicShip(ship, epic) };
         const confirmed = { ...ship, closePending: false };
         try {
-            if ((await beads.show(directory, epic)).status !== 'closed') {
+            if (!(await epicShipped(beads, directory, epic))) {
                 await beads.close(directory, epic, `Shipped: ${ship.pr?.url ?? state.branch} merged into ${ship.base}.`);
-                if ((await beads.show(directory, epic)).status !== 'closed')
-                    throw new Error(`${epic} is still open in Beads.`);
+                if (!(await epicShipped(beads, directory, epic)))
+                    throw new Error(`${epic} is still open in the tracker.`);
             }
             saveAutoState(directory, { ...state, ship: confirmed });
         }
@@ -624,8 +624,12 @@ export async function continueEpicAutoAfterBuild(directory, epic, { intervalSeco
     if (!state || state.status !== 'finished')
         return undefined;
     const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
-    if (!epicShippingPending(state, config))
-        return describeAuto(state, true);
+    if (!epicShippingPending(state, config)) {
+        // Issues planned after the epic finished start another round on it.
+        const beads = deps.beads ?? realAutoBeads;
+        const added = (await beads.children(directory, epic)).some((issue) => isWorkItem(issue) && issue.status !== 'closed' && !state.children[issue.id]);
+        return added && (await beads.show(directory, epic)).status !== 'closed' ? undefined : describeAuto(state, true);
+    }
     const { text, fixing } = await shipAuto(directory, epic, { intervalSeconds, signal, watch, log, config, ...deps });
     // A fix round put the epic back to running: the caller runs the build loop, which ships again when it lands.
     return fixing ? undefined : text;

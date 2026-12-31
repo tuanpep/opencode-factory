@@ -163,6 +163,30 @@ Epic automation runs a whole Beads epic in parallel: `factory auto-plan <epic>` 
 
 Each epic child gets up to `maxReviewRounds` reviewer `request-changes` verdicts (default 2, range 1–10). After the first rejection, the next review starts with the prior blockers and checks the resolutions, regressions, and proof on the current diff. Reaching the limit holds that child even under `autoApprove`; independent children keep working. Restarting does not clear the hold. Inspect the blockers and run `factory auto <epic> --release <issue>` for another bounded set of rounds, not approval. Merge failures and runs without an outcome have separate limits.
 
+### Plan in Linear
+
+Factory can read a Linear project instead of Beads. Linear stays the only copy of the plan. Commit both settings in `factory.json`:
+
+```json
+{
+  "autoApprove": true,
+  "ship": { "autoMerge": "squash" },
+  "linear": { "project": "<project UUID, or the ID at the end of the project URL>" }
+}
+```
+
+Then set `LINEAR_API_KEY` in the shell that runs `factory`, not in a committed file. Agents do not inherit it.
+
+- **Epics are milestones.** Each project milestone is one epic, named `milestone-<first 8 characters of its ID>`. over9 takes them in Linear's milestone order.
+- **Todo is the go signal.** Factory builds issues in a Todo (unstarted) state. Backlog, Triage and issues someone else started are left alone.
+- **Order.** `blocks` relations and sub-issues are respected. An issue waiting for work outside its milestone is left out until that work ships.
+- **Status.** An issue moves to In Progress, then In Review. It turns Done, with a comment linking the pull request, only when that pull request merges.
+- **Closing an issue in Linear** while Factory builds it drops Factory's version. It does not release a held change; only `factory auto <epic> --release <issue>` at a terminal does.
+- **Fix rounds** for failing checks or conflicts are created as issues in the same milestone.
+- To redo finished work, file a new issue. Factory ignores a reopened one that it already merged.
+
+To plan from OpenCode, add Linear's MCP server (`https://mcp.linear.app/mcp`) to your OpenCode config and ask `factory` to plan there. The background runs use the API key instead, because they have no signed-in session. `factory intake`, `factory run` and the daemon's single-issue flow still need Beads.
+
 ### Overnight: `factory over9`
 
 `factory over9` builds planned epics one after another while you are away. Commit `"autoApprove": true` first; over9 refuses to start without it. Check the queue before you leave, then start it in a process that outlives the terminal:

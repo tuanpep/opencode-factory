@@ -19,7 +19,7 @@ import { appendFactoryEvent, factoryStatePath } from './state.js';
 import { errorMessage } from './types.js';
 import { resolveHoldout } from './holdout.js';
 import { checkRefName, checkedOutBranches, epicBranch, matchesAny, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.js';
-import { realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand, noteCleanupDebt } from './auto/epic-state.js';
+import { epicShipped, realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand, noteCleanupDebt } from './auto/epic-state.js';
 import { autoTick } from './auto/schedule.js';
 import { shipAuto, epicShippingPending } from './auto/ship-watch.js';
 export { realAutoBeads, MAX_HOLD_RETRIES, tickBackoffSeconds, readAutoState, readAutoStates, autoManagedIssues, parseClaims, openBlockers, describeBlockers, commandNotFound, setupWarning, shipPromise, isPassingFailure, isApprovalHold, describeAuto, autoReleaseCommand, } from './auto/epic-state.js';
@@ -442,12 +442,12 @@ export async function observeEpic(directory, epic, config, { now = Date.now(), g
         const stillWatching = () => !existsSync(stopPath(directory, epic)) && existsSync(path) && JSON.parse(readFileSync(path, 'utf8')).token === watch.token;
         if (previous.status === 'merged' && previous.closePending) {
             schedule();
-            if ((await beads.show(directory, epic)).status !== 'closed') {
+            if (!(await epicShipped(beads, directory, epic))) {
                 if (!stillWatching())
                     return false;
                 await beads.close(directory, epic, `Merged: ${previous.pr.url}`);
             }
-            if (stillWatching() && (await beads.show(directory, epic)).status === 'closed' && stillWatching()) {
+            if (stillWatching() && (await epicShipped(beads, directory, epic)) && stillWatching()) {
                 previous.closePending = false;
                 saveAutoState(directory, state);
                 rmSync(path, { force: true });

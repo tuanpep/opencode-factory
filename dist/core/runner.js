@@ -3,7 +3,8 @@ import { homedir } from 'node:os';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isIssueID, readBeadsIssue } from './beads.js';
+import { isIssueID } from './beads.js';
+import { tracker } from './tracker.js';
 import { BOARD, phaseOf } from './board.js';
 import { readFactoryConfig, resolvePhaseLimit } from './config.js';
 import { appendChained } from './chain.js';
@@ -443,7 +444,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     const runner = config.runner;
     if (!runner)
         throw new Error(`No runner configured. Add "runner": "opencode" or { "command": [...] } to ${config.path} and commit it.`);
-    const issue = await (overrides.show ?? readBeadsIssue)(directory, issueID);
+    const issue = await (overrides.show ?? tracker.show)(directory, issueID);
     if (issue?.id !== issueID)
         throw new Error('Beads returned an invalid issue.');
     if (issue.status === 'closed')

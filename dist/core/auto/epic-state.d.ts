@@ -1,4 +1,4 @@
-import { type NewChild, type SwarmPlan } from '../beads.ts';
+import type { NewChild, SwarmPlan } from '../beads.ts';
 import { type FactoryConfig, type ShipConfig } from '../config.ts';
 import { type RunSlots } from '../slots.ts';
 import { type RunPhaseOptions } from '../runner.ts';
@@ -144,7 +144,12 @@ export interface AutoBeads extends BeadsClient {
     reopen(directory: string, key: string, reason: string): MaybePromise<void>;
     /** Creates a task under the epic and returns its id: the child a ship fix round builds. Without it, rounds wait for a person. */
     create?(directory: string, input: NewChild): MaybePromise<string>;
+    /** Whether a merged epic is fully recorded, for a tracker whose epic can stay open for other work. */
+    shipped?(directory: string, epic: string): MaybePromise<boolean>;
 }
+/** Whether the tracker has recorded that the epic's pull request merged. */
+export declare const epicShipped: (beads: AutoBeads, directory: string, epic: string) => Promise<boolean>;
+/** The configured tracker, Beads or Linear. */
 export declare const realAutoBeads: AutoBeads;
 export type Log = (line: string) => void;
 export type PhaseRunner = (directory: string, issue: string, options: RunPhaseOptions) => Promise<RunRecord>;

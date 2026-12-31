@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { realBeads } from './beads.ts'
+import { tracker } from './tracker.ts'
 import { readFactoryConfig, type FactoryConfig, type ShipConfig } from './config.ts'
 import { isAbsolute } from './git.ts'
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from './holdout.ts'
@@ -393,7 +393,7 @@ export async function watchSingles(directory: string, deps: SingleDeps = {}, onl
   const now = deps.now ?? (() => new Date())
   const log = deps.log ?? (() => {})
   const toplevel = toplevelOf(directory)
-  const beads = deps.beads ?? realBeads
+  const beads = deps.beads ?? tracker
   const results: WatchResult[] = []
   for (const state of pending) {
     try {

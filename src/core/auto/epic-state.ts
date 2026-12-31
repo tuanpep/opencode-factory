@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { claimBeadsIssueAs, createBeadsChild, listBeadsChildrenAsync, listBeadsIssuesAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync, type NewChild, type SwarmPlan } from '../beads.ts'
+import type { NewChild, SwarmPlan } from '../beads.ts'
 import { type FactoryConfig, type ShipConfig } from '../config.ts'
 import { describeRunSlots, type RunSlots } from '../slots.ts'
 import { isAbsolute } from '../git.ts'
@@ -9,6 +9,7 @@ import { TRANSIENT_ERROR, type RunPhaseOptions } from '../runner.ts'
 import { describeShip, type Gh, type GitNet, type ShipState } from '../ship.ts'
 import { runCommand } from '../stations.ts'
 import { factoryStatePath, readFactoryEvents } from '../state.ts'
+import { tracker } from '../tracker.ts'
 import { errorCode, errorMessage, isRecord, type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from '../types.ts'
 
 export interface ChildState {
@@ -169,12 +170,16 @@ export interface AutoBeads extends BeadsClient {
   reopen(directory: string, key: string, reason: string): MaybePromise<void>
   /** Creates a task under the epic and returns its id: the child a ship fix round builds. Without it, rounds wait for a person. */
   create?(directory: string, input: NewChild): MaybePromise<string>
+  /** Whether a merged epic is fully recorded, for a tracker whose epic can stay open for other work. */
+  shipped?(directory: string, epic: string): MaybePromise<boolean>
 }
 
-// Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
-export const realAutoBeads: AutoBeads = {
-  ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, list: listBeadsIssuesAsync, create: createBeadsChild,
-}
+/** Whether the tracker has recorded that the epic's pull request merged. */
+export const epicShipped = async (beads: AutoBeads, directory: string, epic: string): Promise<boolean> =>
+  beads.shipped ? beads.shipped(directory, epic) : (await beads.show(directory, epic)).status === 'closed'
+
+/** The configured tracker, Beads or Linear. */
+export const realAutoBeads: AutoBeads = tracker
 
 export type Log = (line: string) => void
 export type PhaseRunner = (directory: string, issue: string, options: RunPhaseOptions) => Promise<RunRecord>

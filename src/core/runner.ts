@@ -3,7 +3,8 @@ import { homedir } from 'node:os'
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { isIssueID, readBeadsIssue } from './beads.ts'
+import { isIssueID } from './beads.ts'
+import { tracker } from './tracker.ts'
 import { BOARD, phaseOf } from './board.ts'
 import { readFactoryConfig, resolvePhaseLimit, type FactoryConfig, type Runner } from './config.ts'
 import { appendChained } from './chain.ts'
@@ -550,7 +551,7 @@ export async function runPhase(directory: string, issueID: string, { overrides =
   const config = overrides.config ?? readFactoryConfig(directory, { requireTest: false })
   const runner = config.runner
   if (!runner) throw new Error(`No runner configured. Add "runner": "opencode" or { "command": [...] } to ${config.path} and commit it.`)
-  const issue = await (overrides.show ?? readBeadsIssue)(directory, issueID)
+  const issue = await (overrides.show ?? tracker.show)(directory, issueID)
   if (issue?.id !== issueID) throw new Error('Beads returned an invalid issue.')
   if (issue.status === 'closed') throw new Error(`${issueID} is closed.`)
   const phase = phaseOf(issue.labels)

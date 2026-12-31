@@ -120,15 +120,20 @@ async function advanceEpic(directory: string, epic: string, options: AutoDeps & 
   const shipped = await continueEpicAutoAfterBuild(directory, epic, opts)
   if (shipped === undefined) {
     const existing = readAutoState(directory, epic)
-    const startAt = existing ? undefined : await latestBase(directory, config, options.gitNet)
+    // A new round on a shipped epic starts from the latest base too: its old branch is gone.
+    const startAt = existing && existing.status !== 'finished' ? undefined : await latestBase(directory, config, options.gitNet)
     const deps = { ...options, ...(startAt ? { startAt } : {}) }
     const preview = await previewEpic(directory, epic, deps)
-    if (preview.problems.length) return { status: 'blocked', detail: preview.problems.join('\n') }
+    if (preview.problems.length) return { status: 'blocked', detail: [...preview.problems, ...(preview.swarm.warnings ?? [])].join('\n') }
     if (!existing || unapprovedEpicChildren(preview, existing).length) await startEpic(directory, epic, { ...deps, approvedBy: CONFIG_APPROVER })
   }
   const text = shipped ?? (await runAuto(directory, epic, opts)).text
   const state = readAutoState(directory, epic)
-  return state ? classify(state, config, text) : { status: 'retry', detail: text }
+  if (!state) return { status: 'retry', detail: text }
+  const result = classify(state, config, text)
+  // A Linear milestone ships what was ready. Say what it left out.
+  const left = result.status === 'done' && config.linear ? (await (options.beads ?? realAutoBeads).swarm(directory, epic)).warnings ?? [] : []
+  return left.length ? { ...result, detail: [text, ...left].join('\n') } : result
 }
 
 const HEADINGS: [Over9Status, string][] = [
@@ -192,7 +197,7 @@ export async function runOver9(directory: string, options: Over9Options = {}): P
       for (const result of results) {
         if (stop.signal.aborted) break
         const { epic } = result
-        if (result.status === 'done' || result.status === 'held' || (stalls.get(epic) ?? 0) >= MAX_OVER9_STALLS) continue
+        if (result.status === 'held' || (stalls.get(epic) ?? 0) >= MAX_OVER9_STALLS) continue
         const before = landed(readAutoState(directory, epic))
         const was = result.status
         let next: Omit<Over9Result, 'epic'>
@@ -203,15 +208,15 @@ export async function runOver9(directory: string, options: Over9Options = {}): P
         }
         Object.assign(result, next)
         const moved = landed(readAutoState(directory, epic)) > before
-        if (moved || next.status === 'done') progressed = true
+        if (moved || (next.status === 'done' && was !== 'done')) progressed = true
         stalls.set(epic, next.status === 'retry' && !moved ? (stalls.get(epic) ?? 0) + 1 : 0)
         if (next.status !== was || next.status === 'retry') log(`over9 ${epic}: ${next.status}. ${next.detail.split('\n')[0]}`)
         write('Still running, or killed before it could finish.')
       }
       const pending = results.some((result) => result.status === 'waiting' || (result.status === 'retry' && (stalls.get(result.epic) ?? 0) < MAX_OVER9_STALLS))
       if (pending) await pause(pollSeconds, stop.signal)
-      // Finishing one epic can unblock another, so a pass that landed work earns one more.
-      else if (!progressed || !results.some((result) => result.status === 'blocked')) break
+      // Finishing one epic can unblock another, or issues left out of one already done, so progress earns another pass.
+      else if (!progressed) break
     }
   } finally {
     clearTimeout(timer)
