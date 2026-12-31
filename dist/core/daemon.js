@@ -1,7 +1,8 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { pendingApprovals } from './approvals.js';
 import { autoManagedIssues, observeEpic, readAutoStates } from './auto.js';
-import { boardBeadsShow, readBeadsIssuesAsync } from './beads.js';
+import { boardBeadsShow } from './beads.js';
+import { trackerFor } from './tracker.js';
 import { BOARD, PHASES, currentPhase, isPhase } from './board.js';
 import { readFactoryConfig, resolvePhaseLimit } from './config.js';
 import { describeRunSlots, machineRunSlots } from './slots.js';
@@ -30,7 +31,7 @@ export async function collectBoard(directory, { show, showMany, runScope = 'issu
     const eventsByIssue = groupByIssue(events, (event) => event.issue);
     const ids = [...eventsByIssue.keys()];
     // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
-    const bulk = showMany ?? (show ? undefined : readBeadsIssuesAsync);
+    const bulk = showMany ?? (show ? undefined : trackerFor(directory).showMany);
     let lookup = (id) => (show ?? boardBeadsShow)(directory, id);
     if (bulk) {
         try {

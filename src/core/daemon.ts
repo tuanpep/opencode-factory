@@ -1,7 +1,8 @@
 import { rmSync, writeFileSync } from 'node:fs'
 import { pendingApprovals } from './approvals.ts'
 import { autoManagedIssues, observeEpic, readAutoStates } from './auto.ts'
-import { boardBeadsShow, readBeadsIssuesAsync } from './beads.ts'
+import { boardBeadsShow } from './beads.ts'
+import { trackerFor } from './tracker.ts'
 import { BOARD, PHASES, currentPhase, isPhase } from './board.ts'
 import { readFactoryConfig, resolvePhaseLimit, type FactoryConfig } from './config.ts'
 import { describeRunSlots, machineRunSlots, type RunSlots } from './slots.ts'
@@ -60,7 +61,7 @@ export async function collectBoard(directory: string, { show, showMany, runScope
   const eventsByIssue = groupByIssue(events, (event) => event.issue)
   const ids = [...eventsByIssue.keys()]
   // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
-  const bulk = showMany ?? (show ? undefined : readBeadsIssuesAsync)
+  const bulk = showMany ?? (show ? undefined : trackerFor(directory).showMany)
   let lookup: (id: string) => MaybePromise<BeadsIssue> = (id) => (show ?? boardBeadsShow)(directory, id)
   if (bulk) {
     try {

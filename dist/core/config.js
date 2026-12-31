@@ -209,7 +209,13 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
     });
     const { phaseLimits, shadowReview, ...parsed } = parseWith(schema, config);
     // Do not change approval fingerprints for projects that do not opt in.
-    return { path, ...parsed, ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
+    const linear = config.linear === undefined ? undefined : parseWith(z.strictObject({ project: z.string({ error: `${path} linear.project must be a Linear project ID.` }).min(1, { error: `${path} linear.project must be a Linear project ID.` }) }, {
+        error: `${path} linear must be { "project": "<Linear project ID>" }.`,
+    }), config.linear);
+    // An issue turns Done when its pull request merges. Without shipping it never would.
+    if (linear && !config.ship)
+        throw new Error(`${path} linear needs "ship", for example "ship": { "autoMerge": "squash" }: an issue is Done in Linear when its pull request merges.`);
+    return { path, ...parsed, ...(linear ? { linear } : {}), ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
 }
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });

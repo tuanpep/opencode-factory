@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, unlinkSync, writeFileSync } from '
 import { basename, dirname, join } from 'node:path';
 import { addBeadsLabel, claimBeadsIssue, isBeadsIssueReady, isIssueID, openBlockers, readBeadsIssue, releaseBeadsClaim } from './beads.js';
 import { phaseOf } from './board.js';
+import { readFactoryConfig } from './config.js';
 import { git as runGit, isAbsolute } from './git.js';
 import { appendFactoryEvent } from './state.js';
 import { errorCode, errorMessage } from './types.js';
@@ -52,6 +53,9 @@ export async function intakeIssue(directory, { key, session, overrides = {}, sta
     const files = overrides.files ?? realFiles;
     if (git(directory, STATUS_ARGS).trim()) {
         throw new Error('Checkout is dirty. Factory intake only writes into a clean disposable checkout.');
+    }
+    if (!overrides.getIssue && readFactoryConfig(directory, { requireTest: false }).linear) {
+        throw new Error('This project plans in Linear. Build its issues with factory auto <milestone> or factory over9; single-issue intake works only with Beads.');
     }
     const getIssue = overrides.getIssue ?? readBeadsIssue;
     const issue = await getIssue(directory, key);

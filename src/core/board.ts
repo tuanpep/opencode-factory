@@ -1,7 +1,8 @@
+import { tracker } from './tracker.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { pendingApprovals, requestApproval, settleApproval } from './approvals.ts'
-import { isIssueID, realBeads } from './beads.ts'
+import { isIssueID } from './beads.ts'
 import { readFactoryConfig } from './config.ts'
 import { appendFactoryEvent } from './state.ts'
 import { INJECTION_LABEL, issueInjectionFlags } from './untrusted.ts'
@@ -185,7 +186,7 @@ export async function moveIssue(directory: string, input: Report, options: MoveO
   let report = input
   const now = options.now ?? (() => new Date())
   const appendEvent = options.appendEvent ?? appendFactoryEvent
-  const beads: BeadsClient = { ...realBeads, ...options.beads }
+  const beads: BeadsClient = { ...tracker, ...options.beads }
   const issue = await beads.show(directory, report.issue)
   if (issue?.id !== report.issue) throw new Error('Beads returned an invalid issue.')
   const current = currentPhase(issue.labels)

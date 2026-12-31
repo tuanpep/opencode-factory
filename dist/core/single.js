@@ -1,6 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { realBeads } from './beads.js';
+import { tracker } from './tracker.js';
 import { readFactoryConfig } from './config.js';
 import { isAbsolute } from './git.js';
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from './holdout.js';
@@ -382,7 +382,7 @@ export async function watchSingles(directory, deps = {}, only) {
     const now = deps.now ?? (() => new Date());
     const log = deps.log ?? (() => { });
     const toplevel = toplevelOf(directory);
-    const beads = deps.beads ?? realBeads;
+    const beads = deps.beads ?? tracker;
     const results = [];
     for (const state of pending) {
         try {

@@ -1,7 +1,8 @@
+import { tracker } from './tracker.js';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pendingApprovals, requestApproval, settleApproval } from './approvals.js';
-import { isIssueID, realBeads } from './beads.js';
+import { isIssueID } from './beads.js';
 import { readFactoryConfig } from './config.js';
 import { appendFactoryEvent } from './state.js';
 import { INJECTION_LABEL, issueInjectionFlags } from './untrusted.js';
@@ -143,7 +144,7 @@ export async function moveIssue(directory, input, options = {}) {
     let report = input;
     const now = options.now ?? (() => new Date());
     const appendEvent = options.appendEvent ?? appendFactoryEvent;
-    const beads = { ...realBeads, ...options.beads };
+    const beads = { ...tracker, ...options.beads };
     const issue = await beads.show(directory, report.issue);
     if (issue?.id !== report.issue)
         throw new Error('Beads returned an invalid issue.');

@@ -1,3 +1,4 @@
+import type { LinearConfig } from './linear.ts';
 import type { RunEnvPolicy } from './run-env.ts';
 import { type LimitsConfig } from './limits.ts';
 import { type SandboxConfig } from './sandbox.ts';
@@ -75,6 +76,8 @@ export interface FactoryConfig extends PhaseLimits {
     limits: LimitsConfig;
     /** Ship a finished epic: push its branch, open a pull request, and optionally turn on auto-merge. Off when absent. */
     ship?: ShipConfig | undefined;
+    /** Plan in this Linear project instead of Beads. */
+    linear?: LinearConfig | undefined;
 }
 export declare function resolvePhaseLimit<K extends keyof PhaseLimits>(config: Pick<FactoryConfig, K | 'phaseLimits'>, phase: WorkingPhase | undefined, key: K): PhaseLimits[K];
 export type MergeMethod = 'squash' | 'merge' | 'rebase';

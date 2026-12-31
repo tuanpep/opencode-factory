@@ -3,7 +3,8 @@ import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync,
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { z } from 'zod';
-import { isIssueID, readBeadsIssue } from './beads.js';
+import { isIssueID } from './beads.js';
+import { tracker } from './tracker.js';
 import { phaseOf } from './board.js';
 import { readFactoryConfig } from './config.js';
 import { git } from './git.js';
@@ -98,7 +99,7 @@ const ReproReceipt = z.object({
 const field = (input, name) => (isRecord(input) ? input[name] : undefined);
 // Repro: the new test must fail on the unchanged HEAD, in a throwaway worktree, before any fix.
 export async function runRepro(directory, { session = 'cli', input, signal, overrides = {} }) {
-    const beads = { show: readBeadsIssue, ...overrides.beads };
+    const beads = { show: tracker.show, ...overrides.beads };
     const testFile = field(input, 'test');
     const expect = field(input, 'expect');
     if (expect !== undefined && (typeof expect !== 'string' || !expect || expect.length > 200))
@@ -321,7 +322,7 @@ async function reproveFix(directory, receipt, identity, config, command, signal)
 }
 // Fix: the same test, unchanged since the repro, must now pass in the candidate checkout.
 export async function runFix(directory, { session = 'cli', input, signal, overrides = {} }) {
-    const beads = { show: readBeadsIssue, ...overrides.beads };
+    const beads = { show: tracker.show, ...overrides.beads };
     const issue = await checkIssue(directory, field(input, 'issue'), ['building', 'review'], beads);
     const receiptPath = factoryStatePath(directory, `receipts/${issue}.repro.json`);
     if (!existsSync(receiptPath))

@@ -1,6 +1,5 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { claimBeadsIssueAs, createBeadsChild, listBeadsChildrenAsync, listBeadsIssuesAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync } from '../beads.js';
 import {} from '../config.js';
 import { describeRunSlots } from '../slots.js';
 import { isAbsolute } from '../git.js';
@@ -9,6 +8,7 @@ import { TRANSIENT_ERROR } from '../runner.js';
 import { describeShip } from '../ship.js';
 import { runCommand } from '../stations.js';
 import { factoryStatePath, readFactoryEvents } from '../state.js';
+import { tracker } from '../tracker.js';
 import { errorCode, errorMessage, isRecord } from '../types.js';
 export function issueApprovalScope(issue) {
     const dependencies = Array.isArray(issue.dependencies) ? issue.dependencies : Array.isArray(issue.deps) ? issue.deps : [];
@@ -37,10 +37,10 @@ export function noteCleanupDebt(state, path, error, log) {
     state.cleanupDebt = { ...state.cleanupDebt, [path]: message };
     log(`Cleanup pending at ${path}: ${message}`);
 }
-// Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
-export const realAutoBeads = {
-    ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, list: listBeadsIssuesAsync, create: createBeadsChild,
-};
+/** Whether the tracker has recorded that the epic's pull request merged. */
+export const epicShipped = async (beads, directory, epic) => beads.shipped ? beads.shipped(directory, epic) : (await beads.show(directory, epic)).status === 'closed';
+/** The configured tracker, Beads or Linear. */
+export const realAutoBeads = tracker;
 export const AUTO_AGENT = 'factory-auto';
 /** Failed scheduler passes in a row, with nothing running, before the run gives up and waits for a person. */
 export const MAX_TICK_FAILURES = 8;
