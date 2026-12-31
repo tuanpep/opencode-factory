@@ -356,6 +356,21 @@ function copyModelsExample(root, plugins, destination) {
         }
     }
 }
+// Manifest keys of every file any bundle ships, whether or not this load selects it.
+function shippedAssets(root, destination) {
+    const keys = new Set();
+    const add = (_source, target) => keys.add(relative(destination, target).split(sep).join('/'));
+    for (const name of DEFAULT_PLUGINS) {
+        const pluginRoot = join(root, name);
+        copyDirectory(join(pluginRoot, 'skills'), join(destination, 'skills'), add, () => { });
+        copyDirectory(join(pluginRoot, 'opencode', 'agent'), join(destination, 'agents'), add, () => { });
+        copyDirectory(join(pluginRoot, 'opencode', 'command'), join(destination, 'commands'), add, () => { });
+        const workflow = join(pluginRoot, 'WORKFLOW.md');
+        if (existsSync(workflow))
+            add(workflow, join(destination, 'WORKFLOW.md'));
+    }
+    return keys;
+}
 // Copies the bundled skills, agents, and commands into an OpenCode config directory. A file the user edited
 // since the last install is left alone: the manifest records the hash of every file this installer wrote.
 // A later load with the same bundle returns after statting those files. node_modules is never copied.
@@ -413,11 +428,9 @@ export function installPlugins(options = {}) {
     acquireInstallLock(lock, options.staleLockMs ?? STALE_LOCK_MS);
     try {
         const manifest = readManifest(manifestPath);
-        const desired = new Set();
         const initialManifest = JSON.stringify(manifest);
         const install = (source, target) => {
             const key = relative(destination, target).split(sep).join('/');
-            desired.add(key);
             const content = readFileSync(source);
             if (!existsSync(target)) {
                 try {
@@ -457,8 +470,10 @@ export function installPlugins(options = {}) {
             copyModelsExample(root, plugins, destination);
             forgetNodeModules(destination, manifest, safeDirectory);
             if (reconcile) {
+                // Only files that no bundle ships any more. Projects with other `plugins` options share this directory.
+                const shipped = shippedAssets(root, destination);
                 for (const [key, digest] of Object.entries(manifest)) {
-                    if (desired.has(key))
+                    if (shipped.has(key))
                         continue;
                     const target = assetTarget(destination, key);
                     if (!target)

@@ -38,6 +38,6 @@ A new project, new package, or new top-level module whose module map cites no es
 
 ## Parallel home
 
-A parallel home opens a new package, folder, util, or layer while an existing module already owns that knowledge. The module map extends the sibling feature's home: same layer, same file split, same import direction (the **extend-the-existing-home** principle skill).
+A parallel home opens a new package, folder, util, or layer while an existing module already owns that knowledge. The module map extends the sibling feature's home: same layer, same file split, same import direction (the **principle-extend-the-existing-home** skill).
 
 A new module earns its place only when no existing owner holds that knowledge. Redesigning types inside the current home is the default.

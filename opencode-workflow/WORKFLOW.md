@@ -11,7 +11,7 @@
 
 ## Keep round trips few
 
-Every model call resends the whole context, so calls cost more than commands. Issue independent reads, searches, quick shell commands, and the skills a task needs together in one response. Open the files the request names first. Skip skills and documentation lookups for a small change that uses only the language, its standard library, or patterns already in the repository. Skills that the route or the board requires still apply.
+Every model call resends the whole context, so calls cost more than commands. Issue independent reads, searches, quick shell commands, and the skills a task needs together in one response. Fetch what the next step will need now, and, where your rules allow, chain commands that only feed each other. Run servers and watchers as background commands. Open the files the request names first. Skip skills and documentation lookups for a small change that uses only the language, its standard library, or patterns already in the repository. Skills that the route or the board requires still apply.
 
 ## Place the change
 

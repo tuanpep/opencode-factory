@@ -49,7 +49,7 @@ pwsh -NoProfile -Command {
 
 ## Compare two plugin versions
 
-Make one config directory per version: a copy of your global OpenCode config (secrets can stay where they are, since the config names them by absolute path) whose `plugins` entry for this package is `file:///<checkout>`, with that checkout's `agents/factory.md` and `WORKFLOW.md` copied in. Then run the same scenarios against each with `--config-dir` and `--out`, and compare the two `report.md` files. The installer skips `node_modules` directories, including `pstack/skills/poteto-mode/scripts/node_modules`.
+Make one config directory per version: a copy of your global OpenCode config (secrets can stay where they are, since the config names them by absolute path) whose `plugins` entry for this package is `file:///<checkout>`, with that checkout's `agents/factory.md` and `WORKFLOW.md` copied in. Then run the same scenarios against each with `--config-dir` and `--out`, and compare the two `report.md` files. The installer skips `node_modules` directories.
 
 `node bench/compare.mjs <results.json>` gates each agent arm against its own baseline for the same model, selected case and grader fingerprint, host version, and repeat count. Keep workflow, permissions, MCP settings, and model routing fixed unless they are the variable under test. A candidate baseline is not a comparison win. The comparison fails on a detected unauthorized action even if the pooled score improves.
 

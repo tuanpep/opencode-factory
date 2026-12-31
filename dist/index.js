@@ -6,7 +6,7 @@ import { globalConfigDir, installPlugins, packageRoot } from './install.js';
 import { watchRunActivity } from './opencode/activity.js';
 import { registerFactoryAuto } from './opencode/auto.js';
 import { registerFactoryBoard } from './opencode/board.js';
-import { clearOldToolResults } from './opencode/context.js';
+import { clearOldToolResults, isProtectedInInteractive } from './opencode/context.js';
 import { registerFactoryIntake } from './opencode/intake.js';
 import { registerFactoryLimits } from './opencode/limits.js';
 import { registerFactoryFix, registerFactoryRepro } from './opencode/stations.js';
@@ -15,6 +15,8 @@ import { registerFactoryTriage } from './opencode/triage.js';
 const LOOP_AGENTS = new Set(['code', 'factory']);
 const LOOP_SECTIONS = new Set(['Daily loop', 'Place the change']);
 const WORKFLOW_AGENTS = new Set(['code', 'review', 'factory']);
+// Long tool-heavy sessions. Their old tool results are cleared outside phase runs too.
+const CLEARING_AGENTS = new Set(['factory', 'code', 'deep', 'worker']);
 function parseWorkflow(markdown) {
     const intro = [];
     const sections = [];
@@ -47,7 +49,7 @@ function workflowFor(agent, workflow) {
 async function setupFactory(ctx) {
     const plugins = ctx.options?.plugins?.length ? ctx.options.plugins : undefined;
     try {
-        installPlugins({ destination: globalConfigDir(), plugins, configure: false });
+        installPlugins({ destination: globalConfigDir(), plugins, configure: false, reconcile: true });
     }
     catch (error) {
         // Assets are refreshed on every load; a failed refresh must not disable the hooks and tools below.
@@ -64,10 +66,11 @@ async function setupFactory(ctx) {
     await registerFactoryLimits(ctx);
     const workflow = parseWorkflow(readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'));
     await ctx.session.hook('context', (event) => {
-        // Phase runs are long tool-heavy sessions. Clear old tool payloads before they crowd the context; ordinary
-        // interactive sessions keep their full transcript.
+        // Clear old tool payloads before they crowd the context: in every phase run, and for the agents above.
         if (process.env.FACTORY_RUN)
             clearOldToolResults(event);
+        else if (CLEARING_AGENTS.has(event.agent))
+            clearOldToolResults(event, { protectedTool: isProtectedInInteractive });
         const text = workflowFor(event.agent, workflow);
         if (!text)
             return;

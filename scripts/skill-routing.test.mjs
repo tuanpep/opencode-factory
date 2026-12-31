@@ -107,31 +107,16 @@ test('board handoffs connect requirements to final-tree evidence without replaci
 })
 
 test('orchestrated slash commands target factory and preserve their safeguards', () => {
-  for (const id of ['learn', 'poteto-mode', 'how', 'why', 'architect', 'thermos', 'ship', 'fix-ci']) {
+  for (const id of ['how', 'why', 'architect', 'thermos', 'ship', 'fix-ci']) {
     const text = read(`opencode-workflow/opencode/command/${id}.md`)
     assert.match(frontmatter(text), /^agent: factory$/m, id)
     assert.match(text, /\$ARGUMENTS/, id)
   }
-  assert.match(read('opencode-workflow/opencode/command/learn.md'), /Delegate mining and AGENTS\.md edits to `@learn`\. Do not commit unless/)
-  assert.match(read('opencode-workflow/opencode/command/poteto-mode.md'), /Load the `poteto-mode` skill in full/)
 })
 
-test('build guide invokes skill IDs without advertising nonexistent slash commands', () => {
-  const guide = read('pstack/docs/guide/05-build-and-clean.md')
-  for (const id of ['tdd', 'deslop', 'unslop', 'no-comments']) {
-    assert.doesNotMatch(guide, new RegExp(`(?:^|[\\s\u0060])/${id}(?=[\\s\u0060]|$)`))
-    assert.ok(guide.includes(`@${id}`), id)
-  }
-})
-
-test('heavy workflows and principle references remain explicit-only assets', () => {
+test('heavy workflows and the principle reference remain explicit-only assets', () => {
   const ids = [
-    'architect', 'arena', 'automate-me', 'blast-radius', 'bro',
-    'control-cli', 'control-ui', 'create-verification-skill', 'figure-it-out', 'fix-ci', 'interrogate',
-    'loop-on-ci', 'maintain-verification-skill', 'no-comments', 'poteto-mode',
-    'recall', 'reflect', 'review-and-ship', 'setup-factory', 'show-me-your-work', 'swarm', 'tdd',
-    'teach', 'technical-writing',
-    ...readdirSync(new URL('pstack/skills/', root)).filter((id) => id.startsWith('principle-')),
+    'architect', 'fix-ci', 'review-and-ship', 'setup-factory', 'principle-extend-the-existing-home',
   ]
   for (const id of ids) {
     assert.match(frontmatter(skill(id)), /^disable-model-invocation: true$/m, id)
@@ -144,20 +129,6 @@ test('ordinary verification and investigation stay discoverable without advanced
   }
   assert.match(frontmatter(read('opencode-workflow/opencode/command/verify.md')), /^agent: code$/m)
   assert.match(frontmatter(read('opencode-workflow/opencode/command/review.md')), /^agent: review$/m)
-})
-
-test('Poteto orchestration advises Factory rather than running an alternate scheduler', () => {
-  const playbook = read('pstack/skills/poteto-mode/playbooks/orchestrate.md')
-  assert.match(playbook, /Factory is the only dispatcher/)
-  assert.match(playbook, /disjoint write paths/)
-  assert.match(playbook, /four active children total.*two researchers and three workers/)
-  assert.match(playbook, /All children are leaves/)
-  assert.match(playbook, /Factory's independent review policy/)
-  assert.doesNotMatch(playbook, /\bTask tool\b|\bsub-coordinator\b|\broughly ten\b|\borch init\b/)
-  assert.doesNotMatch(skill('poteto-mode'), /playbooks\/(?:babysit|shipping)\.md/)
-  for (const id of ['autopilot-full', 'autopilot-stack', 'multi-phase-plan', 'babysit', 'shipping']) {
-    assert.match(read(`pstack/skills/poteto-mode/playbooks/${id}.md`).split('\n').slice(0, 5).join('\n'), /Legacy stack reference only|Do not copy or run the legacy/, id)
-  }
 })
 
 test('Thermos supplements ordinary review and only adds quality by request', () => {
@@ -204,13 +175,6 @@ test('why keeps bounded research in its advertised description and instructions'
   assert.doesNotMatch(investigator, /one-investigator-per-category design|Cast a wide net first/)
 })
 
-test('teaching reuses evidence without mandatory dual investigation or image generation', () => {
-  const text = skill('teach')
-  assert.match(text, /Do not require both skills or parallel investigations/)
-  assert.match(text, /Generate images only when the user explicitly asks/)
-  assert.match(text, /Preserve uncertainty and citations/)
-})
-
 test('shipping discovery requires intent and the workflow gates each external action', () => {
   const text = skill('review-and-ship')
   assert.match(frontmatter(text), /explicit request to review and ship/)
@@ -223,33 +187,16 @@ test('installation preserves explicit-only skills and bounded investigator resou
   const destination = mkdtempSync(join(tmpdir(), 'opencode-routing-'))
   try {
     installPlugins({ destination, plugins: ['pstack', 'thermos', 'opencode-workflow'], configure: false, cleanup: false })
-    for (const id of ['architect', 'teach', 'control-ui', 'frontend-ui', 'poteto-mode', 'principle-extend-the-existing-home']) {
+    for (const id of ['architect', 'frontend-ui', 'principle-extend-the-existing-home']) {
       assert.equal(readFileSync(join(destination, 'skills', id, 'SKILL.md'), 'utf8'), skill(id))
     }
     const resource = 'skills/why/references/investigator-prompt.md'
     assert.equal(readFileSync(join(destination, resource), 'utf8'), read(`pstack/${resource}`))
     for (const [bundle, resource] of [
-      ['pstack', 'skills/poteto-mode/playbooks/orchestrate.md'],
       ['thermos', 'skills/thermos/SKILL.md'],
       ['opencode-workflow', 'skills/factory-plan/SKILL.md'],
       ['opencode-workflow', 'skills/real-world-testing/SKILL.md'],
     ]) assert.equal(readFileSync(join(destination, resource), 'utf8'), read(`${bundle}/${resource}`))
-  } finally {
-    rmSync(destination, { recursive: true, force: true })
-  }
-})
-
-test('installation provides the explicit-only feature-workflow ID and its canonical playbook', () => {
-  const destination = mkdtempSync(join(tmpdir(), 'opencode-routing-'))
-  try {
-    installPlugins({ destination, plugins: ['pstack'], configure: false })
-    const aliasDir = join(destination, 'skills', 'feature-workflow')
-    const alias = readFileSync(join(aliasDir, 'SKILL.md'), 'utf8')
-    assert.match(frontmatter(alias), /^name: feature-workflow$/m)
-    assert.match(frontmatter(alias), /^disable-model-invocation: true$/m)
-    const playbook = 'poteto-mode/playbooks/feature.md'
-    assert.ok(alias.includes(`\`../${playbook}\``), 'alias references the installed sibling playbook')
-    assert.equal(readFileSync(join(aliasDir, '..', playbook), 'utf8'), read(`pstack/skills/${playbook}`))
   } finally {
     rmSync(destination, { recursive: true, force: true })
   }
@@ -260,10 +207,6 @@ test('frontend verification does not require advanced control tooling', () => {
   assert.match(frontmatter(frontend), /Not for backend-only changes, non-UI TypeScript, or read-only explanations/)
   assert.match(frontend, /No separate control skill or new automation framework is required/)
   assert.match(frontend, /load its `browser` skill when available/)
-  const control = skill('control-ui')
-  assert.match(control, /bind it to loopback/)
-  assert.match(control, /Close only processes/)
-  assert.doesNotMatch(control, /\/tmp\/|chromium\.launch\(/)
 })
 
 test('placement allows cohesive extraction while preserving ownership and behavior', () => {
@@ -275,6 +218,17 @@ test('placement allows cohesive extraction while preserving ownership and behavi
   assert.match(text, /avoid circular imports/)
   assert.match(text, /Compilation alone does not prove equivalence/)
   assert.match(text, /not frontend bundle splitting/)
+})
+
+test('no shipped prompt names a removed skill, agent, or command', () => {
+  const removed = /\b(?:poteto-mode|control-(?:ui|cli)|loop-on-ci|continual-learning|interrogate skill|arena)\b|principle-(?!extend-the-existing-home)[a-z]|@(?:comments|learn)\b|(?<![\w/])\/(?:learn|poteto-mode)\b/
+  const dirs = ['pstack/skills/', 'pstack/opencode/', 'thermos/skills/', 'thermos/opencode/', 'opencode-workflow/skills/', 'opencode-workflow/opencode/']
+  for (const dir of dirs) {
+    for (const file of readdirSync(new URL(dir, root), { recursive: true }).filter((name) => name.endsWith('.md'))) {
+      assert.doesNotMatch(read(dir + file.replaceAll('\\', '/')), removed, dir + file)
+    }
+  }
+  assert.doesNotMatch(read('opencode-workflow/opencode-model-routing.example.jsonc'), /"(?:comments|learn)"/)
 })
 
 test('quality review requires structural evidence rather than a file-size finding', () => {

@@ -154,7 +154,7 @@ Recheck these at each release. A sudden change is a reason to look closer.
 | Source lines | 13,848 (core 11,649, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
 | Largest module | `web.ts`, 697 lines (`auto.ts` split into `auto/*`, 178 to 488 lines each) | same |
 | Runtime dependencies | 2 | `package.json` |
-| Shipped skills | 55 pstack, 3 thermos, 14 workflow | `ls */skills` |
+| Shipped skills | 13 pstack, 3 thermos, 13 workflow | `ls */skills` |
 | Real-host coverage | OpenCode 2.4.6 and 2.6.4, Beads 1.3.4 | `opencode-host` CI job |
 
 ## Updating this profile

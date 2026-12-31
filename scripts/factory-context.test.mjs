@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { CLEARED_TOOL_RESULT, clearOldToolResults, estimateTokens } from '../dist/opencode/context.js'
+import { CLEARED_TOOL_RESULT, clearOldToolResults, estimateTokens, isProtectedInInteractive } from '../dist/opencode/context.js'
 
 const big = (size) => 'x'.repeat(size)
 const result = (text, type = 'text') => type === 'content' ? { type: 'content', value: [{ type: 'text', text }] } : { type, value: text }
@@ -43,6 +43,12 @@ test('clearOldToolResults keeps Factory state tools and clears content result pa
   assert.equal(messages[1].content[0].result.value, big(200_000))
 })
 
+test('interactive sessions keep skill instructions, answers, and child reports', () => {
+  const kept = ['skill', 'question', 'subagent', 'factory_report_outcome']
+  for (const name of kept) assert.equal(isProtectedInInteractive(name), true, name)
+  assert.equal(isProtectedInInteractive('read'), false)
+})
+
 test('clearOldToolResults waits for enough savings and ignores an already cleared transcript', () => {
   const messages = [
     toolMessage('old', 'read', big(2_000)),
@@ -77,6 +83,8 @@ test('clearing happens in batches, so the start of a growing session stays ident
   const transcript = []
   const sent = []
   for (let turn = 0; turn < 120; turn++) {
+    // An interactive session also has user turns and plain replies between tool calls.
+    if (turn % 10 === 0) transcript.push({ role: 'assistant', content: [{ type: 'text', text: 'done' }] }, { role: 'user', content: [{ type: 'text', text: `request ${turn}` }] })
     transcript.push({ role: 'assistant', content: [{ type: 'tool-call', id: `t${turn}` }] }, toolMessage(`t${turn}`, 'read', `${turn}${big(8_000)}`))
     // OpenCode passes a fresh copy of the full transcript on every call.
     const messages = structuredClone(transcript)

@@ -34,16 +34,16 @@ A new project, a new package, or a new top-level module still runs Phase A. A ch
 
 - Read the stack first. Use the manifest (`package.json`, `go.mod`, `pyproject.toml`, `Cargo.toml`, or the equivalent), `AGENTS.md`, and an existing decision directory (`docs/adr`, `docs/decisions`, or `adr`) when the repo has one.
 - Fetch at most three primary sources for this problem in this stack. Official documentation for the stack counts. Stop after three. This session fetches, or `@research` runs `node <absolute-path-of-scripts/fetch-sources.mjs>` beside this skill. Pass that absolute path in the brief. A remembered pattern with no source does not count.
-- Bring back two or three named approaches, the constraints each assumes, and which one fits. The sketch adopts that fit. Run arena only when two of those approaches are structurally distinct and both fit. The candidate set is the approaches research found.
-- When the repo already has layers, the chosen practice lands in those layers (the **extend-the-existing-home** principle skill). A new project uses the researched practice as its module map.
+- Bring back two or three named approaches, the constraints each assumes, and which one fits. The sketch adopts that fit. Compare candidates only when two of those approaches are structurally distinct and both fit. The candidate set is the approaches research found.
+- When the repo already has layers, the chosen practice lands in those layers (the **principle-extend-the-existing-home** skill). A new project uses the researched practice as its module map.
 
 Write the rationale, including Practice, into the existing decision directory. If the repo has none, write `docs/adr/<module>.md`. Implementation reads that file. Write no module files before it exists.
 
 ## Phase B: Sketch
 
-If grounding left only one viable shape, write one design package in this session per `references/rationale-template.md` and continue. Name the rejected non-starter in one line. Do not run arena to produce a second flavor of the same shape.
+If grounding left only one viable shape, write one design package in this session per `references/rationale-template.md` and continue. Name the rejected non-starter in one line. Do not produce a second flavor of the same shape.
 
-Run the **arena** skill only when two or more structurally distinct designs remain plausible after grounding. This is the **exhaust-the-design-space** principle skill: it applies to novel or one-way-door choices, not mechanical work with an established pattern. Pass `references/runner-prompt.md` as each runner's prompt. Each candidate produces a design package shaped per `references/rationale-template.md`: the caller's usage written first, then the type sketch, function signatures, module map, and prose rationale derived from it.
+Run parallel candidates only when two or more structurally distinct designs remain plausible after grounding. This applies to novel or one-way-door choices, not mechanical work with an established pattern. Pass `references/runner-prompt.md` as each runner's prompt. Each candidate produces a design package shaped per `references/rationale-template.md`: the caller's usage written first, then the type sketch, function signatures, module map, and prose rationale derived from it.
 
 Use the configured architect runners. Without a configured role map, use the parent model rather than inventing model slugs. On OpenCode, use `worker` for normal candidates and `expert` only for a high-risk design candidate. Default to two candidates. Do not add a third unless the user asked or a third whole-shape alternative is real. Whole-shape alternatives, not point fixes inside one shape. Runners are leaves; they do not spawn.
 
@@ -51,7 +51,7 @@ Screen every candidate against [`references/design-red-flags.md`](references/des
 
 Compare viable candidates on interface depth. Prefer the design that hides more complexity behind a smaller, simpler public surface. A rich interface can keep call chains short by concentrating capability instead of scattering it across layers.
 
-Arena returns one synthesized design package. The synthesis decision populates the rationale's "Synthesis decision" section.
+Pick one candidate as the base, graft what the others did better, and return one design package. The synthesis decision populates the rationale's "Synthesis decision" section.
 
 ## Phase C: Agree (opt-in)
 
@@ -59,7 +59,7 @@ Default: proceed directly to implementation with the synthesized design. No huma
 
 Opt in to a checkpoint when the invoker explicitly asks: "/architect with checkpoint," "stop and show me before implementing," or similar. Then surface the synthesized design and pause for sign-off.
 
-The synthesis can ship as its own commit either way. That's the "scaffold first" mode of the **foundational-thinking** principle skill; subsequent commits read as filling in bodies against a stable contract. Planned and scoped breakage during fill-in is fine, per the **outcome-oriented-execution** principle skill. For adversarial pressure on the design before implementing, run the **interrogate** skill on the synthesized sketch.
+The synthesis can ship as its own commit either way. That is "scaffold first": subsequent commits read as filling in bodies against a stable contract. Planned and scoped breakage during fill-in is fine. For adversarial pressure on the design before implementing, ask one reviewer to try to break the sketch.
 
 If the human pushes back on the shape (in a checkpoint or after the fact), treat that as Phase A evidence. Re-ground and re-run Phase B before writing more code.
 
@@ -71,7 +71,7 @@ Deviations from the sketch are signal worth surfacing, not friction to absorb si
 
 ## Phase E: Scrap when the architecture is wrong
 
-If implementation keeps producing friction the sketch can't absorb, throw the sketch out. Don't bolt fixes onto a wrong design, per the **redesign-from-first-principles** and **fix-root-causes** principle skills.
+If implementation keeps producing friction the sketch can't absorb, throw the sketch out. Don't bolt fixes onto a wrong design Fix the root cause.
 
 The signal is a *pattern*, not single instances. Tells:
 
@@ -87,9 +87,9 @@ Use judgment. A few edge cases don't condemn an architecture. Some problems are 
 When you scrap:
 
 1. Re-run the **how** skill over what's been built. The implementation lessons enter the new design as inputs, not vibes.
-2. Redesign as if the new constraints had been day-one assumptions, per redesign-from-first-principles.
-3. Subtract before adding, per the **subtract-before-you-add** principle skill. The new sketch should be smaller than the old one before it grows.
-4. Return to Phase B. Re-run arena only if two structurally distinct designs are still open; otherwise sketch the new shape here.
+2. Redesign as if the new constraints had been day-one assumptions.
+3. Subtract before adding. The new sketch should be smaller than the old one before it grows.
+4. Return to Phase B. Compare candidates again only if two structurally distinct designs are still open; otherwise sketch the new shape here.
 
 ## Outputs
 

@@ -9,6 +9,8 @@ export interface ContextBudgetOptions {
     /** Tool names whose results are never cleared. */
     protectedTool?: (name: string) => boolean;
 }
+/** In an interactive session, skill instructions, question answers, and child reports also stay. A re-run repeats a child's edits. */
+export declare const isProtectedInInteractive: (name: string) => boolean;
 /** Approximate token count from serialized characters; good enough for a threshold heuristic. */
 export declare function estimateTokens(value: unknown): number;
 /**

@@ -4,5 +4,5 @@
 import { DEFAULT_PLUGINS, globalConfigDir, installPlugins, packageRoot } from '../dist/install.js'
 
 const destination = globalConfigDir()
-installPlugins({ destination, plugins: DEFAULT_PLUGINS, root: packageRoot(), configure: false })
+installPlugins({ destination, plugins: DEFAULT_PLUGINS, root: packageRoot(), configure: false, reconcile: true })
 console.log(`Installed Factory assets to ${destination}`)

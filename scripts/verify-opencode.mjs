@@ -6,7 +6,7 @@ import { runTests } from './run-tests.mjs'
 const repositoryRoot = dirname(dirname(fileURLToPath(import.meta.url)))
 
 const expectedAgents = {
-  pstack: ['research', 'worker', 'expert', 'comments', 'ci-watcher'],
+  pstack: ['research', 'worker', 'expert', 'ci-watcher'],
   thermos: ['thermos-quality', 'thermos-review'],
   'opencode-workflow': [
     'code',
@@ -19,7 +19,6 @@ const expectedAgents = {
     'factory-run-planning',
     'factory-run-building',
     'factory-run-review',
-    'learn',
   ],
 }
 
@@ -55,6 +54,12 @@ const deletedAssets = [
   'opencode-workflow/opencode/agent/wolf.md',
   'opencode-workflow/opencode/command/rigor.md',
   'pstack/opencode/agent/playbook.md',
+  'pstack/opencode/agent/comments.md',
+  'opencode-workflow/opencode/agent/learn.md',
+  'opencode-workflow/opencode/command/learn.md',
+  'opencode-workflow/opencode/command/poteto-mode.md',
+  'opencode-workflow/skills/continual-learning/SKILL.md',
+  'pstack/skills/poteto-mode/SKILL.md',
 ]
 
 const legacyHostPatterns = [
@@ -326,7 +331,7 @@ if (!existsSync(architectCommand)) {
   errors.push('architect command does not load the architect skill')
 }
 
-for (const [command, agent] of [['deep', 'factory'], ['learn', 'factory'], ['poteto-mode', 'factory'], ['review', 'review'], ['thermos', 'factory']]) {
+for (const [command, agent] of [['deep', 'factory'], ['review', 'review'], ['thermos', 'factory']]) {
   const path = join(workflowRoot, 'opencode', 'command', `${command}.md`)
   if (!existsSync(path) || getFrontmatter(path).agent !== agent) {
     errors.push(`/${command} must target ${agent}.`)

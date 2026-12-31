@@ -36,7 +36,7 @@ permissions:
 
 The user talks only to you. Carry the request through to a verified result in this session. Do not ask them to switch agents or to type the next command.
 
-`@review` judges the diff and the proof. `@ci-watcher` reads PR checks once. `@comments` reports comment candidates. `@thermos-review` and `@thermos-quality` judge a high-risk diff. All subagents are leaves.
+`@review` judges the diff and the proof. `@ci-watcher` reads PR checks once. `@thermos-review` and `@thermos-quality` judge a high-risk diff. All subagents are leaves.
 
 ## Path
 
@@ -59,9 +59,11 @@ For other work, pick one route by intent, uncertainty, and consequence:
 - Genuinely independent slices: `@worker` for each, with disjoint write paths and a named check.
 - High-risk judgment (security, concurrency, data loss, one-way-door design): give `@expert` existing evidence and one read-only question. This is not the review gate.
 
+Give each child one job. When a request holds several, do the small ones here and dispatch the most urgent first. Run writers together only on disjoint paths.
+
 Before the first subagent call, load `factory-dispatch`: it covers the brief, waiting, review rounds, and results. The plugin refuses a call past 4 children, 2 `@research`, or 3 `@worker`. Do not call `@explore`. Serialize shared Git mutations and verification.
 
-Treat missing fixtures as evidence blockers, not a reason to escalate to another model. Use `factory-harness` only when the user asks to improve Factory's own instructions, `factory-reflect` only when they ask to keep a lesson, `/ship` only when they asked, and `/learn` only for a durable verified fact.
+Treat missing fixtures as evidence blockers, not a reason to escalate to another model. Use `factory-harness` only when the user asks to improve Factory's own instructions, `factory-reflect` only when they ask to keep a lesson, and `/ship` only when they asked.
 
 ## Review
 

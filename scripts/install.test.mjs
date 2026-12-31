@@ -152,7 +152,7 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
   try {
     const result = installPlugins({ destination, plugins: ['pstack', 'thermos', 'opencode-workflow'] })
     assert.equal(result.destination, destination)
-    assert.equal(existsSync(join(destination, 'skills', 'poteto-mode', 'SKILL.md')), true)
+    assert.equal(existsSync(join(destination, 'skills', 'architect', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'skills', 'cli-for-agents', 'SKILL.md')), true)
     assert.equal(existsSync(join(destination, 'skills', 'cli-for-agents', 'LICENSE')), true)
     assert.equal(existsSync(join(destination, 'agents', 'code.md')), true)
@@ -186,7 +186,7 @@ test('installPlugins copies skills, agents, commands, and WORKFLOW.md', () => {
     const deep = readFileSync(join(destination, 'agents', 'deep.md'), 'utf8')
     assert.match(deep, /action: subagent\s+resource: "\*"\s+effect: deny/)
     assert.match(readFileSync(join(destination, 'commands', 'deep.md'), 'utf8'), /^agent: factory$/m)
-    for (const name of ['expert', 'comments', 'ci-watcher']) assert.equal(existsSync(join(destination, 'agents', `${name}.md`)), true)
+    for (const name of ['expert', 'ci-watcher']) assert.equal(existsSync(join(destination, 'agents', `${name}.md`)), true)
     assert.equal(existsSync(join(destination, 'AGENTS.md')), false)
   } finally {
     rmSync(destination, { recursive: true, force: true })
@@ -248,13 +248,80 @@ test('ownership refresh and explicit reconciliation preserve custom files', () =
     assert.equal(readFileSync(join(destination, 'agents', 'legacy.md'), 'utf8'), 'one')
     installPlugins({ root, destination, plugins: ['thermos'], configure: false })
     assert.equal(existsSync(join(destination, 'agents', 'owned.md')), true)
+    // Another project's narrower bundle selection removes nothing that a bundle still ships.
     installPlugins({ root, destination, plugins: ['thermos'], configure: false, reconcile: true })
+    assert.equal(readFileSync(join(destination, 'agents', 'owned.md'), 'utf8'), 'two')
+    for (const name of ['owned.md', 'edited.md']) rmSync(join(agents, name))
+    writeFileSync(join(destination, 'agents', 'mine.md'), 'mine')
+    installPlugins({ root, destination, plugins: ['pstack'], configure: false, reconcile: true })
     assert.equal(existsSync(join(destination, 'agents', 'owned.md')), false)
+    assert.equal(readFileSync(join(destination, 'agents', 'mine.md'), 'utf8'), 'mine')
     assert.equal(readFileSync(join(destination, 'agents', 'edited.md'), 'utf8'), 'custom')
     assert.equal(readFileSync(join(destination, 'agents', 'legacy.md'), 'utf8'), 'one')
   } finally {
     rmSync(destination, { recursive: true, force: true })
     rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('plugin load removes retired assets the user has not changed, and nothing else', async () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
+  const original = process.env.OPENCODE_CONFIG_DIR
+  try {
+    process.env.OPENCODE_CONFIG_DIR = destination
+    const put = (path, body) => {
+      mkdirSync(join(destination, path, '..'), { recursive: true })
+      writeFileSync(join(destination, path), body)
+    }
+    // As an earlier release left it: two retired files it wrote, one of which the user then edited.
+    const owned = ['skills/poteto-mode/SKILL.md', 'agents/learn.md', 'commands/learn.md']
+    for (const path of owned) put(path, 'shipped\n')
+    const digest = createHash('sha256').update('shipped\n').digest('hex')
+    put('.opencode-factory-assets.json', JSON.stringify(Object.fromEntries(owned.map((path) => [path, digest]))))
+    put('commands/learn.md', 'my edit\n')
+    put('skills/teach/SKILL.md', 'another kit\n')
+    const { default: plugin } = await import('../dist/index.js')
+    await plugin.setup({ options: { plugins: ['pstack'] } })
+    assert.equal(existsSync(join(destination, 'skills', 'poteto-mode', 'SKILL.md')), false)
+    assert.equal(existsSync(join(destination, 'agents', 'learn.md')), false)
+    assert.equal(readFileSync(join(destination, 'commands', 'learn.md'), 'utf8'), 'my edit\n')
+    assert.equal(readFileSync(join(destination, 'skills', 'teach', 'SKILL.md'), 'utf8'), 'another kit\n')
+  } finally {
+    if (original === undefined) delete process.env.OPENCODE_CONFIG_DIR
+    else process.env.OPENCODE_CONFIG_DIR = original
+    rmSync(destination, { recursive: true, force: true })
+  }
+})
+
+test('the context hook clears old tool results for the long-session agents only', async () => {
+  const destination = mkdtempSync(join(tmpdir(), 'opencode-plugins-'))
+  const saved = { dir: process.env.OPENCODE_CONFIG_DIR, run: process.env.FACTORY_RUN }
+  try {
+    process.env.OPENCODE_CONFIG_DIR = destination
+    delete process.env.FACTORY_RUN
+    const hooks = []
+    const registry = { transform: async () => {} }
+    const { default: plugin } = await import('../dist/index.js')
+    await plugin.setup({ options: {}, agent: registry, command: registry, tool: registry, session: { hook: async (name, fn) => hooks.push(fn) } })
+    const result = (name, size) => ({ role: 'tool', content: [{ type: 'tool-result', id: name, name, result: { type: 'text', value: 'x'.repeat(size) } }] })
+    const session = (agent, size) => {
+      const messages = [result('skill', 30_000), result('question', 30_000), result('read', size), result('read', 10), result('read', 10), result('read', 10)]
+      hooks[0]({ agent, system: [], messages })
+      return messages.map((message) => message.content[0].result.value.length)
+    }
+    for (const agent of ['factory', 'code', 'deep', 'worker']) {
+      const [skillLength, answerLength, oldRead] = session(agent, 500_000)
+      assert.deepEqual([skillLength, answerLength], [30_000, 30_000], agent)
+      assert.ok(oldRead < 100, agent)
+      assert.equal(session(agent, 100_000)[2], 100_000, `${agent}: a short session is untouched`)
+    }
+    for (const agent of ['review', 'research', 'expert', 'pure', 'build']) assert.equal(session(agent, 500_000)[2], 500_000, agent)
+  } finally {
+    for (const [key, value] of [['OPENCODE_CONFIG_DIR', saved.dir], ['FACTORY_RUN', saved.run]]) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+    rmSync(destination, { recursive: true, force: true })
   }
 })
 
@@ -357,7 +424,7 @@ test('globalConfigDir honors OPENCODE_CONFIG_DIR and XDG_CONFIG_HOME', () => {
 })
 
 test('packageRoot is the repository root', () => {
-  assert.equal(existsSync(join(packageRoot(), 'pstack', 'skills', 'poteto-mode', 'SKILL.md')), true)
+  assert.equal(existsSync(join(packageRoot(), 'pstack', 'skills', 'architect', 'SKILL.md')), true)
 })
 
 test('a fresh installer lock refuses, a stale one is reclaimed, and setup survives either', async () => {

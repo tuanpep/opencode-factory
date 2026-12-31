@@ -18,4 +18,4 @@ Extend the existing screen, component, or style module. Reuse design tokens and 
 
 Use the repository's existing focused tests first. For interaction or visual changes, exercise the affected journey in the running app using available browser tooling. If using the host's browser tools, load its `browser` skill when available. No separate control skill or new automation framework is required for routine verification.
 
-Observe the resulting state, not just a screenshot of the happy path. Check failure recovery and keyboard behavior when changed. A copy-only edit may need only the existing text test; match verification effort to risk. Report what was tested and what remains unverified. Use `control-ui` explicitly only when advanced Electron/CDP or profiling guidance is needed.
+Observe the resulting state, not just a screenshot of the happy path. Check failure recovery and keyboard behavior when changed. A copy-only edit may need only the existing text test; match verification effort to risk. Report what was tested and what remains unverified.

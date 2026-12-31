@@ -1,4 +1,4 @@
-// Keeps a headless phase run's request lean by clearing old tool-result payloads once the context grows past a
+// Keeps a long session's request lean by clearing old tool-result payloads once the context grows past a
 // threshold. Tool-call records stay in the transcript; only the bulky result is replaced with a short marker.
 // This is the tool-result clearing pattern from Anthropic's context engineering guidance. Factory's own state tools
 // and the plan submission stay intact, and the most recent tool results stay verbatim, always including every result the model has not seen yet.
@@ -11,6 +11,8 @@ const DEFAULTS = {
 const isRecord = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 // Factory phase tools are small and carry board, proof, or approval state. Keep them visible in history.
 const isProtectedTool = (name) => /^(?:factory[-_]|submit_plan$)/.test(name);
+/** In an interactive session, skill instructions, question answers, and child reports also stay. A re-run repeats a child's edits. */
+export const isProtectedInInteractive = (name) => name === 'skill' || name === 'question' || name === 'subagent' || isProtectedTool(name);
 /** Approximate token count from serialized characters; good enough for a threshold heuristic. */
 export function estimateTokens(value) {
     try {

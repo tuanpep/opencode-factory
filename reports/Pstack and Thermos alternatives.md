@@ -4,7 +4,7 @@
 
 ## Pstack: retire the conflicting scheduler
 
-The optional [Poteto playbook](../pstack/skills/poteto-mode/playbooks/orchestrate.md#L15-L21) describes nested Task dispatch with roughly ten children in flight. [Factory](../opencode-workflow/opencode/agent/factory.md#L146) caps concurrent children at four and prohibits children from spawning. Disable that playbook on OpenCode until it delegates scheduling to Factory. Keep its disjoint ownership and independent verification practices.
+The optional Poteto playbook (since removed) describes nested Task dispatch with roughly ten children in flight. [Factory](../opencode-workflow/opencode/agent/factory.md#L146) caps concurrent children at four and prohibits children from spawning. Disable that playbook on OpenCode until it delegates scheduling to Factory. Keep its disjoint ownership and independent verification practices.
 
 Preserve [verify-this](../opencode-workflow/opencode/command/verify.md#L6) for baseline comparisons, [how](../pstack/skills/how/SKILL.md) and [why](../pstack/skills/why/SKILL.md) for investigation, and [architect](../opencode-workflow/WORKFLOW.md#L18) for new module boundaries. Removing the bundle would break existing instructions.
 

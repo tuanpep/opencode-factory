@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `factory`, `worker`, and `deep` prompts ask for fewer model round trips: batched reads, one job per child, and servers in the background.
+- Interactive `factory`, `code`, `deep`, and `worker` sessions also clear old tool results above about 100,000 tokens, in batches. Loaded skills and your answers to questions are kept.
+- A plugin load now removes installed files that no bundle ships any more. It removes only files the installer recorded and you have not changed. Narrowing the `plugins` option removes nothing.
+- **Removed skills:** `arena`, `automate-me`, `blast-radius`, `bro`, `control-cli`, `control-ui`, `create-verification-skill`, `feature-workflow`, `figure-it-out`, `interrogate`, `loop-on-ci`, `maintain-verification-skill`, `no-comments`, `poteto-mode`, `recall`, `reflect`, `show-me-your-work`, `swarm`, `tdd`, `teach`, `technical-writing`, `continual-learning`, and every `principle-*` skill except `principle-extend-the-existing-home`.
+- **Removed agents and commands:** `comments`, `learn`, `/learn`, and `/poteto-mode`. The pstack guide is removed too.
 - Old tool results are cleared in batches. Before, every call after about 100,000 tokens changed the middle of the request and broke the provider's prompt cache.
 - Removed the `compaction.buffer` default for phase runs. OpenCode ignores it for Claude models, which it compacts near 367,000 tokens.
 - `factory stats` shows the cached share of model input and the tool calls per run.

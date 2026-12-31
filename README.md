@@ -6,9 +6,9 @@ OpenCode plugin and standalone `factory` harness for daily development: a known-
 
 | Name | Folder | What it adds |
 |------|--------|--------------|
-| `pstack` | [pstack/](pstack/) | Poteto Mode, engineering principles, shipping/CI/verification skills, and multi-agent workflows |
+| `pstack` | [pstack/](pstack/) | Design, investigation, shipping, CI, and verification skills, and leaf agents |
 | `thermos` | [thermos/](thermos/) | Deep branch review for correctness, security, and maintainability |
-| `opencode-workflow` | [opencode-workflow/](opencode-workflow/) | Primary agents, slash commands, `WORKFLOW.md`, and `/learn` |
+| `opencode-workflow` | [opencode-workflow/](opencode-workflow/) | Primary agents, slash commands, and `WORKFLOW.md` |
 
 ## Prerequisites
 
@@ -64,7 +64,7 @@ To limit which bundles are copied, set plugin options in `opencode.json`:
 }
 ```
 
-Valid `plugins` values are `pstack`, `thermos`, and `opencode-workflow`. The default is all three. Bundle selection limits what this load installs; it does not remove previously installed global files, which another project may still use.
+Valid `plugins` values are `pstack`, `thermos`, and `opencode-workflow`. The default is all three. Bundle selection limits what this load installs; it does not remove the other bundles, which another project may still use. A load does remove files that no bundle ships any more, unless you changed them.
 
 For a local clone, use its absolute path for `package` instead of the Git specifier.
 
@@ -72,9 +72,9 @@ For a local clone, use its absolute path for `package` instead of the Git specif
 
 Talk to `factory` about the task. It dispatches work and reports the results; `code`, `review`, and `pure` are subagents. Factory makes small changes itself and delegates large or independent work. It dispatches `@review` for changes that are large or risky, or when you ask, with one batch of fixes and one recheck. Small features and visual changes get no reviewer unless you ask. Deep thermos review runs only on request or for auth, secrets, payments, and changes to existing stored data.
 
-`research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. `comments` reports comment candidates. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
+`research` gathers read-only evidence. `worker` owns one implementation or test slice. `expert` owns one high-risk judgment. `ci-watcher` reads PR checks once. Factory can dispatch review leaves for a high-risk diff. Leaves cannot spawn. Run `/setup-factory` after installation to configure the installed subagent models. Per-Task roles in `models.conf` take effect only on hosts with per-Task model selection; on V2, calls through the same named wrapper share its configured model. Shell access is not sandboxed; see [workflow configuration](opencode-workflow/README.md).
 
-Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/learn`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses intake and triage when appropriate. Tracked bugs move through a phase board kept in Beads labels, modeled on Mastra Factory's: intake, triage, planning, building, review, then done or canceled. Repro and fix prove a bug with a test that fails on the unchanged base and then passes, running only the test command committed in `factory.json` and never one from an issue. See [workflow configuration](opencode-workflow/README.md#board). See [SETUP.md](SETUP.md) for install and init, and [pstack/docs/guide/](pstack/docs/guide/README.md) for a pstack walkthrough.
+Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses intake and triage when appropriate. Tracked bugs move through a phase board kept in Beads labels, modeled on Mastra Factory's: intake, triage, planning, building, review, then done or canceled. Repro and fix prove a bug with a test that fails on the unchanged base and then passes, running only the test command committed in `factory.json` and never one from an issue. See [workflow configuration](opencode-workflow/README.md#board). See [SETUP.md](SETUP.md) for install and init.
 
 Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. Beads (`bd`) must be installed and initialized in the repository. Intake and triage check permission before starting a linked child session. The child’s final reply returns to Factory. Use the normal supervised development path after triage, with a trusted project test and fresh verification. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
 
