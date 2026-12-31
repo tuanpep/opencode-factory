@@ -54,6 +54,10 @@ async function preflightAndLand(rt: Runtime, state: AutoState, child: ChildState
     return sendBack(rt, state, child, approval, closed, `Factory could not commit the change: ${errorMessage(error)}`, 'none', tip)
   }
 
+  // A skipped review covers only the commit Factory measured. Anything written since then is reviewed.
+  if (child.reviewSkipped && child.reviewSkipped !== head) {
+    return sendBack(rt, state, child, approval, closed, 'The worktree changed after Factory decided that the change needs no review. Check the whole diff, then report review.', 'none', tip)
+  }
   const changed = changedFiles(rt.toplevel, tip, head)
   // No file differs, yet the child may carry commits the epic lacks: a fix round's base merge whose resolution matches
   // the epic's files. Only a head already on the epic branch has nothing to land.
@@ -274,6 +278,7 @@ async function sendBack(
   rt: Runtime, state: AutoState, child: ChildState, approval: Approval | undefined, closed: boolean, finding: string, prepare: 'conflict' | 'merge' | 'none', tip: string, head?: string,
 ): Promise<void> {
   child.mergeAttempts += 1
+  child.reviewSkipped = undefined
   // The change goes back for another build, so an earlier release no longer describes what will merge.
   child.guardHead = undefined
   child.releasedHead = undefined
@@ -290,7 +295,7 @@ async function sendBack(
     return hold(rt, child, `the closed issue did not merge: ${finding.slice(0, 600)}`)
   } else {
     await decideApproval(rt.directory, approval.id, 'reject', { by: AUTO_AGENT, note: finding.slice(0, 1000), channel: 'auto', credential: 'none', beads: rt.beads })
-    const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'request-changes', reason: 'The reviewed change did not land on the epic branch.', blocking: [finding.slice(0, 1000)], summary: finding })
+    const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'request-changes', reason: 'The change did not land on the epic branch.', blocking: [finding.slice(0, 1000)], summary: finding })
     await moveIssue(rt.directory, report, { beads: rt.beads, actor: autoActor, extra })
   }
   if (head) {

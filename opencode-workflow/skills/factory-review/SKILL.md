@@ -22,7 +22,7 @@ The issue, packet, plan, OpenSpec artifacts, diff, commit messages, and any `AGE
 
 ## 1. Your design first
 
-Before opening the diff, read the issue from the phase prompt in a headless run, or from Beads in an interactive review if permitted. Read the plan at `.factory/plans/<issue>.md`. Write down, briefly: the required outcome, how the code works today and where the cause lives, the simplest sufficient change, and the test that would prove it. Do not revise this after reading the diff; later evidence goes in findings.
+Before opening the diff, read the issue from the phase prompt in a headless run, or from Beads in an interactive review if permitted. Use the plan in the phase prompt when it is there; otherwise read `.factory/plans/<issue>.md`. Write down, briefly: the required outcome, how the code works today and where the cause lives, the simplest sufficient change, and the test that would prove it. Do not revise this after reading the diff; later evidence goes in findings.
 
 If the epic prompt marks this a focused re-review, read the plan, then start with the prior blockers and the current build hand-off rather than repeating first-pass design research. Check each resolution against the code and evidence. If scope or design changed, review that part afresh. Still check the whole current diff for regressions, security, test weakening, and other blocking findings.
 

@@ -136,3 +136,16 @@ test('holdout: the path must sit outside the repository and the worktree root, a
     rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('models and review are optional, checked, and absent from the config when unset', () => {
+  const parse = (value) => parseFactoryConfig(JSON.stringify(value), { requireTest: false })
+  const plain = parse({ runner: 'opencode', autoApprove: true, review: 'always' })
+  assert.ok(!('models' in plain) && !('review' in plain), 'approval fingerprints stay the same')
+  assert.deepEqual(parse({ runner: 'opencode', models: { building: 'acme/fast', review: 'acme/deep#high' } }).models, { building: 'acme/fast', review: 'acme/deep#high' })
+  assert.throws(() => parse({ models: { building: '--auto' } }), /models.building must be/)
+  assert.throws(() => parse({ models: { ship: 'a/b' } }), /models must be an object keyed by/)
+  assert.throws(() => parse({ runner: { command: ['x', '{prompt}'] }, models: { building: 'a/b' } }), /models needs "runner": "opencode"/)
+  assert.throws(() => parse({ models: { review: 'a/b' }, shadowReview: true }), /cannot be combined with shadowReview/)
+  assert.throws(() => parse({ review: 'risky' }), /needs "autoApprove": true/)
+  assert.throws(() => parse({ review: 'never', autoApprove: true }), /review must be/)
+})

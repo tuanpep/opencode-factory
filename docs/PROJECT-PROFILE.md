@@ -123,6 +123,7 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2026-12-31 | Lighter sessions: Factory agent details move to on-demand skills, harness library tools become `factory` commands only, phases can use different models, and `review: "risky"` can skip review for small changes but stays off by default | Every model call resends the prompt, and each child costs a build and a review session. Skipping review removes a safety check from unattended merges, so a person must choose it |
 | 2026-12-31 | Linear is an alternative tracker behind the `AutoBeads` interface, read and written directly through its API with a key. No import into Beads. Issues are Done only when the pull request merges, and `ship` is required | The user plans in Linear and wants one copy. Background runs have no signed-in MCP session. Landing on an epic branch is not delivery, and other milestones may depend on it |
 | 2026-12-31 | `factory over9` supervises epics serially through the existing epic automation, only under committed `autoApprove`, and parks whatever needs a person instead of deciding it | The night should not add a second scheduler or a second trust policy. Serial epics share the same run slots anyway, and a later epic can start from what an earlier one shipped |
 | 2026-12-20 | The phase-run sandbox wraps the whole `opencode run` process in bubblewrap (`sandbox: "bwrap"`, Linux and WSL2 first; other platforms fall back to `none` with a warning), with a read-only root, an empty `$HOME`, a per-run OpenCode store, and `.git/factory` hidden. Reports, plans, verdicts, and receipts reach Factory through a per-run Unix-socket channel served by `runPhase` with a bearer token, not by file writes. Network goes from `full` to a provider-only CONNECT proxy later | Wrapping only the shell tool leaves the file tools and plugin open. A hidden state directory is what makes the tamper ledger and the hash chain hold against a determined agent, and the channel keeps reporting working. A per-run store removes the SQLite lock with parallel runs. bwrap needs no daemon and works on this machine; the proxy needs a real-host proof first. Design: `docs/SANDBOX.md` |
@@ -153,7 +154,7 @@ Recheck these at each release. A sudden change is a reason to look closer.
 | Source lines | 13,848 (core 11,649, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
 | Largest module | `web.ts`, 697 lines (`auto.ts` split into `auto/*`, 178 to 488 lines each) | same |
 | Runtime dependencies | 2 | `package.json` |
-| Shipped skills | 55 pstack, 3 thermos, 11 workflow | `ls */skills` |
+| Shipped skills | 55 pstack, 3 thermos, 14 workflow | `ls */skills` |
 | Real-host coverage | OpenCode 2.4.6 and 2.6.4, Beads 1.3.4 | `opencode-host` CI job |
 
 ## Updating this profile

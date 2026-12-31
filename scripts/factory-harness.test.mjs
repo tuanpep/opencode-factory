@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../dist/core/harness.js'
-import { registerFactoryHarness } from '../dist/opencode/harness.js'
 
 function checkout() {
   const directory = mkdtempSync(join(tmpdir(), 'factory-harness-'))
@@ -76,39 +75,14 @@ test('keeping the base adds no library entry', () => {
   rmSync(directory, { recursive: true, force: true })
 })
 
-function toolsFor({ deny = [], env = {} } = {}) {
+test('the skills split out of factory.md stay editable, in the invariant scope', () => {
   const directory = checkout()
-  const tools = {}
-  const ctx = {
-    tool: { transform: async (fn) => fn({ add: (value) => { tools[value.name] = value } }) },
-    permission: { assert: async (input) => { if (deny.includes(input.action)) throw new Error(`${input.action} denied`) } },
-    session: { get: async () => ({ location: { directory } }) },
+  for (const id of ['factory-board', 'factory-epic', 'factory-dispatch']) {
+    const file = { path: `${id}/SKILL.md`, body: 'new text\n' }
+    assert.throws(() => proposeHarness(directory, { id, domain: 'workflow', diagnosis: 'x', scope: 'domain', index: 1, files: [file] }), /belongs to the invariant scope/)
+    assert.match(proposeHarness(directory, { id, domain: 'workflow', diagnosis: 'x', scope: 'invariant', index: 1, files: [file] }), /Recorded/)
   }
-  return { directory, tools, ready: registerFactoryHarness(ctx, { env }) }
-}
-
-test('compose asks before writing, and a headless session leaves the compose pending', async () => {
-  const denied = toolsFor({ deny: ['factory_approve'] })
-  await denied.ready
-  await denied.tools.factory_harness_propose.execute({ id: 'ask', domain: 'workflow', diagnosis: 'skipped verify', scope: 'invariant', index: '1', files: [invariant] }, { sessionID: 's', agent: 'factory', messageID: 'm', id: 't' })
-  await denied.tools.factory_harness_probe.execute({ id: 'ask', scope: 'invariant', index: '1', command: 'npm test', expected: 'skipped', observed: 'ran' }, { sessionID: 's', agent: 'factory', messageID: 'm', id: 't' })
-  await assert.rejects(
-    denied.tools.factory_harness_compose.execute({ id: 'ask', keep: 'invariant:1', ...experience, edits: [helpedFactory] }, { sessionID: 's', agent: 'factory', messageID: 'm', id: 't' }),
-    /factory_approve denied/,
-  )
-  assert.match(readLibraryIndex(denied.directory, 'workflow'), /No harness library entries/)
-
-  const headless = toolsFor({ env: { FACTORY_RUN: '1' } })
-  await headless.ready
-  const call = (name, input) => headless.tools[name].execute(input, { sessionID: 's', agent: 'factory', messageID: 'm', id: 't' })
-  await call('factory_harness_propose', { id: 'wait', domain: 'workflow', diagnosis: 'skipped verify', scope: 'invariant', index: '1', files: [invariant] })
-  await call('factory_harness_probe', { id: 'wait', scope: 'invariant', index: '1', command: 'npm test', expected: 'skipped', observed: 'ran' })
-  const pending = await call('factory_harness_compose', { id: 'wait', keep: 'invariant:1', ...experience, edits: [helpedFactory] })
-  assert.match(pending.content, /Pending compose wait/)
-  assert.match(readLibraryIndex(headless.directory, 'workflow'), /No harness library entries/)
-  assert.match(applyStaged(headless.directory, 'wait'), /Adopted wait/)
-  rmSync(denied.directory, { recursive: true, force: true })
-  rmSync(headless.directory, { recursive: true, force: true })
+  rmSync(directory, { recursive: true, force: true })
 })
 
 test('an adoption needs a helped edit, and refuses an edit marked hurt or a probe that delivered nothing', () => {

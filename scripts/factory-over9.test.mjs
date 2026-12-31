@@ -209,3 +209,16 @@ test('over9 needs committed autoApprove, honours an operator stop, and refuses a
     assert.match(inside.stderr, /phase run cannot start over9/)
   } finally { cleanup() }
 })
+
+test('the report names every change merged without an independent review', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads([epic('a'), child('a.1', 'docs/a.md'), child('a.2', 'src/a.js')])
+    const order = []
+    const { text } = await runOver9(directory, { ...fast, epics: ['a'], beads, config: configFor({ review: 'risky' }), runPhase: agent(beads, order) })
+    assert.deepEqual(order.filter((step) => step.endsWith(':review')), ['a.2:review'])
+    assert.match(text, /## Merged without an independent review\n\n- a\.1: Child a\.1 \(\w{12}\)\n$/)
+  } finally {
+    cleanup()
+  }
+})

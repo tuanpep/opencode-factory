@@ -136,6 +136,10 @@ function reportText(directory, results, startedAt, now, ending) {
     }
     if (waived.length)
         lines.push('', '## Merged past a guard without a person', '', ...waived.map((event) => `- ${event.issue}: ${event.reason}`));
+    // A child that was sent back and reviewed after all has no reviewSkipped commit.
+    const unreviewed = results.flatMap(({ epic }) => Object.values(readAutoState(directory, epic)?.children ?? {})).filter((child) => child.merged && child.reviewSkipped);
+    if (unreviewed.length)
+        lines.push('', '## Merged without an independent review', '', ...unreviewed.map((child) => `- ${child.issue}: ${child.title} (${child.merged.slice(0, 12)})`));
     return `${lines.join('\n')}\n`;
 }
 /** Works through the queue until nothing can move or the deadline passes. Rerunning it resumes from the epics' own state. */

@@ -11,7 +11,7 @@
 
 ## Keep round trips few
 
-Every model call resends the whole context, so calls cost more than commands. Issue independent reads, searches, and quick shell commands together in one response. Before sending a response with a single read or command, add the others you already know you need. Load the skills a task needs together, in the same response as the first reads. Open the files the request names first. Skip skills and documentation lookups for a small change that uses only the language, its standard library, or patterns already in the repository. Skills that the route or the board requires still apply.
+Every model call resends the whole context, so calls cost more than commands. Issue independent reads, searches, quick shell commands, and the skills a task needs together in one response. Open the files the request names first. Skip skills and documentation lookups for a small change that uses only the language, its standard library, or patterns already in the repository. Skills that the route or the board requires still apply.
 
 ## Place the change
 
@@ -29,7 +29,7 @@ When the owning module is not obvious, follow **principle-extend-the-existing-ho
 
 Before handing off, check that the work serves the requested purpose, is correct to the extent claimed, has evidence for that claim, stays proportionate, and is usable by the recipient. Fix material gaps within scope or say what remains unchecked, why, and what would resolve it. A clear handoff does not make incomplete work complete. Use the checks already required by the route; this is not a separate phase or report.
 
-For a task that explicitly requests **compact evidence mode**, prefer brief tool outputs and child handoffs while retaining full local evidence artifacts, redacted when needed. Report the exact check and exit status or timeout, the failing test and relevant lines where applicable, the scope and uncertainty, and the evidence path. Give the reviewer access to the actual diff and evidence; summaries do not replace proof. This opt-in applies only to that task and does not globally truncate output.
+When a task explicitly requests **compact evidence mode**, keep tool output and handoffs brief, but keep the full evidence on disk (redacted when needed) and report its path, the exact check, its exit status or timeout, and what is uncertain. Reviewers still get the real diff and evidence; summaries do not replace proof.
 
 ## Guardrails
 

@@ -168,7 +168,7 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
   else if (config.autoApprove) {
     lines.push(
       '',
-      `autoApprove is on in ${config.path}: Factory starts without asking and decides every approval itself. It claims these issues, builds each in a worktree beside this checkout, reviews it, commits it, and merges it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result, guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…) and deleted tests included. Hard guards (${config.hardGuardedPaths.join(', ')}) still hold for you: Factory neither merges nor pushes a change to them until you release it.`,
+      `autoApprove is on in ${config.path}: Factory starts without asking and decides every approval itself. It claims these issues, builds each in a worktree beside this checkout, ${config.review === 'risky' ? 'reviews it unless the change is small and low-risk' : 'reviews it'}, commits it, and merges it into ${epicBranch(epic)} once ${config.integrate?.join(' ')} passes on the merged result, guarded paths (${config.guardedPaths.slice(0, 5).join(', ')}…) and deleted tests included. Hard guards (${config.hardGuardedPaths.join(', ')}) still hold for you: Factory neither merges nor pushes a change to them until you release it.`,
       `It stops only when nothing can move: a child that keeps failing its runs or its merge, or a failing setup command. ${shipping}`,
     )
   } else {

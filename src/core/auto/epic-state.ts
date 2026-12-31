@@ -40,6 +40,8 @@ export interface ChildState {
   guardHead?: string
   /** The commit a person allowed to merge past the guards; a later build is checked again. */
   releasedHead?: string
+  /** The commit that merges without an independent review (`review: "risky"`). */
+  reviewSkipped?: string | undefined
   /** Before releasedHead: a person allowed its guarded changes. Honoured for the current build only. */
   released?: boolean
   /** A person released an injection-suspect hold; the scheduler does not hold this child for it again. */

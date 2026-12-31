@@ -64,3 +64,11 @@ test('clearOldToolResults waits for enough savings and ignores an already cleare
   assert.equal(second.cleared, 0)
   assert.equal(estimateTokens(bigMessages) > 100_000, false)
 })
+
+test('clearOldToolResults keeps every result of a batch the model has not seen, and still clears older ones', () => {
+  const batch = Array.from({ length: 6 }, (_, index) => toolMessage(`new-${index}`, 'read', big(5_000)))
+  const messages = [{ role: 'assistant', content: [] }, toolMessage('old', 'read', big(500_000)), { role: 'assistant', content: [] }, ...batch]
+  assert.equal(clearOldToolResults({ messages }).cleared, 1)
+  assert.equal(messages[1].content[0].result.value, CLEARED_TOOL_RESULT)
+  for (const message of batch) assert.equal(message.content[0].result.value, big(5_000))
+})

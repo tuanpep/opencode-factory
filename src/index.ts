@@ -7,7 +7,6 @@ import { watchRunActivity } from './opencode/activity.ts'
 import { registerFactoryAuto } from './opencode/auto.ts'
 import { registerFactoryBoard } from './opencode/board.ts'
 import { clearOldToolResults } from './opencode/context.ts'
-import { registerFactoryHarness } from './opencode/harness.ts'
 import type { HostContext } from './opencode/host.ts'
 import { registerFactoryIntake } from './opencode/intake.ts'
 import { registerFactoryLimits } from './opencode/limits.ts'
@@ -73,7 +72,6 @@ async function setupFactory(ctx: HostContext): Promise<(() => Promise<void>) | v
   await registerFactoryFix(ctx)
   await registerFactoryBoard(ctx)
   await registerFactoryAuto(ctx)
-  await registerFactoryHarness(ctx)
   await registerFactoryLimits(ctx)
   const workflow = parseWorkflow(readFileSync(join(packageRoot(), 'opencode-workflow', 'WORKFLOW.md'), 'utf8'))
   await ctx.session.hook('context', (event) => {

@@ -29,6 +29,9 @@ const COMPONENT_PATHS = [
     'WORKFLOW.md',
     'code.md',
     'review.md',
+    'factory-board/SKILL.md',
+    'factory-epic/SKILL.md',
+    'factory-dispatch/SKILL.md',
     'factory-triage/SKILL.md',
     'factory-plan/SKILL.md',
     'factory-build/SKILL.md',
@@ -161,6 +164,9 @@ function componentScope(path) {
         case 'WORKFLOW.md':
         case 'code.md':
         case 'review.md':
+        case 'factory-board/SKILL.md':
+        case 'factory-epic/SKILL.md':
+        case 'factory-dispatch/SKILL.md':
             return 'invariant';
         case 'factory-triage/SKILL.md':
         case 'factory-plan/SKILL.md':
@@ -214,6 +220,12 @@ function checkoutTarget(component) {
             return join('opencode-workflow', 'opencode', 'agent', 'code.md');
         case 'review.md':
             return join('opencode-workflow', 'opencode', 'agent', 'review.md');
+        case 'factory-board/SKILL.md':
+            return join('opencode-workflow', 'skills', 'factory-board', 'SKILL.md');
+        case 'factory-epic/SKILL.md':
+            return join('opencode-workflow', 'skills', 'factory-epic', 'SKILL.md');
+        case 'factory-dispatch/SKILL.md':
+            return join('opencode-workflow', 'skills', 'factory-dispatch', 'SKILL.md');
         case 'factory-triage/SKILL.md':
             return join('opencode-workflow', 'skills', 'factory-triage', 'SKILL.md');
         case 'factory-plan/SKILL.md':
@@ -427,7 +439,7 @@ export function forgetEntry(directory, input, by) {
 function loadProposal(directory, id) {
     const proposal = readJson(join(candidateDir(directory, id), 'proposal.json'));
     if (!proposal)
-        throw new Error(`no proposal ${id}. Run factory_harness_propose first.`);
+        throw new Error(`no proposal ${id}. Run factory harness-propose first.`);
     return proposal;
 }
 function loadProbes(directory, id) {
