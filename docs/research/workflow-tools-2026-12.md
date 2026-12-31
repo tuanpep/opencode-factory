@@ -1,6 +1,6 @@
 # Research: improving Factory with current tools and practice
 
-Written 2026-12-31 at commit `75ef833`. It looks for changes that suit Factory's direction: lightweight, unattended overnight runs, Linear as the only plan, and automatic merges. Nothing here is built yet.
+Written 2026-12-31 at commit `75ef833`. It looks for changes that suit Factory's direction: lightweight, unattended overnight runs, Linear as the only plan, and automatic merges. **Update:** steps A to C at the end are built. After the change, the same host test broke the cache once instead of 21 times. Sections 1 to 5 describe the state before it.
 
 **How to read the evidence.** Each finding is marked:
 

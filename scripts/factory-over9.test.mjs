@@ -222,3 +222,38 @@ test('the report names every change merged without an independent review', async
     cleanup()
   }
 })
+
+test('the dry run names issues that are too vague to build without a person', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const good = 'Return 404 for a missing user.\n\n## Acceptance criteria\n- GET /users/0 returns 404\n\nFiles: src/users.ts\n\nProving test: scripts/users.test.mjs'
+    const beads = memoryBeads([
+      epic('a'), child('a.1', '', { description: good }),
+      child('a.2', '', { description: `${good}\n\nWhich status code do we want for a deleted user?` }),
+      child('a.3', '', { description: 'Make it faster.' }), child('a.4', '', { description: '' }),
+      child('a.5', '', { description: `${good}\n\nSee https://example.com/a?b=c and \`x ?? y\`.\n\`\`\`ts\nconst z = a ??\n  b\n\`\`\`` }),
+    ])
+    const { text } = await planOver9(directory, { beads, config: configFor() })
+    const warnings = text.slice(text.indexOf('Improve before an unattended run'))
+    assert.match(warnings, /a\.2 .*: an open question$/m)
+    assert.match(warnings, /a\.3 .*: no acceptance criteria, no Files: claim, no proving test$/m)
+    assert.match(warnings, /a\.4 .*: no description$/m)
+    assert.doesNotMatch(warnings, /a\.1 |a\.5 /)
+  } finally { cleanup() }
+})
+
+test('the report lists the merged code to read first, largest first, without tests or docs', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const beads = memoryBeads([epic('a'), child('a.1', 'src/small.js'), child('a.2', 'src/big.js'), child('a.3', 'notes.md'), child('a.4', 'check.js')])
+    const lines = (count) => Array.from({ length: count }, (_, index) => `// ${index}\n`).join('')
+    const { text } = await runOver9(directory, { ...fast, beads, config: configFor(), runPhase: agent(beads, [], (issue, workdir) => {
+      if (issue === 'a.2') writeFileSync(join(workdir, 'src/big.js'), lines(80))
+      if (issue === 'a.3') writeFileSync(join(workdir, 'notes.md'), lines(200))
+      if (issue === 'a.4') writeFileSync(join(workdir, 'check.js'), lines(3))
+    }) })
+    const section = text.slice(text.indexOf('## Read these first'), text.indexOf('## Done'))
+    assert.match(section, /a\.2: Child a\.2: 80 new lines of code, 1 new file\. `git diff [0-9a-f]{12}\^1 [0-9a-f]{12}`\n- a\.1: Child a\.1: 1 new line of code, 1 new file/)
+    assert.doesNotMatch(section, /a\.3|a\.4/, 'docs and a small edit are not worth a morning read')
+  } finally { cleanup() }
+})

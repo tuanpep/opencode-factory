@@ -180,6 +180,13 @@ export declare const MAX_TICK_FAILURES = 8;
 export declare const MAX_HOLD_RETRIES = 3;
 /** The wait after `failures` failed scheduler passes in a row: the interval doubling, at most 5 minutes. */
 export declare const tickBackoffSeconds: (intervalSeconds: number, failures: number) => number;
+/** Seconds a tracker asked Factory to wait, when the error is its rate limit. That is a wait, not a failure. */
+export declare const rateLimitWait: (error: unknown) => number | undefined;
+/**
+ * How much longer to wait between passes over a Linear plan when only running agents can change anything. A finished
+ * agent wakes the scheduler at once, so this delays only edits made in Linear. Linear limits requests per hour.
+ */
+export declare const LINEAR_QUIET_FACTOR = 4;
 export declare const autoActor: {
     session: string;
     agent: string;
@@ -193,6 +200,11 @@ export declare function processAlive(pid: number): boolean;
 export declare function lockEpic(directory: string, epic: string): () => void;
 /** Paths a child issue claims, from `Files:` (or `Paths:`) lines, inline or as a bullet list after the label. */
 export declare function parseClaims(text: unknown): string[];
+/**
+ * What an issue is missing for an unattended build. Epic children have no planning phase, so this text is the plan.
+ * Plain text rules that only warn: they read English headings and can be wrong either way.
+ */
+export declare function issueGaps(issue: BeadsIssue): string[];
 export declare const isWorkItem: (issue: BeadsIssue) => boolean;
 export interface Blocker {
     id: string;

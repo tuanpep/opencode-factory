@@ -252,9 +252,9 @@ test('cost, tokens, and the tool error rate sum the runs that recorded usage', (
   const stats = computeStats({ runs, events, approvals }, { since, now: NOW })
   assert.equal(stats.total.cost, 0.36)
   assert.deepEqual(stats.total.tokens, { input: 3600, output: 360, reasoning: 5, cacheRead: 10, cacheWrite: 15 })
-  assert.deepEqual(stats.total.tools, { calls: 43, errors: 8, rate: 0.186 })
-  assert.deepEqual(stats.groups.find((group) => group.key === 'building').tools, { calls: 30, errors: 7, rate: 0.2333 })
-  assert.deepEqual(stats.groups.find((group) => group.key === 'review').tools, { calls: 3, errors: 0, rate: 0 })
+  assert.deepEqual(stats.total.tools, { calls: 43, errors: 8, rate: 0.186, runs: 5 })
+  assert.deepEqual(stats.groups.find((group) => group.key === 'building').tools, { calls: 30, errors: 7, rate: 0.2333, runs: 2 })
+  assert.deepEqual(stats.groups.find((group) => group.key === 'review').tools, { calls: 3, errors: 0, rate: 0, runs: 1 })
 })
 
 test('grouping by day fills quiet days and keys by the UTC start day', () => {
@@ -414,4 +414,18 @@ test('readStats and `factory stats` read the state files', async () => {
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('the report shows the cached share of model input and tool calls per run', () => {
+  const at = { runner: 'opencode', exit: 0, timedOut: false, result: 'moved', log: '', phase: 'building', startedAt: '2026-12-19T10:00:00.000Z', endedAt: '2026-12-19T10:05:00.000Z' }
+  const tokens = { input: 100, output: 50, reasoning: 0, cacheRead: 800, cacheWrite: 100 }
+  const runs = [
+    { ...at, id: 'r1', issue: 'a', usage: { cost: 1, tools: 30, toolErrors: 0, tokens } },
+    { ...at, id: 'r2', issue: 'b', usage: { cost: 1, tools: 10, toolErrors: 0, tokens } },
+    { ...at, id: 'r3', issue: 'c' }, // no usage recorded: not part of the average
+  ]
+  const text = formatStats(computeStats({ runs, events: [], approvals: [] }, { since: new Date('2026-12-19T00:00:00.000Z'), now: new Date('2026-12-20T00:00:00.000Z') }))
+  assert.match(text, /cached +calls\/run +tool errors/)
+  assert.match(text, /^all .* 80% +20 +0\/40$/m)
+  assert.match(formatStats(computeStats({ runs: [], events: [], approvals: [] }, { since: new Date('2026-12-19T00:00:00.000Z'), now: new Date('2026-12-20T00:00:00.000Z') })), /^all .* - +- +0\/0$/m)
 })

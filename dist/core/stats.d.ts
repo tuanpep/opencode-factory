@@ -63,7 +63,8 @@ export interface StatsGroup {
     tools: {
         calls: number;
         errors: number; /** errors / calls, 0 without calls. */
-        rate: number;
+        rate: number; /** Runs that recorded usage. */
+        runs?: number;
     };
 }
 export interface Stats {
@@ -142,6 +143,8 @@ export declare const MAX_RANGE_DAYS = 366;
 export declare function percentile(sorted: readonly number[], p: number): number | null;
 /** `7d`, `24h`, `90m`, `2w`, or an ISO date or time. Throws a readable error for anything else. */
 export declare function parseSince(value: string | undefined, now?: Date): Date;
+/** The share of model input read from the provider's prompt cache. `input` counts only tokens outside the cache. */
+export declare function cachedShare({ input, cacheRead, cacheWrite }: StatsGroup['tokens']): number | null;
 /** The gate an approval waited at, from the report it asked about. Null when the report names none. */
 export declare function gateOf(approval: Approval): Gate | null;
 export declare function computeStats(input: StatsInput, options: StatsOptions): Stats;

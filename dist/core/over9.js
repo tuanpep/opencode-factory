@@ -2,6 +2,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { formatCost } from './activity.js';
 import { CONFIG_APPROVER, autoStopped, continueEpicAutoAfterBuild, describeAuto, previewEpic, readAutoState, realAutoBeads, runAuto, startEpic, unapprovedEpicChildren } from './auto.js';
+import { issueGaps, rateLimitWait } from './auto/epic-state.js';
+import { DOC_FILE } from './auto/guards.js';
 import { isIssueID } from './beads.js';
 import { readFactoryConfig } from './config.js';
 import { collectOpenEpics } from './monitor.js';
@@ -9,7 +11,7 @@ import { readRuns } from './runner.js';
 import { realGitNet, shipDone } from './ship.js';
 import { factoryStatePath, readFactoryEvents } from './state.js';
 import { errorMessage } from './types.js';
-import { mustGit, revParse, runGit } from './worktree.js';
+import { isTestFile, mustGit, revParse, runGit } from './worktree.js';
 // Over9: an unattended run over a queue of planned epics. It drives the epic automation in auto.ts one epic at a time,
 // under the committed autoApprove, and adds what a night without a person needs: a held or blocked epic never stops
 // the others, pull requests are read again while other epics build, each new epic starts from the latest base, no new
@@ -68,7 +70,16 @@ export async function planOver9(directory, options = {}) {
     lines.unshift(`over9 queue: ${epics.join(', ')}`, '');
     for (const epic of epics) {
         const state = readAutoState(directory, epic);
-        lines.push(state?.status === 'finished' ? describeAuto(state) : (await previewEpic(directory, epic, { ...deps, ...(startAt ? { startAt } : {}) })).text, '');
+        if (state?.status === 'finished') {
+            lines.push(describeAuto(state), '');
+            continue;
+        }
+        const preview = await previewEpic(directory, epic, { ...deps, ...(startAt ? { startAt } : {}) });
+        lines.push(preview.text, '');
+        const gaps = preview.children.filter((child) => !state?.children[child.id]).map((child) => ({ child, missing: issueGaps(child) })).filter(({ missing }) => missing.length);
+        if (gaps.length) {
+            lines.push('Improve before an unattended run (a warning only; the issue text is the whole plan the agent gets):', ...gaps.map(({ child, missing }) => `  ${child.id}  ${child.title ?? ''}: ${missing.join(', ')}`), '');
+        }
     }
     return { epics, text: lines.join('\n').trimEnd() };
 }
@@ -118,6 +129,33 @@ async function advanceEpic(directory, epic, options) {
 const HEADINGS = [
     ['held', 'Held for you'], ['blocked', 'Could not start'], ['retry', 'Unfinished'], ['waiting', 'Pull request waiting on GitHub'], ['queued', 'Not reached'], ['done', 'Done'],
 ];
+const READ_FIRST = 5;
+const READ_FIRST_LINES = 50;
+/** The merged changes of this run with the most new code, new source files, or no independent review, largest first. */
+function readFirst(directory, results, since) {
+    const rows = results.flatMap(({ epic }) => Object.values(readAutoState(directory, epic)?.children ?? {})).flatMap((child) => {
+        const { merged } = child;
+        if (!merged)
+            return [];
+        const at = runGit(directory, ['show', '-s', '--format=%ct', merged]);
+        // Commit times have whole seconds.
+        if (!at.ok || Number(at.stdout.trim()) < Math.floor(Date.parse(since) / 1000))
+            return [];
+        const diff = (kind, ...args) => runGit(directory, ['diff', '--no-renames', '-z', kind, ...args, `${merged}^1`, merged]);
+        const stat = diff('--numstat');
+        const created = diff('--name-only', '--diff-filter=A');
+        if (!stat.ok || !created.ok)
+            return [];
+        const isCode = (path) => !isTestFile(path) && !DOC_FILE.test(path);
+        const added = stat.stdout.split('\0').map((row) => row.split('\t')).filter(([, , path]) => path && isCode(path)).reduce((sum, [lines]) => sum + (Number(lines) || 0), 0);
+        const files = created.stdout.split('\0').filter((path) => path && isCode(path)).length;
+        if (!added || (added < READ_FIRST_LINES && !files && !child.reviewSkipped))
+            return [];
+        const why = [`${added} new line${added === 1 ? '' : 's'} of code`, files ? `${files} new file${files === 1 ? '' : 's'}` : '', child.reviewSkipped ? 'no independent review' : ''].filter(Boolean).join(', ');
+        return [{ added, text: `- ${child.issue}: ${child.title}: ${why}. \`git diff ${merged.slice(0, 12)}^1 ${merged.slice(0, 12)}\`` }];
+    });
+    return rows.sort((a, b) => b.added - a.added).slice(0, READ_FIRST).map((row) => row.text);
+}
 function reportText(directory, results, startedAt, now, ending) {
     const since = startedAt.toISOString();
     const issues = new Set(results.flatMap(({ epic }) => Object.keys(readAutoState(directory, epic)?.children ?? {})));
@@ -129,6 +167,9 @@ function reportText(directory, results, startedAt, now, ending) {
         `${since} to ${now.toISOString()}. ${ending}`,
         `${results.filter((result) => result.status === 'done').length} of ${results.length} epic(s) done; ${runs.length} agent run(s)${cost ? `, ${formatCost(cost)} reported` : ''}.`,
     ];
+    const reading = readFirst(directory, results, since);
+    if (reading.length)
+        lines.push('', '## Read these first', '', 'Merged code most worth your own look. Tests do not catch a design that slowly gets worse.', '', ...reading);
     for (const [status, heading] of HEADINGS) {
         const group = results.filter((result) => result.status === status);
         if (group.length)
@@ -187,17 +228,21 @@ export async function runOver9(directory, options = {}) {
                 const before = landed(readAutoState(directory, epic));
                 const was = result.status;
                 let next;
+                let limited = false;
                 try {
                     next = await advanceEpic(directory, epic, { ...deps, log, signal: stop.signal, intervalSeconds });
                 }
                 catch (error) {
                     next = { status: 'retry', detail: errorMessage(error) };
+                    limited = rateLimitWait(error) !== undefined;
                 }
                 Object.assign(result, next);
                 const moved = landed(readAutoState(directory, epic)) > before;
                 if (moved || (next.status === 'done' && was !== 'done'))
                     progressed = true;
-                stalls.set(epic, next.status === 'retry' && !moved ? (stalls.get(epic) ?? 0) + 1 : 0);
+                // A tracker's rate limit passes by itself, so it does not use up a try.
+                if (!limited)
+                    stalls.set(epic, next.status === 'retry' && !moved ? (stalls.get(epic) ?? 0) + 1 : 0);
                 if (next.status !== was || next.status === 'retry')
                     log(`over9 ${epic}: ${next.status}. ${next.detail.split('\n')[0]}`);
                 write('Still running, or killed before it could finish.');

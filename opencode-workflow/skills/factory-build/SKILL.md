@@ -49,6 +49,8 @@ When the plan proves wrong (a step cannot work as written, or the cause is elsew
 
 Run the plan's full set of checks on the final tree; every one passes. For a bug, rerun `factory-fix` after the last change. Confirm the receipt shows that the same test and command failed for the expected reason without the fix and passed on the isolated candidate. If that replay is missing or inconclusive, do not call the change proved. Then follow `factory-self-review`; fix what it finds before handing off.
 
+When those checks pass on the final diff, stop and hand off. Run a passed check again only if the diff changed after it. Do not explore further, add cases the plan does not ask for, or polish.
+
 ## Hand-off
 
 End the phase with one `factory_report_outcome` call, `phase: building`:
