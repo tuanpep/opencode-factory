@@ -15,6 +15,11 @@ export declare const LINEAR_QUERIES: {
 };
 /** Undoes Linear's Markdown escapes and its links on file names (README.md is a domain to it), which break `Files:` globs. */
 export declare const plainLinearText: (text: string) => string;
+/** Linear refused a request for its hourly limit. Factory sends nothing more until `retryAfterSeconds` has passed. */
+export declare class LinearRateLimit extends Error {
+    readonly retryAfterSeconds: number;
+    constructor(retryAfterSeconds: number);
+}
 export interface LinearDeps {
     fetch?: typeof fetch;
     key?: () => string | undefined;

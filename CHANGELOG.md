@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Old tool results are cleared in batches. Before, every call after about 100,000 tokens changed the middle of the request and broke the provider's prompt cache.
+- Removed the `compaction.buffer` default for phase runs. OpenCode ignores it for Claude models, which it compacts near 367,000 tokens.
+- `factory stats` shows the cached share of model input and the tool calls per run.
+- `factory over9 --dry-run` warns about issues that are too vague to build unattended, and the over9 report lists the merged code to read first.
+- Factory reads Linear less often while agents run, and waits when Linear reports its rate limit.
+- The building agent stops once its checks pass on the final diff.
 - The `factory` agent's first OpenCode request is about 22% smaller (12,244 to 9,518 estimated tokens). Board, epic, and subagent details moved to the `factory-board`, `factory-epic`, and `factory-dispatch` skills, which it loads when needed.
 - **Removed:** the OpenCode tools `factory_library_read`, `factory_library_retain`, `factory_library_reuse`, `factory_harness_propose`, `factory_harness_probe`, and `factory_harness_compose`. Use the matching `factory` commands. Factory no longer reads the lesson library before every task.
 - `models` in `factory.json` sets an OpenCode model per phase.

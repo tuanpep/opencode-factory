@@ -122,7 +122,7 @@ test('the native session runner bounds phase output and compaction unless the ca
   await runPhase(directory, issue.id, { env, runSlot: 'held', overrides: { config, show, spawn } })
   assert.deepEqual(JSON.parse(seen.env.OPENCODE_CONFIG_CONTENT), {
     tool_output: { max_bytes: 16384, max_lines: 400 },
-    compaction: { buffer: 800000, background: false },
+    compaction: { background: false },
   })
 
   const custom = '{"tool_output":{"max_bytes":2048}}'

@@ -16,6 +16,7 @@ export declare function hardGuardReason(hits: string[]): string;
  * rewritten with no source change. Only the test, snapshot, and coverage-config files are diffed.
  */
 export declare function weakeningFindings(cwd: string, base: string, head: string, changed: ChangedFile[]): TestFinding[];
+export declare const DOC_FILE: RegExp;
 /**
  * Why a child's committed change still needs an independent review under `review: "risky"`. Empty means it may land
  * once `integrate` passes. Anything this cannot read counts as a reason.

@@ -56,6 +56,7 @@ function group(key, runs) {
     let cost = 0;
     let calls = 0;
     let errors = 0;
+    let measured = 0;
     for (const run of runs) {
         counts[classify(run)]++;
         const seconds = (ms(run.endedAt) - ms(run.startedAt)) / 1000;
@@ -64,6 +65,7 @@ function group(key, runs) {
         const usage = run.usage;
         if (!usage)
             continue;
+        measured++;
         cost += usage.cost ?? 0;
         calls += usage.tools;
         errors += usage.toolErrors;
@@ -77,8 +79,13 @@ function group(key, runs) {
         durationSeconds: percentiles(durations),
         cost: Math.round(cost * 1e6) / 1e6,
         tokens,
-        tools: { calls, errors, rate: calls ? Math.round((errors / calls) * 1e4) / 1e4 : 0 },
+        tools: { calls, errors, rate: calls ? Math.round((errors / calls) * 1e4) / 1e4 : 0, runs: measured },
     };
+}
+/** The share of model input read from the provider's prompt cache. `input` counts only tokens outside the cache. */
+export function cachedShare({ input, cacheRead, cacheWrite }) {
+    const all = input + cacheRead + cacheWrite;
+    return all ? cacheRead / all : null;
 }
 const isMove = (event) => typeof event.to === 'string' && event.status !== 'pending' && event.status !== 'rejected';
 const PRIMARY_RUN_ID = /^run-\d{14}-[0-9a-f]{6}$/;
@@ -475,8 +482,9 @@ const duration = (seconds) => {
 };
 /** A plain-text report for the terminal. */
 export function formatStats(stats) {
-    const head = ['', 'runs', 'passed', 'failed', 'no outcome', 'transient', 'interrupted', 'p50', 'p90', 'cost', 'tool errors'];
-    const row = (item) => [item.key, item.runs.total, item.runs.passed, item.runs.failed, item.runs.noOutcome, item.runs.transient, item.runs.interrupted, duration(item.durationSeconds.p50), duration(item.durationSeconds.p90), formatCost(item.cost), `${item.tools.errors}/${item.tools.calls}`].map(String);
+    const head = ['', 'runs', 'passed', 'failed', 'no outcome', 'transient', 'interrupted', 'p50', 'p90', 'cost', 'cached', 'calls/run', 'tool errors'];
+    const share = (rate) => (rate === null ? '-' : `${Math.round(rate * 100)}%`);
+    const row = (item) => [item.key, item.runs.total, item.runs.passed, item.runs.failed, item.runs.noOutcome, item.runs.transient, item.runs.interrupted, duration(item.durationSeconds.p50), duration(item.durationSeconds.p90), formatCost(item.cost), share(cachedShare(item.tokens)), item.tools.runs ? Math.round(item.tools.calls / item.tools.runs) : '-', `${item.tools.errors}/${item.tools.calls}`].map(String);
     const table = [head, ...stats.groups.map(row), row(stats.total)];
     const widths = head.map((_, column) => Math.max(...table.map((line) => line[column].length)));
     const lines = table.map((line) => line.map((cell, column) => (column === 0 ? cell.padEnd(widths[column]) : cell.padStart(widths[column]))).join('  ').trimEnd());

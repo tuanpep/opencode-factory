@@ -19,7 +19,7 @@ import { appendFactoryEvent, factoryStatePath } from './state.js';
 import { errorMessage } from './types.js';
 import { resolveHoldout } from './holdout.js';
 import { checkRefName, checkedOutBranches, epicBranch, matchesAny, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.js';
-import { epicShipped, realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand, noteCleanupDebt } from './auto/epic-state.js';
+import { epicShipped, realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, rateLimitWait, LINEAR_QUIET_FACTOR, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand, noteCleanupDebt } from './auto/epic-state.js';
 import { autoTick } from './auto/schedule.js';
 import { shipAuto, epicShippingPending } from './auto/ship-watch.js';
 export { realAutoBeads, MAX_HOLD_RETRIES, tickBackoffSeconds, readAutoState, readAutoStates, autoManagedIssues, parseClaims, openBlockers, describeBlockers, commandNotFound, setupWarning, shipPromise, isPassingFailure, isApprovalHold, describeAuto, autoReleaseCommand, } from './auto/epic-state.js';
@@ -237,21 +237,32 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
     if (configNote)
         rt.log(configNote);
     let failures = 0;
+    let limitNoted = false;
     try {
         while (!signal?.aborted) {
             if (stopRequested())
                 break;
             let result;
+            let limited;
             try {
                 result = await autoTick(rt);
                 failures = 0;
+                limitNoted = false;
             }
             catch (error) {
+                limited = rateLimitWait(error);
                 // Beads may be busy or locked for a moment: retry on the next pass, and stop only if it keeps failing.
-                failures++;
+                if (limited === undefined)
+                    failures++;
                 const idle = rt.running.size === 0 && !rt.merging;
-                rt.log(`tick failed (${failures}/${MAX_TICK_FAILURES}): ${errorMessage(error)}`);
-                result = { finished: false, waiting: idle && failures >= MAX_TICK_FAILURES, started: [] };
+                if (limited !== undefined) {
+                    if (!limitNoted)
+                        rt.log(errorMessage(error));
+                    limitNoted = true;
+                }
+                else
+                    rt.log(`tick failed (${failures}/${MAX_TICK_FAILURES}): ${errorMessage(error)}`);
+                result = { finished: false, waiting: limited === undefined && idle && failures >= MAX_TICK_FAILURES, started: [] };
             }
             if (result.finished) {
                 finished = true;
@@ -259,9 +270,12 @@ export async function runAuto(directory, epic, { intervalSeconds = 15, signal, .
             }
             if (result.waiting)
                 break;
+            const quiet = Boolean(config.linear) && !failures && rt.running.size > 0 && !result.started.length && !rt.merging && !rt.queue.length && !rt.slotWait && !rt.retryWait;
+            // A limited pass sends nothing, so look for a stop request at least once a minute.
+            const pauseSeconds = limited !== undefined ? Math.min(limited, 60) : tickBackoffSeconds(intervalSeconds, failures) * (quiet ? LINEAR_QUIET_FACTOR : 1);
             await new Promise((resolve) => {
                 // After failed passes, wait longer each time: Beads has been seen failing for minutes under load.
-                const timer = setTimeout(resolve, tickBackoffSeconds(intervalSeconds, failures) * 1000);
+                const timer = setTimeout(resolve, pauseSeconds * 1000);
                 wakeUp = () => {
                     clearTimeout(timer);
                     resolve();

@@ -10,6 +10,7 @@ import { describeShip, type Gh, type GitNet, type ShipState } from '../ship.ts'
 import { runCommand } from '../stations.ts'
 import { factoryStatePath, readFactoryEvents } from '../state.ts'
 import { tracker } from '../tracker.ts'
+import { isTestFile } from '../worktree.ts'
 import { errorCode, errorMessage, isRecord, type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from '../types.ts'
 
 export interface ChildState {
@@ -214,6 +215,14 @@ const HOLD_RETRY_BASE_MS = 60_000
 /** The wait after `failures` failed scheduler passes in a row: the interval doubling, at most 5 minutes. */
 export const tickBackoffSeconds = (intervalSeconds: number, failures: number): number =>
   failures <= 0 ? intervalSeconds : Math.min(intervalSeconds * 2 ** (failures - 1), 300)
+/** Seconds a tracker asked Factory to wait, when the error is its rate limit. That is a wait, not a failure. */
+export const rateLimitWait = (error: unknown): number | undefined =>
+  error instanceof Error && 'retryAfterSeconds' in error && typeof error.retryAfterSeconds === 'number' ? error.retryAfterSeconds : undefined
+/**
+ * How much longer to wait between passes over a Linear plan when only running agents can change anything. A finished
+ * agent wakes the scheduler at once, so this delays only edits made in Linear. Linear limits requests per hour.
+ */
+export const LINEAR_QUIET_FACTOR = 4
 export const autoActor = { session: 'auto', agent: AUTO_AGENT }
 
 // ---- state ------------------------------------------------------------------------------------------------------
@@ -330,6 +339,24 @@ export function parseClaims(text: unknown): string[] {
     }
   }
   return [...new Set(claims.filter((claim) => claim && !claim.split('/').includes('..') && !isAbsolute(claim)))]
+}
+
+/**
+ * What an issue is missing for an unattended build. Epic children have no planning phase, so this text is the plan.
+ * Plain text rules that only warn: they read English headings and can be wrong either way.
+ */
+export function issueGaps(issue: BeadsIssue): string[] {
+  const text = (typeof issue.description === 'string' ? issue.description : '').replace(/```[\s\S]*?(?:```|$)/g, '').replace(/`[^`\n]*`|https?:\/\/\S+/g, '')
+  if (!text.trim()) return ['no description']
+  const claims = parseClaims(issue.description)
+  const claimsNothing = /^\s*(?:[-*•]\s*)?\**(?:files|paths)\**\s*:/im.test(text)
+  const open = text.split('\n').some((line) => /\bTBD\b|\?{2,}|\?["')*_]*\s*$|\bto be decided\b|\bneeds? (?:a )?decision\b|\bnot decided\b/i.test(line))
+  return [
+    /\bacceptance\b|\bdone when\b|\bdefinition of done\b|\bsuccess criteria\b|\bexpected (?:behaviou?r|result|output)\b|^\s*[-*] \[[ x]\]/im.test(text) ? '' : 'no acceptance criteria',
+    claims.length || claimsNothing ? '' : 'no Files: claim',
+    /\btest(?:s|ed|ing)?\b|\bverif|\bprov(?:e|es|ing)\b/i.test(text) || claims.some(isTestFile) ? '' : 'no proving test',
+    open ? 'an open question' : '',
+  ].filter(Boolean)
 }
 
 export const isWorkItem = (issue: BeadsIssue) => issue.issue_type !== 'epic'

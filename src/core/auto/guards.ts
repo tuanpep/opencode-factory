@@ -45,7 +45,7 @@ export function weakeningFindings(cwd: string, base: string, head: string, chang
 // Files whose small changes can still do a lot: what gets installed or run, schemas, and access control.
 const RISKY_FILE = /(?:^|\/)(?:package\.json|\.npmrc|pyproject\.toml|setup\.(?:py|cfg)|requirements[^/]*\.txt|Cargo\.toml|build\.rs|go\.mod|Gemfile|pom\.xml|build\.gradle[^/]*|Makefile|Dockerfile[^/]*|docker-compose[^/]*|\.env[^/]*|\.gitmodules)$|\.(?:sql|sh|bash|ps1|tf)$/i
 const RISKY_NAME = /auth|login|session|token|secret|credential|password|crypt|permission|security|payment|billing|migrat/i
-const DOC_FILE = /\.(?:md|mdx|txt|rst|adoc)$/i
+export const DOC_FILE = /\.(?:md|mdx|txt|rst|adoc)$/i
 const REVIEW_MAX_FILES = 5
 const REVIEW_MAX_LINES = 200
 

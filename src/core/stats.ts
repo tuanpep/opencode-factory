@@ -67,7 +67,7 @@ export interface StatsGroup {
   /** USD, priced by OpenCode, summed over runs that recorded usage. */
   cost: number
   tokens: { input: number; output: number; reasoning: number; cacheRead: number; cacheWrite: number }
-  tools: { calls: number; errors: number; /** errors / calls, 0 without calls. */ rate: number }
+  tools: { calls: number; errors: number; /** errors / calls, 0 without calls. */ rate: number; /** Runs that recorded usage. */ runs?: number }
 }
 
 export interface Stats {
@@ -162,12 +162,14 @@ function group(key: string, runs: readonly RunRecord[]): StatsGroup {
   let cost = 0
   let calls = 0
   let errors = 0
+  let measured = 0
   for (const run of runs) {
     counts[classify(run)]++
     const seconds = (ms(run.endedAt) - ms(run.startedAt)) / 1000
     if (Number.isFinite(seconds) && seconds >= 0) durations.push(Math.round(seconds))
     const usage = run.usage
     if (!usage) continue
+    measured++
     cost += usage.cost ?? 0
     calls += usage.tools
     errors += usage.toolErrors
@@ -179,8 +181,14 @@ function group(key: string, runs: readonly RunRecord[]): StatsGroup {
     durationSeconds: percentiles(durations),
     cost: Math.round(cost * 1e6) / 1e6,
     tokens,
-    tools: { calls, errors, rate: calls ? Math.round((errors / calls) * 1e4) / 1e4 : 0 },
+    tools: { calls, errors, rate: calls ? Math.round((errors / calls) * 1e4) / 1e4 : 0, runs: measured },
   }
+}
+
+/** The share of model input read from the provider's prompt cache. `input` counts only tokens outside the cache. */
+export function cachedShare({ input, cacheRead, cacheWrite }: StatsGroup['tokens']): number | null {
+  const all = input + cacheRead + cacheWrite
+  return all ? cacheRead / all : null
 }
 
 const isMove = (event: FactoryEvent) => typeof event.to === 'string' && event.status !== 'pending' && event.status !== 'rejected'
@@ -561,8 +569,9 @@ const duration = (seconds: number | null) => {
 
 /** A plain-text report for the terminal. */
 export function formatStats(stats: Stats): string {
-  const head = ['', 'runs', 'passed', 'failed', 'no outcome', 'transient', 'interrupted', 'p50', 'p90', 'cost', 'tool errors']
-  const row = (item: StatsGroup) => [item.key, item.runs.total, item.runs.passed, item.runs.failed, item.runs.noOutcome, item.runs.transient, item.runs.interrupted, duration(item.durationSeconds.p50), duration(item.durationSeconds.p90), formatCost(item.cost), `${item.tools.errors}/${item.tools.calls}`].map(String)
+  const head = ['', 'runs', 'passed', 'failed', 'no outcome', 'transient', 'interrupted', 'p50', 'p90', 'cost', 'cached', 'calls/run', 'tool errors']
+  const share = (rate: number | null) => (rate === null ? '-' : `${Math.round(rate * 100)}%`)
+  const row = (item: StatsGroup) => [item.key, item.runs.total, item.runs.passed, item.runs.failed, item.runs.noOutcome, item.runs.transient, item.runs.interrupted, duration(item.durationSeconds.p50), duration(item.durationSeconds.p90), formatCost(item.cost), share(cachedShare(item.tokens)), item.tools.runs ? Math.round(item.tools.calls / item.tools.runs) : '-', `${item.tools.errors}/${item.tools.calls}`].map(String)
   const table = [head, ...stats.groups.map(row), row(stats.total)]
   const widths = head.map((_, column) => Math.max(...table.map((line) => line[column]!.length)))
   const lines = table.map((line) => line.map((cell, column) => (column === 0 ? cell.padEnd(widths[column]!) : cell.padStart(widths[column]!))).join('  ').trimEnd())

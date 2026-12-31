@@ -72,3 +72,19 @@ test('clearOldToolResults keeps every result of a batch the model has not seen, 
   assert.equal(messages[1].content[0].result.value, CLEARED_TOOL_RESULT)
   for (const message of batch) assert.equal(message.content[0].result.value, big(5_000))
 })
+
+test('clearing happens in batches, so the start of a growing session stays identical between calls', () => {
+  const transcript = []
+  const sent = []
+  for (let turn = 0; turn < 120; turn++) {
+    transcript.push({ role: 'assistant', content: [{ type: 'tool-call', id: `t${turn}` }] }, toolMessage(`t${turn}`, 'read', `${turn}${big(8_000)}`))
+    // OpenCode passes a fresh copy of the full transcript on every call.
+    const messages = structuredClone(transcript)
+    clearOldToolResults({ messages })
+    assert.ok(estimateTokens(messages) <= 100_000, `turn ${turn} is over the trigger`)
+    assert.ok(messages.slice(-6).every((message) => message.role !== 'tool' || message.content[0].result.value !== CLEARED_TOOL_RESULT))
+    sent.push(messages.map((message) => JSON.stringify(message)))
+  }
+  const breaks = sent.slice(1).filter((messages, index) => sent[index].some((message, at) => messages[at] !== message)).length
+  assert.ok(breaks >= 1 && breaks <= 3, `the prefix changed on ${breaks} of 119 calls`)
+})

@@ -234,3 +234,59 @@ test('the key stays out of agents and errors, and the config selects the tracker
     await assert.rejects(intakeIssue(directory, { key: 'AGE-1', session: 'ses_a' }), /plans in Linear/)
   } finally { cleanup() }
 })
+
+test('a rate limit is a wait: Factory sends nothing until it passes and does not count a failure', async () => {
+  const { directory, cleanup } = project()
+  try {
+    let sent = 0
+    let now = 1_000_000
+    const limited = createLinear({ project: 'project' }, { key: () => 'lin_key', now: () => now, fetch: async () => {
+      sent++
+      return new Response('{}', { status: 429, headers: { 'retry-after': '90' } })
+    } })
+    await assert.rejects(async () => limited.show(directory, 'AGE-1'), /rate limit reached; Factory waits 90s/)
+    now += 30_000
+    await assert.rejects(async () => limited.show(directory, 'AGE-1'), /waits 60s/)
+    assert.equal(sent, 1)
+    now += 61_000
+    await assert.rejects(async () => limited.show(directory, 'AGE-1'), /waits 90s/)
+    assert.equal(sent, 2)
+
+    const linear = fakeLinear([{ id: 'AGE-1', description: 'Files: a.txt' }])
+    const epic = 'milestone-11111111'
+    const log = []
+    const options = { config, intervalSeconds: 0.02, log: (line) => log.push(line), runPhase: agent(linear.tracker, []) }
+    await startEpic(directory, epic, { approvedBy: 'tester', ...options, beads: linear.tracker })
+    let refusals = 12 // more than the scheduler's limit of failed passes in a row
+    const beads = { ...linear.tracker, children: (...args) => {
+      if (refusals-- > 0) throw Object.assign(new Error('rate limit reached'), { retryAfterSeconds: 0.01 })
+      return linear.tracker.children(...args)
+    } }
+    await runAuto(directory, epic, { ...options, beads, gh: async () => ({ exit: 1, stdout: '', stderr: 'offline' }) }).catch(() => {})
+    assert.ok(readAutoState(directory, epic).children['AGE-1'].merged, 'the build went on after the limit passed')
+    assert.equal(log.filter((line) => line.includes('rate limit')).length, 1, 'said once')
+    assert.ok(!log.some((line) => line.startsWith('tick failed')))
+  } finally { cleanup() }
+})
+
+test('while an agent runs and nothing else can start, Factory reads Linear less often', async () => {
+  const { directory, cleanup } = project()
+  try {
+    const linear = fakeLinear([{ id: 'AGE-1', description: 'Files: a.txt' }])
+    const epic = 'milestone-11111111'
+    let reads = 0
+    let during
+    const beads = { ...linear.tracker, children: (...args) => { reads++; return linear.tracker.children(...args) } }
+    const work = agent(linear.tracker, [])
+    const options = { beads, config, intervalSeconds: 0.1, log: () => {}, runPhase: async (...args) => {
+      const before = reads
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      during ??= reads - before
+      return work(...args)
+    } }
+    await startEpic(directory, epic, { approvedBy: 'tester', ...options })
+    await runAuto(directory, epic, { ...options, gh: async () => ({ exit: 1, stdout: '', stderr: 'offline' }) }).catch(() => {})
+    assert.ok(readAutoState(directory, epic).children['AGE-1'].merged)
+    assert.ok(during >= 1 && during <= 4, `${during} reads in ten intervals`)
+  } finally { cleanup() }
+})

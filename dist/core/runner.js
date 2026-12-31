@@ -54,10 +54,9 @@ export function isWorkingPhase(phase) {
 }
 // Native phase runs get bounded tool output and earlier compaction through OpenCode's inline config. This applies
 // only to the phase process; interactive sessions keep the user's configuration. A caller-supplied value wins.
-// The buffer makes a 1M-token model compact at 200k. OpenCode ignores a buffer larger than the model's window.
 const PHASE_OPENCODE_CONFIG = JSON.stringify({
     tool_output: { max_bytes: 16384, max_lines: 400 },
-    compaction: { buffer: 800000, background: false },
+    compaction: { background: false },
 });
 export function readSkill(name, root = PACKAGE_ROOT) {
     const text = readFileSync(join(root, 'opencode-workflow', 'skills', name, 'SKILL.md'), 'utf8');

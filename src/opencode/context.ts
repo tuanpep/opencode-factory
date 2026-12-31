@@ -10,7 +10,7 @@ export interface ContextBudgetOptions {
   triggerTokens?: number
   /** Most recent tool results kept verbatim. */
   keepRecentToolResults?: number
-  /** Do not mutate the transcript when this many tokens would not be freed. */
+  /** Clear only when a batch frees this many tokens, since each batch costs one cache miss. */
   clearAtLeastTokens?: number
   /** Tool names whose results are never cleared. */
   protectedTool?: (name: string) => boolean
@@ -19,7 +19,7 @@ export interface ContextBudgetOptions {
 const DEFAULTS = {
   triggerTokens: 100_000,
   keepRecentToolResults: 3,
-  clearAtLeastTokens: 5_000,
+  clearAtLeastTokens: 20_000,
 } as const
 
 const isRecord = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value)
@@ -44,19 +44,14 @@ function clearedResult(result: unknown): unknown {
   return result
 }
 
-function isCleared(part: Record<string, unknown>): boolean {
-  const result = part.result
-  if (!isRecord(result)) return false
-  if (result.type === 'content') {
-    const value = result.value
-    return Array.isArray(value) && value.length === 1 && isRecord(value[0]) && value[0].text === CLEARED_TOOL_RESULT
-  }
-  return result.value === CLEARED_TOOL_RESULT
-}
-
 /**
- * Clears old `tool-result` payloads in the request view when the estimated context exceeds the trigger. Returns
- * what changed. The operation is idempotent: already cleared results stay unchanged and are not counted again.
+ * Clears old `tool-result` payloads in batches: once the request passes the trigger, every old result but the last few
+ * goes, and nothing more is cleared until the rest grows back to the trigger. Clearing one result per call would change
+ * the middle of the request each time, and the provider would bill everything after it as new input.
+ *
+ * OpenCode passes the full transcript on every call. So this replays the earlier calls (each assistant message ended
+ * one) to reach the same cuts again, which keeps the start of the request identical between calls without any state.
+ * Returns what is cleared in this request.
  */
 export function clearOldToolResults(
   request: { system?: unknown; messages?: unknown[] },
@@ -68,43 +63,41 @@ export function clearOldToolResults(
   const keepRecent = options.keepRecentToolResults ?? DEFAULTS.keepRecentToolResults
   const clearAtLeast = options.clearAtLeastTokens ?? DEFAULTS.clearAtLeastTokens
   const protectedTool = options.protectedTool ?? isProtectedTool
-  if (estimateTokens(request.system) + estimateTokens(messages) <= triggerTokens) return { cleared: 0, freedTokens: 0 }
 
-  const results: { part: Record<string, unknown>; name: string }[] = []
-  // Results after the last assistant message are new to the model. One response can ask for many at once.
-  let seen: number | undefined
+  let total = estimateTokens(request.system)
+  // Results still verbatim that may be cleared, oldest first. `index` counts every result.
+  let open: { part: Record<string, unknown>; index: number; saves: number }[] = []
+  const cleared: typeof open = []
+  let count = 0
+  // Results from this one on were new to the model in the call being replayed. One response can ask for many at once.
+  let unread: number | undefined
+  const call = () => {
+    if (total <= triggerTokens) return
+    const end = Math.min(unread ?? count, count - keepRecent)
+    const batch = open.filter((result) => result.index < end)
+    const saves = batch.reduce((sum, result) => sum + result.saves, 0)
+    if (!batch.length || saves < clearAtLeast) return
+    cleared.push(...batch)
+    open = open.filter((result) => result.index >= end)
+    total -= saves
+  }
   for (const message of messages) {
-    if (isRecord(message) && message.role === 'assistant') seen = results.length
+    if (isRecord(message) && message.role === 'assistant') {
+      call()
+      unread = count
+    }
+    total += estimateTokens(message)
     if (!isRecord(message) || message.role !== 'tool' || !Array.isArray(message.content)) continue
     for (const part of message.content) {
       if (!isRecord(part) || part.type !== 'tool-result') continue
-      results.push({ part, name: typeof part.name === 'string' ? part.name : '' })
+      const index = count++
+      if (protectedTool(typeof part.name === 'string' ? part.name : '')) continue
+      const saves = estimateTokens(part.result) - estimateTokens(clearedResult(part.result))
+      if (saves > 0) open.push({ part, index, saves })
     }
   }
+  call()
 
-  const candidates: Record<string, unknown>[] = []
-  const old = seen ?? results.length
-  let kept = results.length - old
-  for (let index = old - 1; index >= 0; index--) {
-    const { part, name } = results[index] as { part: Record<string, unknown>; name: string }
-    if (isCleared(part)) continue
-    if (protectedTool(name)) {
-      kept++
-      continue
-    }
-    if (kept < keepRecent) {
-      kept++
-      continue
-    }
-    candidates.push(part)
-  }
-
-  let freedTokens = 0
-  for (const part of candidates) {
-    freedTokens += Math.max(0, estimateTokens(part.result) - estimateTokens(clearedResult(part.result)))
-  }
-  if (candidates.length === 0 || freedTokens < clearAtLeast) return { cleared: 0, freedTokens: 0 }
-
-  for (const part of candidates) part.result = clearedResult(part.result)
-  return { cleared: candidates.length, freedTokens }
+  for (const { part } of cleared) part.result = clearedResult(part.result)
+  return { cleared: cleared.length, freedTokens: cleared.reduce((sum, result) => sum + result.saves, 0) }
 }

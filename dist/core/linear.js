@@ -52,17 +52,29 @@ function parseNode(raw) {
         blockers: [...nodes(item.inverseRelations).filter((relation) => relation.type === 'blocks').map((relation) => blocker(relation.issue)), ...nodes(item.children).map(blocker)],
     };
 }
+const RATE_LIMIT_WAIT_S = 60;
+/** Linear refused a request for its hourly limit. Factory sends nothing more until `retryAfterSeconds` has passed. */
+export class LinearRateLimit extends Error {
+    retryAfterSeconds;
+    constructor(retryAfterSeconds) {
+        super(`Linear request failed: rate limit reached; Factory waits ${retryAfterSeconds}s before asking again.`);
+        this.retryAfterSeconds = retryAfterSeconds;
+    }
+}
 export function createLinear({ project }, deps = {}) {
     const send = deps.fetch ?? fetch;
     const key = deps.key ?? (() => process.env.LINEAR_API_KEY);
     const now = deps.now ?? Date.now;
     const milestoneMemo = new Map();
     const states = new Map();
+    let limitedUntil = 0;
     let projectMemo;
     async function call(query, variables) {
         const token = key()?.trim();
         if (!token)
             throw new Error('Factory reads issues from Linear and needs LINEAR_API_KEY in its environment. Create a key in Linear under Settings, Security & access.');
+        if (now() < limitedUntil)
+            throw new LinearRateLimit(Math.ceil((limitedUntil - now()) / 1000));
         let response;
         try {
             response = await send('https://api.linear.app/graphql', {
@@ -75,8 +87,12 @@ export function createLinear({ project }, deps = {}) {
         const body = record(await response.json().catch(() => undefined));
         const errors = Array.isArray(body.errors) ? body.errors.filter(isRecord) : [];
         const limited = response.status === 429 || errors.some((error) => record(error.extensions).code === 'RATELIMITED');
-        if (limited)
-            throw new Error('Linear request failed: rate limit reached.');
+        if (limited) {
+            const asked = Number(response.headers.get('retry-after'));
+            const seconds = asked > 0 && asked <= 3600 ? Math.ceil(asked) : RATE_LIMIT_WAIT_S;
+            limitedUntil = now() + seconds * 1000;
+            throw new LinearRateLimit(seconds);
+        }
         if (!response.ok || errors.length)
             throw new Error(`Linear request failed: HTTP ${response.status}${errors.length ? ` ${errors.map((error) => text(error.message)).join('; ').slice(0, 400)}` : ''}.`);
         return record(body.data);

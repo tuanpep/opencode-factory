@@ -106,6 +106,17 @@ function parseNode(raw: unknown): LinearNode {
   }
 }
 
+const RATE_LIMIT_WAIT_S = 60
+
+/** Linear refused a request for its hourly limit. Factory sends nothing more until `retryAfterSeconds` has passed. */
+export class LinearRateLimit extends Error {
+  readonly retryAfterSeconds: number
+  constructor(retryAfterSeconds: number) {
+    super(`Linear request failed: rate limit reached; Factory waits ${retryAfterSeconds}s before asking again.`)
+    this.retryAfterSeconds = retryAfterSeconds
+  }
+}
+
 export interface LinearDeps {
   fetch?: typeof fetch
   key?: () => string | undefined
@@ -120,11 +131,13 @@ export function createLinear({ project }: LinearConfig, deps: LinearDeps = {}) {
   const now = deps.now ?? Date.now
   const milestoneMemo = new Map<string, { at: number; value: Promise<LinearNode[]> }>()
   const states = new Map<string, Record<string, unknown>[]>()
+  let limitedUntil = 0
   let projectMemo: { at: number; value: Promise<{ id: string; milestones: Milestone[] }> } | undefined
 
   async function call(query: string, variables: Record<string, unknown>): Promise<Record<string, unknown>> {
     const token = key()?.trim()
     if (!token) throw new Error('Factory reads issues from Linear and needs LINEAR_API_KEY in its environment. Create a key in Linear under Settings, Security & access.')
+    if (now() < limitedUntil) throw new LinearRateLimit(Math.ceil((limitedUntil - now()) / 1000))
     let response: Response
     try {
       response = await send('https://api.linear.app/graphql', {
@@ -136,7 +149,12 @@ export function createLinear({ project }: LinearConfig, deps: LinearDeps = {}) {
     const body = record(await response.json().catch(() => undefined))
     const errors = Array.isArray(body.errors) ? body.errors.filter(isRecord) : []
     const limited = response.status === 429 || errors.some((error) => record(error.extensions).code === 'RATELIMITED')
-    if (limited) throw new Error('Linear request failed: rate limit reached.')
+    if (limited) {
+      const asked = Number(response.headers.get('retry-after'))
+      const seconds = asked > 0 && asked <= 3600 ? Math.ceil(asked) : RATE_LIMIT_WAIT_S
+      limitedUntil = now() + seconds * 1000
+      throw new LinearRateLimit(seconds)
+    }
     if (!response.ok || errors.length) throw new Error(`Linear request failed: HTTP ${response.status}${errors.length ? ` ${errors.map((error) => text(error.message)).join('; ').slice(0, 400)}` : ''}.`)
     return record(body.data)
   }
