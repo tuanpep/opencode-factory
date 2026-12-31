@@ -29,7 +29,7 @@ export function pullRequestBody(state: AutoState, config: FactoryConfig): string
     '',
     '| Issue | Title | Result |',
     '|---|---|---|',
-    ...children.map((child) => `| \`${child.issue}\` | ${child.title.replace(/\|/g, '\\|')} | ${child.merged ? `merged \`${child.merged.slice(0, 12)}\`` : (child.dropped ?? 'not merged')} |`),
+    ...children.map((child) => `| \`${child.issue}\` | ${child.title.replace(/\|/g, '\\|')} | ${child.merged ? `merged \`${child.merged.slice(0, 12)}\`${child.reviewSkipped ? ', no independent review' : ''}` : (child.dropped ?? 'not merged')} |`),
     '',
     config.integrate ? `Every merge passed \`${config.integrate.join(' ')}\` on the merged result before the epic branch moved.` : '',
     '',

@@ -21,11 +21,13 @@ export interface PromptInput {
     phase: string;
     directory: string;
     events?: FactoryEvent[];
+    /** The plan file's text, for a building or review run. */
+    plan?: string | undefined;
     cli?: string;
     /** `opencode`: end the phase with the plugin's tools. `cli` (default): with `factory` shell commands. */
     host?: 'opencode' | 'cli';
 }
-export declare function buildPrompt({ issue, phase, directory, events, cli, host }: PromptInput): string;
+export declare function buildPrompt({ issue, phase, directory, events, plan, cli, host }: PromptInput): string;
 export declare function lockIssue(directory: string, issue: string): (() => void) | undefined;
 /** A run in progress, as the monitor sees it before runs.jsonl records the result. */
 export interface ActiveRun {

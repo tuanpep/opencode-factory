@@ -1,3 +1,5 @@
+import type { FactoryConfig } from '../config.ts'
+import type { BeadsIssue } from '../types.ts'
 import { isTestFile, matchesAny, runGit, type ChangedFile } from '../worktree.ts'
 import { isTestGuardFile, testGuardFindings, type TestFinding } from '../test-guard.ts'
 
@@ -38,4 +40,41 @@ export function weakeningFindings(cwd: string, base: string, head: string, chang
   const diff = runGit(cwd, ['diff', '--unified=0', '--no-renames', '--no-color', `${base}...${head}`, '--', ...files])
   if (!diff.ok) return []
   return testGuardFindings(diff.stdout, { sourceChanged: changed.some((file) => !isTestGuardFile(file.path)) })
+}
+
+// Files whose small changes can still do a lot: what gets installed or run, schemas, and access control.
+const RISKY_FILE = /(?:^|\/)(?:package\.json|\.npmrc|pyproject\.toml|setup\.(?:py|cfg)|requirements[^/]*\.txt|Cargo\.toml|build\.rs|go\.mod|Gemfile|pom\.xml|build\.gradle[^/]*|Makefile|Dockerfile[^/]*|docker-compose[^/]*|\.env[^/]*|\.gitmodules)$|\.(?:sql|sh|bash|ps1|tf)$/i
+const RISKY_NAME = /auth|login|session|token|secret|credential|password|crypt|permission|security|payment|billing|migrat/i
+const DOC_FILE = /\.(?:md|mdx|txt|rst|adoc)$/i
+const REVIEW_MAX_FILES = 5
+const REVIEW_MAX_LINES = 200
+
+/**
+ * Why a child's committed change still needs an independent review under `review: "risky"`. Empty means it may land
+ * once `integrate` passes. Anything this cannot read counts as a reason.
+ */
+export function reviewReasons(cwd: string, base: string, head: string, changed: ChangedFile[], issue: BeadsIssue, config: Pick<FactoryConfig, 'guardedPaths' | 'hardGuardedPaths' | 'qualification'>, claims: string[]): string[] {
+  const diff = (...args: string[]) => runGit(cwd, ['diff', '--no-renames', ...args, `${base}...${head}`])
+  const stat = diff('--numstat', '-z')
+  const raw = diff('--raw', '-z')
+  if (!stat.ok || !raw.ok || !changed.length) return ['its diff is empty or unreadable']
+  let lines = 0
+  for (const row of stat.stdout.split('\0').filter(Boolean)) {
+    const [added, removed, path = ''] = row.split('\t')
+    // Git prints "-" for a binary file.
+    if (!isTestFile(path)) lines += added === '-' ? Infinity : Number(added) + Number(removed)
+  }
+  const risky = changed.filter((file) => RISKY_FILE.test(file.path) || RISKY_NAME.test(file.path)).map((file) => file.path)
+  const code = changed.some((file) => !DOC_FILE.test(file.path) && !isTestFile(file.path))
+  return [
+    ...guardReasons(changed, config.guardedPaths, claims, weakeningFindings(cwd, base, head, changed)),
+    hardGuardReason(hardGuardHits(changed, config.hardGuardedPaths)),
+    issue.issue_type === 'bug' && config.qualification !== 'enforce' ? 'it fixes a bug, and only a review checks the proof unless qualification is "enforce"' : '',
+    changed.length > REVIEW_MAX_FILES ? `it changes ${changed.length} files` : '',
+    lines > REVIEW_MAX_LINES ? 'it changes more than 200 lines or a binary file' : '',
+    risky.length ? `it touches sensitive files (${risky.slice(0, 8).join(', ')})` : '',
+    code && !changed.some((file) => isTestFile(file.path) && !file.status.startsWith('D')) ? 'it changes code without changing a test' : '',
+    // Symbolic links, submodules, and mode changes.
+    raw.stdout.split('\0').some((row) => row.startsWith(':') && !/^:(?:000000 100644|100644 100644|100644 000000|100755 100755) /.test(row)) ? 'it adds a link, submodule, or executable file' : '',
+  ].filter(Boolean)
 }

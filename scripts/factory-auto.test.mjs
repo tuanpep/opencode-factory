@@ -7,6 +7,7 @@ import { test } from 'node:test'
 import { autoManagedIssues, continueEpicAutoAfterBuild, describeAuto, epicShippingPending, openBlockers, parseClaims, previewEpic, readAutoState, releaseChild, runAuto, shipAuto, shipPromise, startEpic } from '../dist/core/auto.js'
 import { lockEpic, saveAutoState } from '../dist/core/auto/epic-state.js'
 import { mergeChild } from '../dist/core/auto/merge-queue.js'
+import { pullRequestBody } from '../dist/core/auto/ship-watch.js'
 import { pendingApprovals, settleApproval } from '../dist/core/approvals.js'
 import { diffApi } from '../dist/core/api.js'
 import { checkState, realGitNet, shipNeedsFix } from '../dist/core/ship.js'
@@ -2007,4 +2008,73 @@ test('under autoApprove a flagged child holds with "injection suspect:" while a 
   } finally {
     cleanup()
   }
+})
+
+// review: "risky". Each child writes its files; the trace shows which ones a reviewer saw.
+async function riskyEpic(children, files, extra = {}, hook = () => {}) {
+  const { directory, git, cleanup } = project()
+  try {
+    const beads = memoryBeads(epicIssues(children))
+    const config = configFor({ autoApprove: true, review: 'risky', autoConcurrency: 1, ...extra })
+    const trace = { active: 0, max: 0, order: [] }
+    const edit = (workdir, issue) => {
+      for (const [path, text] of Object.entries(files[issue])) {
+        mkdirSync(dirname(join(workdir, path)), { recursive: true })
+        writeFileSync(join(workdir, path), text)
+      }
+    }
+    const lines = []
+    await startEpic(directory, 'ep', { approvedBy: 'tester', beads, config })
+    const summary = await runAuto(directory, 'ep', { beads, config, runPhase: fakeAgent(beads, edit, trace), intervalSeconds: 0.02, log: (line) => { lines.push(line); hook(line, directory) } })
+    const reviewed = trace.order.filter((step) => step.endsWith(':review')).map((step) => step.split(':')[0])
+    return { summary, reviewed, trace, log: lines.join('\n'), state: readAutoState(directory, 'ep'), events: readFactoryEvents(directory), landed: git('ls-tree', '-r', '--name-only', 'factory/ep').split('\n') }
+  } finally {
+    cleanup()
+  }
+}
+
+const smallChange = { 'src/a.js': 'export const a = 1\n', 'tests/a.test.js': 'assert.equal(a, 1)\n' }
+
+test('review "risky" lands a small tested change and a docs change without a reviewer, and records it', async () => {
+  const { summary, reviewed, log, state, events, landed } = await riskyEpic([{ id: 'ep.1', title: 'A' }, { id: 'ep.2', title: 'Docs' }], { 'ep.1': smallChange, 'ep.2': { 'docs/a.md': 'Hello\n' } })
+  assert.equal(summary.finished, true, log)
+  assert.deepEqual(reviewed, [])
+  assert.ok(landed.includes('src/a.js') && landed.includes('docs/a.md'))
+  assert.match(pullRequestBody(state, configFor()), /`ep\.1` \| A \| merged `\w+`, no independent review/)
+  assert.ok(events.some((event) => event.issue === 'ep.1' && event.to === 'done' && event.reviewSkipped === true && /No independent review/.test(event.reason)))
+})
+
+test('review "risky" still reviews every change with a reason to look', async () => {
+  const long = `${'x()\n'.repeat(201)}`
+  const cases = {
+    'ep.1': [{ 'src/a.js': 'a\n' }, /without changing a test/],
+    'ep.2': [{ 'src/b.js': long, 'tests/b.test.js': 'assert.ok(1)\n' }, /more than 200 lines/],
+    'ep.3': [{ 'src/session.js': 'a\n', 'tests/c.test.js': 'assert.ok(1)\n' }, /sensitive files \(src\/session\.js\)/],
+    'ep.4': [{ 'pkg/package.json': '{}\n', 'tests/d.test.js': 'assert.ok(1)\n' }, /sensitive files/],
+    'ep.5': [{ 'src/e.js': 'e\n', 'tests/e.test.js': 'test.skip("x")\n' }, /weakens tests/],
+    'ep.6': [{ 'src/f.js': 'f\n', 'tests/f.test.js': 'assert.ok(1)\n' }, /outside its claim/],
+    'ep.7': [{ 'src/g.js': 'g\n', 'tests/g.test.js': 'assert.ok(1)\n' }, /fixes a bug/],
+    'ep.8': [Object.fromEntries(Array.from({ length: 6 }, (_, i) => [`docs/${i}.md`, 'x\n'])), /changes 6 files/],
+  }
+  const children = Object.keys(cases).map((id) => ({ id, title: id, ...(id === 'ep.6' ? { description: 'Files: src/f.js' } : {}), ...(id === 'ep.7' ? { issue_type: 'bug' } : {}) }))
+  const { reviewed, log } = await riskyEpic(children, Object.fromEntries(Object.entries(cases).map(([id, [files]]) => [id, files])))
+  assert.deepEqual(reviewed.sort(), Object.keys(cases))
+  for (const [id, [, reason]] of Object.entries(cases)) assert.match(log.split('\n').find((line) => line.startsWith(`${id} gets a review`)) ?? '', reason)
+})
+
+test('review "risky": a change that failed integrate, or that moved after the decision, is reviewed', async () => {
+  // integrate fails while bad.txt exists; the second build is the same small change, now with history.
+  const failing = await riskyEpic([{ id: 'ep.1', title: 'A' }], { 'ep.1': smallChange }, { integrate: ['node', '-e', 'const f=require("fs"),p=process.cwd()+"/../once";if(!f.existsSync(p)){f.writeFileSync(p,"");process.exit(1)}'] })
+  assert.deepEqual(failing.trace.order, ['ep.1:building', 'ep.1:building', 'ep.1:review'], failing.log)
+  assert.equal(failing.state.children['ep.1'].reviewSkipped, undefined)
+
+  const moved = await riskyEpic([{ id: 'ep.1', title: 'A' }], { 'ep.1': smallChange }, {}, (line, directory) => {
+    if (/no review for a small change/.test(line)) writeFileSync(join(readAutoState(directory, 'ep').children['ep.1'].worktree, 'late.js'), 'late()\n')
+  })
+  assert.deepEqual(moved.trace.order, ['ep.1:building', 'ep.1:building', 'ep.1:review'], moved.log)
+})
+
+test('without review "risky", every child is reviewed', async () => {
+  const { reviewed } = await riskyEpic([{ id: 'ep.1', title: 'A' }], { 'ep.1': smallChange }, { review: 'always' })
+  assert.deepEqual(reviewed, ['ep.1'])
 })

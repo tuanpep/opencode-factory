@@ -352,7 +352,7 @@ export function computeStats(input, options) {
         top: [...perIssue.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([issue, count]) => ({ issue, attempts: count })),
     };
     const moves = input.events.filter((event) => isMove(event) && inRange(eventTime(event)));
-    const reviews = moves.filter((event) => event.phase === 'review' && (event.to === 'done' || event.to === 'building'));
+    const reviews = moves.filter((event) => event.phase === 'review' && !event.reviewSkipped && (event.to === 'done' || event.to === 'building'));
     const reworked = reviews.filter((event) => event.to === 'building');
     const rework = {
         count: reworked.length,

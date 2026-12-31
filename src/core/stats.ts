@@ -443,7 +443,7 @@ export function computeStats(input: StatsInput, options: StatsOptions): Stats {
   }
 
   const moves = input.events.filter((event) => isMove(event) && inRange(eventTime(event)))
-  const reviews = moves.filter((event) => event.phase === 'review' && (event.to === 'done' || event.to === 'building'))
+  const reviews = moves.filter((event) => event.phase === 'review' && !event.reviewSkipped && (event.to === 'done' || event.to === 'building'))
   const reworked = reviews.filter((event) => event.to === 'building')
   const rework: Stats['rework'] = {
     count: reworked.length,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -132,6 +132,36 @@ test('the native session runner bounds phase output and compaction unless the ca
   const cli = parseFactoryConfig(JSON.stringify({ runner: { command: [process.execPath, '-e', '0', '{promptFile}'] } }), { requireTest: false })
   await runPhase(directory, issue.id, { env, runSlot: 'held', overrides: { config: cli, show, spawn } })
   assert.equal(seen.env.OPENCODE_CONFIG_CONTENT, undefined)
+})
+
+test('a phase run gets its configured model, and the plan file inside the prompt', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'factory-phase-model-'))
+  t.after(() => rmSync(directory, { recursive: true, force: true }))
+  execFileSync('git', ['init', '-q', directory], { timeout: 10000 })
+  const show = () => ({ ...issue, description: 'Discounts are ignored.', labels: ['factory:review'] })
+  const run = async (extra = {}) => {
+    let seen
+    const config = parseFactoryConfig(JSON.stringify({ runner: 'opencode', ...extra }), { requireTest: false })
+    await runPhase(directory, issue.id, { env: { PATH: process.env.PATH }, runSlot: 'held', overrides: { config, show, spawn: async (runner, invocation) => { seen = { command: runner.command, prompt: invocation.prompt }; return { exit: 0, timedOut: false } } } })
+    return seen
+  }
+  const plain = await run({ models: { building: 'acme/fast' } })
+  assert.ok(!plain.command.includes('--model'), 'another phase keeps the person\'s model')
+  assert.doesNotMatch(plain.prompt, /## Plan file/)
+  assert.match(plain.prompt, /^> Discounts are ignored\.$/m)
+
+  const plan = join(directory, '.factory', 'plans', `${issue.id}.md`)
+  mkdirSync(join(directory, '.factory', 'plans'), { recursive: true })
+  writeFileSync(plan, '## Goal\n\n> Discounts are ignored.\n')
+  const { command, prompt } = await run({ models: { review: 'acme/deep#high' } })
+  assert.equal(command[command.indexOf('--model') + 1], 'acme/deep#high')
+  assert.match(prompt, /## Plan file: [\s\S]*<plan>\n## Goal/)
+  assert.equal(prompt.match(/Discounts are ignored/g).length, 1, 'the issue text is sent once')
+
+  rmSync(plan)
+  writeFileSync(join(directory, 'secret.txt'), 'PRIVATE')
+  symlinkSync(join(directory, 'secret.txt'), plan)
+  assert.doesNotMatch((await run()).prompt, /PRIVATE/, 'a linked plan is not followed')
 })
 
 test('session events become a readable log, a raw event file, and a session ID', () => {

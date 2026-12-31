@@ -179,6 +179,10 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
             error: `${path} ${name} must be an object with optional maxAttempts and phaseTimeoutSeconds.`,
         }).optional();
     };
+    const model = (phase) => {
+        const error = `${path} models.${phase} must be an OpenCode model such as "provider/model" or "provider/model#variant".`;
+        return z.string({ error }).regex(/^[\w.-]+\/[\w./:-]+(?:#[\w.-]+)?$/, { error }).optional();
+    };
     const schema = z.object({
         test: requireTest ? test : test.optional(),
         setup: argv(path, 'setup').optional(),
@@ -190,6 +194,10 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         phaseLimits: z.strictObject({ triage: override('triage'), planning: override('planning'), building: override('building'), review: override('review') }, {
             error: `${path} phaseLimits must be an object keyed by triage, planning, building, or review.`,
         }).optional(),
+        models: z.strictObject({ triage: model('triage'), planning: model('planning'), building: model('building'), review: model('review') }, {
+            error: `${path} models must be an object keyed by triage, planning, building, or review.`,
+        }).optional(),
+        review: orDefault(z.enum(['always', 'risky'], { error: `${path} review must be "always" or "risky".` }), 'always'),
         runEnv: orDefault(z.enum(['scrub', 'allowlist'], { error: `${path} runEnv must be "scrub" or "allowlist".` }), 'scrub'),
         integrate: argv(path, 'integrate').optional(),
         holdout: z.object({
@@ -207,7 +215,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         guardedPaths: orDefault(z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }), DEFAULT_GUARDED_PATHS),
         hardGuardedPaths: orDefault(z.array(z.string({ error: `${path} hardGuardedPaths must list path globs.` }).min(1), { error: `${path} hardGuardedPaths must list path globs.` }), []).transform((entries) => resolveHardGuardedPaths(entries)),
     });
-    const { phaseLimits, shadowReview, ...parsed } = parseWith(schema, config);
+    const { phaseLimits, shadowReview, models, review, ...parsed } = parseWith(schema, config);
     // Do not change approval fingerprints for projects that do not opt in.
     const linear = config.linear === undefined ? undefined : parseWith(z.strictObject({ project: z.string({ error: `${path} linear.project must be a Linear project ID.` }).min(1, { error: `${path} linear.project must be a Linear project ID.` }) }, {
         error: `${path} linear must be { "project": "<Linear project ID>" }.`,
@@ -215,7 +223,14 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
     // An issue turns Done when its pull request merges. Without shipping it never would.
     if (linear && !config.ship)
         throw new Error(`${path} linear needs "ship", for example "ship": { "autoMerge": "squash" }: an issue is Done in Linear when its pull request merges.`);
-    return { path, ...parsed, ...(linear ? { linear } : {}), ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), runner: parseRunner(config.runner, path), ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
+    const runner = parseRunner(config.runner, path);
+    if (models && runner && runner.host !== 'opencode')
+        throw new Error(`${path} models needs "runner": "opencode". Put the model in your own runner.command instead.`);
+    if (models?.review && shadowReview)
+        throw new Error(`${path} models.review cannot be combined with shadowReview, which compares against the review agent's own model. Set that model in your OpenCode config instead.`);
+    if (review === 'risky' && !parsed.autoApprove)
+        throw new Error(`${path} review "risky" needs "autoApprove": true. Without it, a review approval is yours to give.`);
+    return { path, ...parsed, ...(models ? { models } : {}), ...(review === 'risky' ? { review } : {}), ...(linear ? { linear } : {}), ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), runner, ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) };
 }
 export function readCommittedFile(directory, path) {
     return tryGit(directory, ['show', `HEAD:${path}`], { timeout: 10000 });

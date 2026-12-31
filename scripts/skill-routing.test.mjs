@@ -18,10 +18,23 @@ const permission = (rules, action, resource) =>
 
 // These are asset-contract checks, not model selection or permission-enforcement tests.
 test('factory epic routing describes config approval and the holds that still apply', () => {
-  const text = read('opencode-workflow/opencode/agent/factory.md')
-  assert.match(text, /autoApprove.*without asking/)
-  assert.match(text, /(?:Hard|hard) guards.*injection.suspect.*failures/)
-  assert.doesNotMatch(text, /only repeated failures stop a child/)
+  for (const path of ['opencode/agent/factory.md', 'skills/factory-epic/SKILL.md']) {
+    const text = read(`opencode-workflow/${path}`)
+    assert.match(text, /autoApprove.*without asking/)
+    assert.match(text, /(?:Hard|hard) guards.*injection.suspect.*failures/)
+    assert.doesNotMatch(text, /only repeated failures stop a child/)
+  }
+})
+
+test('factory.md stays small and names the skill that holds each on-demand part', () => {
+  const factory = agentText('opencode-workflow', 'factory')
+  assert.ok(factory.length + read('opencode-workflow/WORKFLOW.md').length < 10_400, 'about 2,600 tokens on every call; move detail to a skill')
+  for (const [id, marker] of [['factory-board', /factory_record_review_verdict[\s\S]*bd update <id> --claim/], ['factory-epic', /action: plan[\s\S]*Linear MCP[\s\S]*over9/], ['factory-dispatch', /starts with none of this conversation[\s\S]*## Review rounds[\s\S]*## Results/]]) {
+    assert.ok(factory.includes(`\`${id}\``), id)
+    const text = read(`opencode-workflow/skills/${id}/SKILL.md`)
+    assert.match(frontmatter(text), /^disable-model-invocation: true$/m)
+    assert.match(text, marker)
+  }
 })
 
 test('Factory gates the cohesive @deep trial on edit intent and keeps stations and other routes distinct', () => {

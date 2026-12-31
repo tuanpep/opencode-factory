@@ -1,7 +1,7 @@
 // Keeps a headless phase run's request lean by clearing old tool-result payloads once the context grows past a
 // threshold. Tool-call records stay in the transcript; only the bulky result is replaced with a short marker.
 // This is the tool-result clearing pattern from Anthropic's context engineering guidance. Factory's own state tools
-// and the plan submission stay intact, and the most recent tool results stay verbatim.
+// and the plan submission stay intact, and the most recent tool results stay verbatim, always including every result the model has not seen yet.
 
 export const CLEARED_TOOL_RESULT = '[Old tool result content cleared to save context. Re-run the tool if needed.]'
 
@@ -71,7 +71,10 @@ export function clearOldToolResults(
   if (estimateTokens(request.system) + estimateTokens(messages) <= triggerTokens) return { cleared: 0, freedTokens: 0 }
 
   const results: { part: Record<string, unknown>; name: string }[] = []
+  // Results after the last assistant message are new to the model. One response can ask for many at once.
+  let seen: number | undefined
   for (const message of messages) {
+    if (isRecord(message) && message.role === 'assistant') seen = results.length
     if (!isRecord(message) || message.role !== 'tool' || !Array.isArray(message.content)) continue
     for (const part of message.content) {
       if (!isRecord(part) || part.type !== 'tool-result') continue
@@ -80,8 +83,9 @@ export function clearOldToolResults(
   }
 
   const candidates: Record<string, unknown>[] = []
-  let kept = 0
-  for (let index = results.length - 1; index >= 0; index--) {
+  const old = seen ?? results.length
+  let kept = results.length - old
+  for (let index = old - 1; index >= 0; index--) {
     const { part, name } = results[index] as { part: Record<string, unknown>; name: string }
     if (isCleared(part)) continue
     if (protectedTool(name)) {

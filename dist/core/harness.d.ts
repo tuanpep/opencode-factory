@@ -12,7 +12,7 @@ export declare const CONFIDENCES: readonly ['high', 'medium', 'low'];
 export type Confidence = (typeof CONFIDENCES)[number];
 export declare const OUTCOMES: readonly ['helped', 'hurt', 'no-effect'];
 export type Outcome = (typeof OUTCOMES)[number];
-declare const COMPONENT_PATHS: readonly ['factory.md', 'WORKFLOW.md', 'code.md', 'review.md', 'factory-triage/SKILL.md', 'factory-plan/SKILL.md', 'factory-build/SKILL.md', 'factory-repro/SKILL.md', 'factory-fix/SKILL.md', 'factory-self-review/SKILL.md', 'factory-review/SKILL.md', 'overlay.md'];
+declare const COMPONENT_PATHS: readonly ['factory.md', 'WORKFLOW.md', 'code.md', 'review.md', 'factory-board/SKILL.md', 'factory-epic/SKILL.md', 'factory-dispatch/SKILL.md', 'factory-triage/SKILL.md', 'factory-plan/SKILL.md', 'factory-build/SKILL.md', 'factory-repro/SKILL.md', 'factory-fix/SKILL.md', 'factory-self-review/SKILL.md', 'factory-review/SKILL.md', 'overlay.md'];
 export type ComponentPath = (typeof COMPONENT_PATHS)[number];
 export interface Experience {
     cue: string;

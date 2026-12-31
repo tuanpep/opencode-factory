@@ -48,7 +48,7 @@ function isolatedHost(home) {
           name: 'Smoke',
           package: '@opencode/ai/providers/openai-compatible',
           settings: { baseURL: 'http://127.0.0.1:9/v1', apiKey: 'smoke' },
-          models: { echo: { name: 'Echo' } },
+          models: { echo: { name: 'Echo' }, planner: { name: 'Planner' } },
         },
       },
       model: 'smoke/echo',
@@ -127,7 +127,7 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
     sh('git', ['init', '-q', '-b', 'main'])
     sh('bd', ['init', '--non-interactive', '--skip-agents', '--skip-hooks', '-p', 'smk'])
     const issue = JSON.parse(sh('bd', ['create', 'Cart total ignores discounts', '--json'])).id
-    writeFileSync(join(project, 'factory.json'), JSON.stringify({ runner: 'opencode', phaseTimeoutSeconds: 180 }, null, 2))
+    writeFileSync(join(project, 'factory.json'), JSON.stringify({ runner: 'opencode', phaseTimeoutSeconds: 180, models: { planning: 'smoke/planner' } }, null, 2))
     sh('git', ['add', 'factory.json'])
     sh('git', ['commit', '-q', '-m', 'Add factory.json'])
     factory(['intake', issue])
@@ -198,6 +198,9 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
     ]))
     assert.match(planned, /planning: pending-approval/)
     const planning = lastRun()
+    const requests = readFileSync(env.FACTORY_SMOKE_LOG, 'utf8').trim().split('\n').map((line) => JSON.parse(line))
+    const modelsOf = (agent) => [...new Set(requests.filter((request) => request.agent === agent).map((request) => request.body.model))]
+    assert.deepEqual([modelsOf('factory-run-triage'), modelsOf('factory-run-planning')], [['echo'], ['planner']], 'only the configured phase changes model')
     assert.equal(planning.result, 'pending-approval')
     assert.match(readFileSync(planning.log, 'utf8'), /→ write src\/cart\.ts \[error\]/, 'planning cannot edit source')
     assert.ok(!existsSync(join(project, 'src', 'cart.ts')))

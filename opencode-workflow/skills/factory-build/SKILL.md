@@ -26,7 +26,7 @@ Read only the files and line ranges a step needs (`grep`, `sed -n`, or read offs
 
 ## 1. Find the plan
 
-Read `.factory/plans/<issue>.md`. If it is missing, report `replan` with the reason "plan missing" and stop.
+Use the plan in the phase prompt when it is there; otherwise read `.factory/plans/<issue>.md`. If both are missing, report `replan` with the reason "plan missing" and stop.
 
 Before implementing, identify the approved outcome and the evidence each requirement needs.
 

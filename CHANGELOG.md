@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The `factory` agent's first OpenCode request is about 22% smaller (12,244 to 9,518 estimated tokens). Board, epic, and subagent details moved to the `factory-board`, `factory-epic`, and `factory-dispatch` skills, which it loads when needed.
+- **Removed:** the OpenCode tools `factory_library_read`, `factory_library_retain`, `factory_library_reuse`, `factory_harness_propose`, `factory_harness_probe`, and `factory_harness_compose`. Use the matching `factory` commands. Factory no longer reads the lesson library before every task.
+- `models` in `factory.json` sets an OpenCode model per phase.
+- `"review": "risky"` lets epic automation land small, tested, low-risk changes without an independent review. It is off by default and needs `autoApprove`.
+- Building and review prompts include the plan file, so the agent does not spend a call reading it.
+- Fixed: clearing old tool results could remove results from a large parallel batch before the model had read them.
 - Factory can plan in Linear instead of Beads. Commit `"linear": { "project": "<project ID>" }` with a `ship` setting, and set `LINEAR_API_KEY`. Milestones are the epics and their Todo issues are the plan; nothing is copied. Factory moves issues through In Progress and In Review, and marks them Done with the pull request link when it merges. `factory auto` and `factory over9` support it. Single-issue intake still needs Beads.
 - Phase runs no longer inherit `LINEAR_API_KEY`.
 - `factory auto <epic>` and `factory over9` start another round when open issues were added to a finished epic that is still open.

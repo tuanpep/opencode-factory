@@ -34,6 +34,13 @@ export interface FactoryConfig extends PhaseLimits {
     runner: Runner | undefined;
     concurrency: number;
     phaseLimits?: Partial<Record<WorkingPhase, Partial<PhaseLimits>>> | undefined;
+    /** The OpenCode model each phase runs on, as `provider/model` or `provider/model#variant`. A phase without one uses the person's OpenCode setting. */
+    models?: Partial<Record<WorkingPhase, string>> | undefined;
+    /**
+     * `risky`: under autoApprove, `factory auto` lands a small child without an independent review when no guard, claim
+     * or test check objects to its diff. Absent means every child is reviewed.
+     */
+    review?: 'risky' | undefined;
     /** What a phase run inherits from Factory's environment: `scrub` drops credentials, `allowlist` keeps only a base set. `runner.env` names always pass. */
     runEnv: RunEnvPolicy;
     /** The check `factory auto` runs on each merged result before it moves the epic branch. */

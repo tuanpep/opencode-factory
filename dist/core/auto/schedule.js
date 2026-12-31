@@ -1,14 +1,15 @@
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { pendingApprovals } from '../approvals.js';
-import { decideApproval, phaseOf } from '../board.js';
+import { decideApproval, moveIssue, parseVerdict, phaseOf } from '../board.js';
 import { resolvePhaseLimit } from '../config.js';
 import { buildPrompt, failedAttempts, isWorkingPhase, readRuns, recoverOrphanRuns, retryDelay } from '../runner.js';
 import { appendFactoryEvent, readFactoryEvents } from '../state.js';
 import { errorMessage, isRecord } from '../types.js';
 import { INJECTION_LABEL, issueInjectionFlags, sanitizeIssueText } from '../untrusted.js';
-import { addWorktree, assertOwned, checkRefName, childBranch, claimsOverlap, matchesAny, removeWorktree, revParse, runGit, worktreeRoot } from '../worktree.js';
+import { addWorktree, assertOwned, checkRefName, childBranch, changedFiles, claimsOverlap, commitAll, matchesAny, removeWorktree, revParse, runGit, worktreeRoot } from '../worktree.js';
 import { AUTO_AGENT, autoActor, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, takeSlot, note, save, hold, clearHold, retryHold, isApprovalHold, applyReleases, autoReleaseCommand } from './epic-state.js';
+import { reviewReasons } from './guards.js';
 import { mergeChild } from './merge-queue.js';
 async function returnToBuilding(rt, child, issue, phase, why) {
     const current = (issue.labels ?? []).find((label) => label.startsWith('factory:'));
@@ -120,6 +121,36 @@ ${blockers}
 Build hand-off:
 ${handoff ? reviewEvidence(handoff, ['reason', 'summary']) : '(missing; verify the candidate independently)'}
 `;
+}
+/**
+ * Under `review: "risky"`, records Factory's own approval for a small first-round change instead of starting a review.
+ * The merge queue still applies every guard and `integrate`. A child that ever came back to building is reviewed.
+ */
+async function skipReview(rt, state, child, issue, events) {
+    if (rt.config.review !== 'risky' || !rt.config.autoApprove || !rt.config.integrate?.length || child.injectionReleased || child.mergeAttempts)
+        return false;
+    if (childHistory(events, child).some((event) => event.to === 'building' && event.phase !== 'planning' && event.status === undefined) || await blocked(rt, issue))
+        return false;
+    let reasons;
+    let head = '';
+    try {
+        assertOwned(rt.toplevel, child.worktree, child.branch);
+        head = commitAll(child.worktree, `${child.issue}: ${child.title}\n\nBuilt by Factory auto for epic ${state.epic}.`);
+        reasons = reviewReasons(rt.toplevel, child.base, head, changedFiles(rt.toplevel, child.base, head), issue, rt.config, child.claims);
+    }
+    catch (error) {
+        reasons = [errorMessage(error)];
+    }
+    if (reasons.length) {
+        note(rt, `review:${child.issue}:${head}`, `${child.issue} gets a review: ${reasons.join('; ')}.`);
+        return false;
+    }
+    const { report, extra } = parseVerdict({ issue: child.issue, verdict: 'approve', reason: 'No independent review (review: "risky"): a small change that no guard, claim or test check objects to.' });
+    child.reviewSkipped = head;
+    save(rt);
+    await moveIssue(rt.directory, report, { beads: rt.beads, actor: autoActor, now: rt.now, extra: { ...extra, reviewSkipped: true } });
+    rt.log(`${child.issue}: no review for a small change (review: "risky"); it goes to the merge queue.`);
+    return true;
 }
 function startPhase(rt, state, child, issue, phase, release) {
     const scope = issueApprovalScope(issue);
@@ -523,6 +554,17 @@ export async function autoTick(rt) {
                 rt.retryWait = true;
                 note(rt, `retry:${child.issue}:${runs.length}`, `${child.issue} ${phase} retries in ${Math.ceil(wait / 1000)}s after a transient failure.`);
                 continue;
+            }
+            if (phase === 'review') {
+                try {
+                    if (await skipReview(rt, state, child, issue, events)) {
+                        enqueue(child.issue);
+                        continue;
+                    }
+                }
+                catch (error) {
+                    note(rt, `review:${child.issue}`, `${child.issue} gets a review: ${errorMessage(error)}`);
+                }
             }
             await admit(child.issue, phase, child);
             continue;

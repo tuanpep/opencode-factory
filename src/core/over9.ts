@@ -156,6 +156,9 @@ function reportText(directory: string, results: Over9Result[], startedAt: Date, 
     if (group.length) lines.push('', `## ${heading}`, ...group.flatMap(({ epic, detail }) => ['', `### ${epic}`, '', detail]))
   }
   if (waived.length) lines.push('', '## Merged past a guard without a person', '', ...waived.map((event) => `- ${event.issue}: ${event.reason}`))
+  // A child that was sent back and reviewed after all has no reviewSkipped commit.
+  const unreviewed = results.flatMap(({ epic }) => Object.values(readAutoState(directory, epic)?.children ?? {})).filter((child) => child.merged && child.reviewSkipped)
+  if (unreviewed.length) lines.push('', '## Merged without an independent review', '', ...unreviewed.map((child) => `- ${child.issue}: ${child.title} (${child.merged!.slice(0, 12)})`))
   return `${lines.join('\n')}\n`
 }
 
