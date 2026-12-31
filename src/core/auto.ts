@@ -161,7 +161,7 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
     if (config.ship) lines.push(`Shipping policy: ${JSON.stringify(config.ship)}`)
   }
   if (config.integrate && !config.setup) lines.push(`! ${setupWarning(config, state?.integration ?? join(worktreeRoot(runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory), `${epic}.integrate`))}`)
-  const head = runGit(directory, ['rev-parse', 'HEAD']).stdout.trim()
+  const head = deps.startAt ?? runGit(directory, ['rev-parse', 'HEAD']).stdout.trim()
   const base = runGit(directory, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim()
   const shipping = config.ship ? shipPromise(config.ship, epicBranch(epic), state?.baseRef ?? (base || 'the current commit')) : 'It never pushes and never touches your current branch.'
   if (problems.length) lines.push('', 'Cannot start:', ...problems.map((problem) => `  - ${problem}`))
@@ -251,6 +251,8 @@ async function startLocked(directory: string, epic: string, { approvedBy, approv
 
 export interface AutoRunOptions extends AutoDeps {
   intervalSeconds?: number
+  /** Passed to shipping: false reads the pull request once instead of watching it. */
+  watch?: boolean
   signal?: AbortSignal
 }
 
@@ -440,6 +442,9 @@ export function spawnAutoDetached(directory: string, epic: string, env: NodeJS.P
 }
 
 const stopPath = (directory: string, epic: string) => factoryStatePath(directory, `auto/${epic}.stop`)
+
+/** True while an operator's `factory auto-stop` stands. */
+export const autoStopped = (directory: string, epic: string): boolean => existsSync(stopPath(directory, epic))
 
 const wakePath = (directory: string, epic: string) => factoryStatePath(directory, `watches/${epic}.json`)
 

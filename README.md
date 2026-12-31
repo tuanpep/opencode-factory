@@ -163,6 +163,21 @@ Epic automation runs a whole Beads epic in parallel: `factory auto-plan <epic>` 
 
 Each epic child gets up to `maxReviewRounds` reviewer `request-changes` verdicts (default 2, range 1–10). After the first rejection, the next review starts with the prior blockers and checks the resolutions, regressions, and proof on the current diff. Reaching the limit holds that child even under `autoApprove`; independent children keep working. Restarting does not clear the hold. Inspect the blockers and run `factory auto <epic> --release <issue>` for another bounded set of rounds, not approval. Merge failures and runs without an outcome have separate limits.
 
+### Overnight: `factory over9`
+
+`factory over9` builds planned epics one after another while you are away. Commit `"autoApprove": true` first; over9 refuses to start without it. Check the queue before you leave, then start it in a process that outlives the terminal:
+
+```bash
+factory over9 --dry-run
+nohup factory over9 > over9.log 2>&1 &
+```
+
+- **Queue.** Name the epics in order, or name none to take every `open` or `in_progress` epic with open children, by priority. The queue is fixed at the start. Issues outside an epic are listed, not built.
+- **Holds.** A child or epic that needs you is parked and the rest continue. over9 releases nothing: hard guards, injection suspects, exhausted review rounds and repeated failures wait for the morning.
+- **Dependent epics.** With `ship`, over9 reads open pull requests again between epics, so failing checks still get fix rounds. When a blocker merges, the next epic starts from the freshly fetched base. Push local commits first, or over9 refuses to start. Without `ship`, an epic blocked by another stays blocked, because you merge the first one.
+- **End.** It stops when nothing can move, or after `--hours` (default 9, at most 24). At the limit no new phase starts, but agents already running finish theirs, so it can end later. There is no cost limit.
+- **Report.** It prints what is done, held, blocked and unfinished, the reported cost, and every change merged past an ordinary guard. The file in `.git/factory/over9/` is updated after each epic. Run `factory over9` again to resume.
+
 Harness library commands (same core as the OpenCode tools): `factory library`, `library-forget` (retire an entry with a reason; a person only), `library-reuse`, `harness-propose`, `harness-probe`, `harness-compose`, `lesson`, and `harness-approve`. Compose records a verdict for each edit and keeps only edits whose probe delivered and changed behavior. Compose and retain need an interactive terminal or stay pending. See [workflow configuration](opencode-workflow/README.md#harness-library).
 
 State lives in `.git/factory/`: `events.jsonl`, `approvals.json`, `runs.jsonl`, run prompts, logs, and live activity in `runs/`, and receipts in `receipts/`. Plans go in `.factory/plans/`, which intake adds to the checkout's exclude list. The harness library lives under `.factory/library/`.

@@ -60,6 +60,8 @@ export interface StartOptions extends AutoDeps {
 export declare function startEpic(directory: string, epic: string, { approvedBy, approvedPreview, ...deps }: StartOptions): Promise<AutoState>;
 export interface AutoRunOptions extends AutoDeps {
     intervalSeconds?: number;
+    /** Passed to shipping: false reads the pull request once instead of watching it. */
+    watch?: boolean;
     signal?: AbortSignal;
 }
 export interface AutoSummary {
@@ -82,6 +84,8 @@ export declare function spawnAutoDetached(directory: string, epic: string, env?:
     pid: number | undefined;
     log: string;
 };
+/** True while an operator's `factory auto-stop` stands. */
+export declare const autoStopped: (directory: string, epic: string) => boolean;
 export declare function setEpicWatch(directory: string, epic: string, minutes: number, now?: number): string;
 export declare function observeEpic(directory: string, epic: string, config: FactoryConfig, { now, gh, beads }?: {
     now?: number;
