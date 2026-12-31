@@ -120,7 +120,7 @@ Linear says it "especially" discourages polling and points to webhooks. An API k
 | E | Lower effort, then a different model, one phase at a time | config | Spend per done issue, with rework rate not rising |
 | F | Network allowlist, starting with a sandbox-runtime trial | M | A request to an unlisted host fails; the provider still works |
 
-Also test OpenCode 2.7.0 (2026-12-29) before upgrading. It changes cache markers, makes subagents wait for their background work, and tightens permission checks on worktree tools. CI still uses 2.6.4.
+Also test OpenCode 2.7.0 (2026-12-29) before upgrading. It changes cache markers, makes subagents wait for their background work, and tightens permission checks on worktree tools. It also removes the `webfetch` tool (fetching moves into Code Mode, still under the `webfetch` permission) and adds an `opencode_api` permission for calls to OpenCode's own server. Before upgrading, confirm that every phase agent and reviewer denies `opencode_api`. CI still uses 2.6.4.
 
 ## Limits of this research
 
