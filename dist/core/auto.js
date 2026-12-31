@@ -113,7 +113,7 @@ export async function previewEpic(directory, epic, deps = {}) {
     }
     if (config.integrate && !config.setup)
         lines.push(`! ${setupWarning(config, state?.integration ?? join(worktreeRoot(runGit(directory, ['rev-parse', '--show-toplevel']).stdout.trim() || directory), `${epic}.integrate`))}`);
-    const head = runGit(directory, ['rev-parse', 'HEAD']).stdout.trim();
+    const head = deps.startAt ?? runGit(directory, ['rev-parse', 'HEAD']).stdout.trim();
     const base = runGit(directory, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim();
     const shipping = config.ship ? shipPromise(config.ship, epicBranch(epic), state?.baseRef ?? (base || 'the current commit')) : 'It never pushes and never touches your current branch.';
     if (problems.length)
@@ -387,6 +387,8 @@ export function spawnAutoDetached(directory, epic, env = process.env) {
     return { pid: child.pid, log };
 }
 const stopPath = (directory, epic) => factoryStatePath(directory, `auto/${epic}.stop`);
+/** True while an operator's `factory auto-stop` stands. */
+export const autoStopped = (directory, epic) => existsSync(stopPath(directory, epic));
 const wakePath = (directory, epic) => factoryStatePath(directory, `watches/${epic}.json`);
 // Only an explicit operator action can set or extend a watch. Daemon ticks never launch builds or request merges.
 export function setEpicWatch(directory, epic, minutes, now = Date.now()) {

@@ -19,6 +19,7 @@ import { tryGit } from '../core/git.js';
 import { applyStaged, forgetEntry, proposeHarness, readLibraryIndex, recordProbe, recordReuse, stageCompose, stageLesson } from '../core/harness.js';
 import { intakeIssue, parseFactoryIntake } from '../core/intake.js';
 import { runHealth } from '../core/monitor.js';
+import { DEFAULT_OVER9_HOURS, planOver9, runOver9 } from '../core/over9.js';
 import { runPhase } from '../core/runner.js';
 import { auditLogs } from '../core/state.js';
 import { formatStats, parseSince, readStats } from '../core/stats.js';
@@ -64,6 +65,13 @@ Epic automation (a Beads epic whose children and dependencies are the plan):
   factory auto-watch <epic> <minutes>        daemon observes an existing PR for 1–1440 minutes
   factory auto-stop <epic>                   stop daemon observation and request a build stop
   factory auto-unstop <epic>                 clear operator stop without starting work
+
+Overnight (needs "autoApprove": true in the committed factory.json):
+  factory over9 [epic...] [--hours ${DEFAULT_OVER9_HOURS}] [--dry-run]
+                                             build the planned epics one after another with no person. Without names
+                                             it takes every open epic by priority. A held or blocked epic does not
+                                             stop the rest. No new work starts after --hours. Ends with a report.
+                                             --dry-run shows the queue and anything that blocks it
 
 Commands agents run to end a phase:
   factory report <issue> <phase> <outcome> --reason <text> [--summary-file <path>] [--artifact <path>]
@@ -113,6 +121,8 @@ const options = {
     ran: { type: 'string' },
     interval: { type: 'string' },
     once: { type: 'boolean' },
+    hours: { type: 'string' },
+    'dry-run': { type: 'boolean' },
     port: { type: 'string' },
     host: { type: 'string' },
     'token-file': { type: 'string' },
@@ -529,6 +539,24 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
             }
             const summary = await runAuto(directory, epic, shipOpts);
             return summary.text;
+        }
+        case 'over9': {
+            if (env.FACTORY_RUN)
+                throw new Error('A phase run cannot start over9.');
+            const epics = args.length ? { epics: args } : {};
+            if (values['dry-run'])
+                return (await planOver9(directory, epics)).text;
+            const controller = new AbortController();
+            process.once('SIGINT', () => controller.abort());
+            process.once('SIGTERM', () => controller.abort());
+            const { report, text } = await runOver9(directory, {
+                ...epics,
+                ...(values.hours === undefined ? {} : { hours: Number(values.hours) }),
+                intervalSeconds: Number(values.interval ?? 15),
+                signal: controller.signal,
+                log: (line) => console.log(`[${new Date().toISOString()}] ${line}`),
+            });
+            return `${text}\nReport: ${report}`;
         }
         case 'auto-status': {
             const [epic] = args;

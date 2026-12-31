@@ -194,6 +194,8 @@ export interface AutoDeps {
   slots?: RunSlots
   /** Wait before retrying a failed Beads read at startup, doubled each try; tests pass a few milliseconds. */
   readRetryMs?: number
+  /** The commit a new epic branches from, instead of HEAD. over9 passes the fetched base. */
+  startAt?: string
 }
 
 export const AUTO_AGENT = 'factory-auto'

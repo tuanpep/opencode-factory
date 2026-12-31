@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `factory over9 [epic...]` builds a queue of planned epics overnight with no person. It needs committed `"autoApprove": true`. Without names it takes every open epic by priority. A held or blocked epic does not stop the rest, an epic waiting on another starts from the base that has the shipped work, no new work starts after `--hours` (default 9), and the run ends with a report in `.git/factory/over9/`. Hard guards and injection suspects still wait for you. `--dry-run` shows the queue first.
+
 ## 0.20.1
 
 - Headless OpenCode phase runs set tool-output limits and compaction defaults unless `OPENCODE_CONFIG_CONTENT` is passed through to the runner. The `allowlist` environment policy does not pass through this variable. When a request exceeds roughly 100,000 tokens, Factory clears older tool-result payloads while keeping the last three results and Factory state-tool results. Interactive sessions are unchanged.
