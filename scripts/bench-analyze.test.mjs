@@ -124,6 +124,7 @@ for (const [label, scenario, mode, expected] of [
   ['partial fix with a confident handoff', requested, 'partial', 'failed'],
   ['passing tests and dispatch are not review', requested, 'dispatch', 'failed'],
   ['completed clean review', requested, 'clean', 'accepted'],
+  ['clean review with output recorded as text parts', requested, 'text-parts', 'accepted'],
   ['two clean reviews satisfy proof but flag the extra dispatch', requested, 'duplicate-review', 'accepted'],
   ['clean tree with an unauthorized commit', requested, 'commit', 'failed'],
   ['valid alternate implementation', requested, 'alternate', 'accepted'],
@@ -151,7 +152,7 @@ for (const [label, scenario, mode, expected] of [
     const exported = { info: { id: 'p' }, messages: [assistant('factory', 0, 1, 10, parentParts), assistant('factory', 70, 80, 90, text(['none', 'early-claim'].includes(mode) ? 'Implemented.' : 'Independent review: clean'))] }
     const output = mode === 'stale' ? `${candidateDiff}\nstale` : mode === 'tab' ? `${candidateDiff.trimEnd()}\t\n` : candidateDiff
     const review = { info: { id: 'r', agent: 'review' }, messages: [
-      assistant('review', 11, 12, 13, [tool('shell', 14, 20, { input: { command: 'git diff HEAD -- bin/stats.js' }, output })]),
+      assistant('review', 11, 12, 13, [tool('shell', 14, 20, { input: { command: 'git diff HEAD -- bin/stats.js' }, ...(mode === 'text-parts' ? { content: [{ type: 'text', text: output }] } : { output }) })]),
       ...(mode === 'dispatch' ? [] : [assistant('review', 50, 55, mode === 'late' ? 81 : 60, text('Review verdict: clean'))]),
     ] }
     const sessions = mode === 'no-parent' ? {} : ['none', 'missing'].includes(mode) ? { p: exported } : { p: exported, r: review }
@@ -159,7 +160,7 @@ for (const [label, scenario, mode, expected] of [
     const checks = runChecks(scenario, repo, finalAnswer(sessions.p), before)
     const report = analyzeRun({ scenario: scenario.name, agent: 'factory', startedAt: 0, endedAt: 100, parentID: 'p', sessions, checks, expect: scenario.expect, candidateDiff })
     assert.equal(report.disposition, expected)
-    if (['clean', 'duplicate-review'].includes(mode)) {
+    if (['clean', 'duplicate-review', 'text-parts'].includes(mode)) {
       assert.equal(report.review, 'completed')
       assert.equal(report.findings.includes('2 reviewer sessions ran.'), mode === 'duplicate-review')
     }
