@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Fixed: `factory auto` and `factory over9` retried a merge without end when the child issue was already closed and its merge or `integrate` check failed. Each retry ran the check again, and a stop signal could be ignored. Factory now tries such a child once per run, then leaves it waiting for you.
+- Shipped agents except `pure` deny `opencode_api`, the permission OpenCode 2.7 adds for scripts that call its own API. Phase agents already denied it.
+- This repository's own checks: `npm test -- <file>` runs only that file (it ran every file, so an unrelated failure could pass as a repro), `integrate` no longer runs the suite twice, and the Windows CI jobs no longer hang on a short temporary path. The weekly benchmark shows as skipped until `BENCH_MODEL` is set, and fails when only the key is missing.
 - **Breaking:** Factory uses [beads_rust](https://github.com/Dicklesworthstone/beads_rust) (`br` 0.7.6 or later) for local issues instead of the Dolt-based `bd`, which it no longer calls. To move a project: run `bd export -o issues.jsonl`, move the old `.beads/` away, run `br init --prefix <prefix>`, copy the export to `.beads/issues.jsonl`, and run `br sync --import-only`. `bd` gives comments UUIDs and `br` needs integers, so if the export has comments, number each comment `id` first. Commit or ignore `.beads/`. Factory's own writes do not touch the exported `issues.jsonl`; run `br sync --flush-only` before committing it.
 - The benchmark grader reads reviewer tool output recorded as a list of text parts, so a completed review is no longer reported missing.
 

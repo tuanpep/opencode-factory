@@ -20,6 +20,9 @@ permissions:
   - action: shell
     resource: "gh *"
     effect: deny
+  - action: opencode_api
+    resource: "*"
+    effect: deny
 ---
 
 # Worker

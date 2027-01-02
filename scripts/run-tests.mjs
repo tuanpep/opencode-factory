@@ -27,4 +27,7 @@ export function runTests(selected) {
   return spawnSync(process.execPath, ['--test', ...files], { cwd: dirname(scripts), stdio: 'inherit', env }).status ?? 1
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exitCode = runTests()
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const named = process.argv.slice(2)
+  process.exitCode = runTests(named.length ? named : undefined)
+}

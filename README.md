@@ -267,7 +267,7 @@ Runtime dependencies are `zod`, which checks `factory.json` and repro receipts, 
 
 ## Scheduled benchmark
 
-`.github/workflows/bench.yml` runs the real task benchmark every Monday and on manual dispatch, in `tuanpep/opencode-factory` only. It spends tokens, so it never runs on pull requests or forks. Until you set these, it skips and says so in the run summary.
+`.github/workflows/bench.yml` runs the real task benchmark every Monday and on manual dispatch, in `tuanpep/opencode-factory` only. It spends tokens, so it never runs on pull requests or forks. Until `BENCH_MODEL` is set the job shows as skipped; with a model but no key it fails.
 
 1. Repository variable `BENCH_MODEL`: the fixed model, as `provider/model`.
 2. Repository secret `BENCH_PROVIDER_API_KEY`: the provider key.

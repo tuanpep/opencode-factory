@@ -20,6 +20,9 @@ permissions:
   - action: submit_plan
     resource: "*"
     effect: deny
+  - action: opencode_api
+    resource: "*"
+    effect: deny
 ---
 
 # Deep

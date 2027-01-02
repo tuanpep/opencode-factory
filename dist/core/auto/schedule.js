@@ -496,7 +496,12 @@ export async function autoTick(rt) {
                 rt.log(`${child.issue}: ${child.dropped}`);
             }
             else {
-                // A person closed it (for example `factory approve` on a held child): that decision stands as a release.
+                // A person closed it (for example `factory approve` on a held child): that decision stands as a release, once per
+                // run. A hold from a merge tried after the closure is a new problem: clearing it would retry the merge forever.
+                const tried = `closed-merge:${child.issue}`;
+                if (child.hold && rt.noted.has(tried))
+                    continue;
+                rt.noted.add(tried);
                 if (child.hold) {
                     if (child.guardHead)
                         child.releasedHead = child.guardHead;
@@ -507,6 +512,7 @@ export async function autoTick(rt) {
             }
             continue;
         }
+        rt.noted.delete(`closed-merge:${child.issue}`);
         if (child.hold && rt.config.autoApprove && isApprovalHold(child)) {
             // autoApprove was switched on after the hold, or the config changed: Factory decides it now.
             rt.log(`${child.issue} no longer waits (autoApprove): ${child.hold.split('\n')[0]?.slice(0, 200)}`);

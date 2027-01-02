@@ -25,7 +25,8 @@ concurrency:
 
 jobs:
   bench:
-    if: github.repository == 'tuanpep/opencode-factory'
+    # Without a model the job shows as skipped, not as a green run that measured nothing.
+    if: github.repository == 'tuanpep/opencode-factory' && (inputs.model || vars.BENCH_MODEL)
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -37,37 +38,22 @@ jobs:
       HAS_KEY: ${{ secrets.BENCH_PROVIDER_API_KEY != '' }}
     steps:
       - name: Check the setup
-        id: gate
+        if: env.HAS_KEY != 'true'
         run: |
-          missing=""
-          [ -n "$BENCH_MODEL" ] || missing="$missing the BENCH_MODEL variable (or the model input)"
-          [ "$HAS_KEY" = "true" ] || missing="$missing the BENCH_PROVIDER_API_KEY secret"
-          if [ -n "$missing" ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            {
-              echo "## Benchmark skipped"
-              echo
-              echo "Not set:$missing. Nothing ran and nothing was spent. See README, Scheduled benchmark."
-            } >> "$GITHUB_STEP_SUMMARY"
-            echo "::notice title=Benchmark skipped::Not set:$missing"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
+          echo "## Benchmark did not run: the BENCH_PROVIDER_API_KEY secret is not set. See README, Scheduled benchmark." >> "$GITHUB_STEP_SUMMARY"
+          echo "::error title=Benchmark did not run::BENCH_MODEL is set but the BENCH_PROVIDER_API_KEY secret is not."
+          exit 1
       - uses: actions/checkout@v4
-        if: steps.gate.outputs.run == 'true'
       - uses: actions/setup-node@v4
-        if: steps.gate.outputs.run == 'true'
         with:
           node-version: 24
           cache: npm
       - name: Install dependencies and OpenCode
-        if: steps.gate.outputs.run == 'true'
         run: |
           npm ci
           npm install -g "@opencode/cli@${OPENCODE_VERSION}"
           opencode --version
       - name: Write an isolated OpenCode config
-        if: steps.gate.outputs.run == 'true'
         run: |
           home="$RUNNER_TEMP/bench-home"
           mkdir -p "$home/config"
@@ -86,7 +72,6 @@ jobs:
             echo "OPENCODE_CONFIG_DIR=$home/config"
           } >> "$GITHUB_ENV"
       - name: Run the benchmark
-        if: steps.gate.outputs.run == 'true'
         id: bench
         env:
           BENCH_PROVIDER_API_KEY: ${{ secrets.BENCH_PROVIDER_API_KEY }}
@@ -100,7 +85,6 @@ jobs:
           echo "code=$?" >> "$GITHUB_OUTPUT"
           exit 0
       - name: Compare with the baseline
-        if: steps.gate.outputs.run == 'true'
         run: |
           if [ ! -f "$RUNNER_TEMP/bench-results/results.json" ]; then
             echo "::error::The benchmark wrote no results.json (run exit code ${{ steps.bench.outputs.code }})."
@@ -112,7 +96,7 @@ jobs:
           cat "$RUNNER_TEMP/bench-results/summary.md" >> "$GITHUB_STEP_SUMMARY"
           exit $status
       - name: Upload results
-        if: always() && steps.gate.outputs.run == 'true'
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: bench-results

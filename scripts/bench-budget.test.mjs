@@ -83,6 +83,7 @@ test('the bench workflow never runs on pull requests, is guarded to this reposit
   assert.doesNotMatch(on, /pull_request/)
   assert.doesNotMatch(text, /^ *pull_request/m)
   assert.match(text, /if: github\.repository == 'tuanpep\/opencode-factory'/)
+  assert.match(text, /if: .*\(inputs\.model \|\| vars\.BENCH_MODEL\)/, 'an unconfigured benchmark shows as skipped, not passed')
   assert.match(text, /^permissions:\n {2}contents: read$/m)
   assert.match(text, /^concurrency:\n {2}group: bench$/m)
   assert.match(text, /timeout-minutes: \d+/)

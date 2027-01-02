@@ -90,6 +90,9 @@ permissions:
   - action: subagent
     resource: "*"
     effect: deny
+  - action: opencode_api
+    resource: "*"
+    effect: deny
 ---
 
 # Review

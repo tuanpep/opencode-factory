@@ -65,10 +65,14 @@ jobs:
   # Loads dist/ in a real OpenCode host with a fake model (no provider or tokens), then drives factory run through
   # OpenCode sessions with real Beads. Bump the pins after checking a new release locally.
   opencode-host:
+    strategy:
+      fail-fast: false
+      matrix:
+        opencode: [2.6.4, 2.7.0]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      OPENCODE_VERSION: 2.6.4
+      OPENCODE_VERSION: ${{ matrix.opencode }}
       BEADS_VERSION: 0.7.6
     steps:
       - uses: actions/checkout@v4

@@ -257,6 +257,18 @@ test('every shipped subagent denies spawning further subagents', () => {
   assert.ok(checked >= 10, `checked ${checked} subagents`)
 })
 
+// OpenCode 2.7 lets Code Mode scripts call the host's own API, which could start sessions or answer permission prompts.
+test('every shipped agent except pure denies the OpenCode API', () => {
+  let checked = 0
+  for (const dir of ['pstack/opencode/agent/', 'thermos/opencode/agent/', 'opencode-workflow/opencode/agent/']) {
+    for (const file of readdirSync(new URL(dir, root)).filter((name) => name.endsWith('.md') && name !== 'pure.md')) {
+      assert.equal(permission(permissionRules(read(`${dir}${file}`)), 'opencode_api', '/api/session'), 'deny', `${dir}${file} must deny opencode_api`)
+      checked++
+    }
+  }
+  assert.ok(checked >= 15, `checked ${checked} agents`)
+})
+
 // The headless phase agents' profiles, evaluated the way OpenCode does: the last matching rule wins, `*` matches any
 // text, and nothing matching means ask (treated here as not allowed).
 test('each factory-run phase agent allows only what its phase needs', () => {

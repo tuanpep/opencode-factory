@@ -30,6 +30,9 @@ permissions:
   - action: subagent
     resource: "*"
     effect: allow
+  - action: opencode_api
+    resource: "*"
+    effect: deny
 ---
 
 # Factory

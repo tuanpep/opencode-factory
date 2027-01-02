@@ -86,6 +86,9 @@ permissions:
   - action: shell
     resource: "*`*"
     effect: deny
+  - action: opencode_api
+    resource: "*"
+    effect: deny
 ---
 
 # Thermo-Nuclear Code Quality Review
