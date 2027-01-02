@@ -111,7 +111,10 @@ function project(extraConfig = {}, issueFields = {}) {
       if (value === undefined) delete process.env[name]
       else process.env[name] = value
     }
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+    // Windows can hold a just-used program briefly (ENOTEMPTY); leaving the temporary folder behind is harmless.
+    try {
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
+    } catch {}
   }
   const issue = () => JSON.parse(readFileSync(db, 'utf8'))[0]
   return { directory, issue, restore, root, bin, git }
