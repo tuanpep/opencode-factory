@@ -2,13 +2,17 @@
 
 A snapshot of where opencode-factory stands, so later work can start here instead of exploring the repository again. README.md is the user map, SETUP.md is the install sequence, and CHANGELOG.md is the release history. This page is the maintainer's view of the code: what each part is, where it lives, how it is tested, and what is still open. [PROJECT-PROFILE.md](PROJECT-PROFILE.md) holds the direction: the vision, decision rules, roadmap, and improvement backlog.
 
-- Surveyed at: v0.20.1 (2026-12-23)
+- Surveyed at: v0.21.0 (2027-01-02)
 - Windows station commands: `src/core/stations.ts` resolves bare `npm` to the Node installation's bundled CLI. `scripts/factory-repro.test.mjs` exercises an offline `npm ci`, failing regression and passing fix in a disposable project.
 - Windows runner update (2026-12-22): `src/core/runner.ts` resolves the native OpenCode executable from PATH or the global npm shim directory for local sessions. `scripts/factory-session-runner.test.mjs` covers the npm layout without a command shell.
 - Local check: `npm run check:fast -- scripts/factory-daemon.test.mjs` compiles once, validates assets and runs only the named test files. Omitting filenames skips tests. This does not check committed `dist/` drift.
 - Release check: `npm run check`. Platform-specific and opt-in tests may be skipped. The previous snapshot tested OpenCode 2.4.6 and 2.6.4 and passed `npm run console:check` and `npm run console:build`.
 - Last verified against the code: 2026-12-20 (line counts, test counts, asset counts, and `npm run check` rerun)
 - Keep it current: see [Updating this survey](#updating-this-survey).
+
+## Changes in v0.21.0
+
+Local issues use beads_rust (`br`). Factory can plan in Linear, run `factory over9` queues, and run a committed `verify` command before review. Under `autoApprove`, thin and replanned children get a planning session. Reviewer probes (`reviewChecks`) and resumed builders (`resumeBuilder`) are off by default and not yet measured. `main` requires the `Check` jobs. CHANGELOG.md has the full list.
 
 ## Changes in v0.20.1
 
@@ -292,6 +296,7 @@ Run by `npm test` (compiles first) through `scripts/run-tests.mjs`. Tests import
 
 ## History in one screen
 
+- **v0.21.0 (01-02):** beads_rust, Linear, over9, a check before review, planning for thin and replanned children, and two opt-in experiments.
 - **v0.20.1 (12-23):** limits headless OpenCode context, records tamper restores, and fixes benchmark answer extraction.
 
 - **v0.19.0 (12-21):** Scoped approval, checked merge and repair recovery, protected worktree cleanup, opt-in PR observation, stricter fix proof and benchmark grading.

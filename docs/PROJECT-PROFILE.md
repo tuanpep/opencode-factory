@@ -2,7 +2,7 @@
 
 Who opencode-factory is for, where it is going, and how to decide what to build next. [PROJECT-SURVEY.md](PROJECT-SURVEY.md) describes the code as it is. This page describes the direction. It changes less often than the survey, and each change here should carry a reason.
 
-- Profile updated: 2026-12-22, at v0.20.0
+- Profile updated: 2027-01-02, at v0.21.0
 - Owner: tuanpep (sole maintainer)
 - Stage: pre-1.0. Interfaces can change between minor versions, and CHANGELOG.md says when they do
 - Keep it current: see [Updating this profile](#updating-this-profile)
@@ -94,7 +94,7 @@ The reviewer pilot keeps Factory as the only dispatcher. Phase skills use test-f
 | 6. Console usage and launcher | Console phase 3: usage and cost views and an events view are built (Insights and Activity, 0.15.0). Next: a launcher that opens a run's session in OpenCode desktop | In progress |
 | 7. Console redesign | Six operator destinations (Now, Flow, Runs, Ship, Insights, Activity), a run trace, an epic wave diagram, notifications, and a Playwright smoke test. Design in `docs/CONSOLE-REDESIGN.md` | Done in 0.15.0 |
 | 8. Sandbox | An OS boundary around each phase run: bubblewrap on Linux first (optional `sandbox: "bwrap"`, 0.16.0). In 0.17.0: runs can move only their own branch ref, `test`, `integrate`, and `holdout` run under bwrap with no network, a `container` mode (Docker or Podman, not yet run against a real engine), and per-run resource `limits`. Next: provider-only network (of-gci.3). Design in `docs/SANDBOX.md` | In progress |
-| 9. Overnight runs | `factory over9`: an unattended queue of planned epics with a deadline and a morning report. Next: a cost limit, and starting it from OpenCode | Built, unreleased; not yet run against real agents |
+| 9. Overnight runs | `factory over9`: an unattended queue of planned epics with a deadline and a morning report. Next: a cost limit, and starting it from OpenCode | Built in 0.21.0; not yet run against real agents |
 
 ## Mastra Factory alignment
 
@@ -152,14 +152,14 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 Recheck these at each release. A sudden change is a reason to look closer.
 
-| Signal | At 2026-12-21 | How to measure |
+| Signal | At 2027-01-02 | How to measure |
 |---|---|---|
-| Tests | 374 (363 pass, 11 opt-in skipped); console 319 in 49 files | `npm run check`, `npm run console:check` |
-| Source lines | 13,848 (core 11,649, adapters 1,032) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
-| Largest module | `web.ts`, 697 lines (`auto.ts` split into `auto/*`, 178 to 488 lines each) | same |
+| Tests | 616 (600 pass, 16 opt-in skipped); console 349 in 50 files | `npm run check`, `npm run console:check` |
+| Source lines | 17,659 (core 15,341, adapters 1,047) | `wc -l src/*.ts src/*/*.ts src/*/*/*.ts` |
+| Largest module | `runner.ts`, 929 lines, then `web.ts`, 752 | same |
 | Runtime dependencies | 2 | `package.json` |
 | Shipped skills | 13 pstack, 3 thermos, 13 workflow | `ls */skills` |
-| Real-host coverage | OpenCode 2.4.6 and 2.6.4, beads_rust 0.7.6 | `opencode-host` CI job |
+| Real-host coverage | OpenCode 2.6.4 and 2.7.0, beads_rust 0.7.6 | `opencode-host` CI job |
 
 ## Updating this profile
 

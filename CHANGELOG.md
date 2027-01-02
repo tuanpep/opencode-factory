@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.21.0
 
 - Experiment, off by default: with `"resumeBuilder": true`, rework on an epic child continues the builder's last OpenCode session. The run record says `resumed`. Changing the setting changes the approved plan.
 - Experiment, off by default: with `"reviewChecks": true`, a headless reviewer can run your `test` command on a throwaway copy of the reviewed change to confirm a suspected defect (`factory_probe`, at most 5 per review). Changing the setting changes the approved plan.
