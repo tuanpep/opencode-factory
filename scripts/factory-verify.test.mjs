@@ -8,7 +8,7 @@ import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { readFactoryEvents } from '../dist/core/state.js'
 import { runCommand } from '../dist/core/stations.js'
-import { configFor, epicIssues, memoryBeads, project } from './factory-auto-fixtures.mjs'
+import { COMPLETE, configFor, epicIssues, memoryBeads, project } from './factory-auto-fixtures.mjs'
 
 const VERIFY = ['node', 'check.js', 'verify']
 
@@ -112,7 +112,7 @@ test('setup runs before verify, and review "risky" is verified before it skips t
     extra: { setup: ['node', '-e', '0'], review: 'risky' },
     build: (workdir) => write(workdir, 'notes.md'),
   })
-  run.beads.db.get('ep.1').description = 'Files: notes.md'
+  run.beads.db.get('ep.1').description = `Files: notes.md${COMPLETE}`
   assert.equal((await run.go()).finished, true, run.lines.join('\n'))
   assert.deepEqual(run.order, ['building', 'node -e 0', 'verify', 'node -e 0', 'integrate'])
 })

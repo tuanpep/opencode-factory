@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type FactoryConfig } from './config.ts';
 import { type AppendEvent, type BeadsClient } from './types.ts';
+export declare const testPathPattern: RegExp;
 export declare function commandEnv(names: string[], source?: NodeJS.ProcessEnv): NodeJS.ProcessEnv;
 export interface CommandResult {
     exit: number | null;
@@ -16,6 +17,7 @@ export interface CommandOptions {
     signal?: AbortSignal | undefined;
 }
 export declare function runCommand(command: string[], options: CommandOptions): Promise<CommandResult>;
+export declare const fill: (command: string[], test: string) => string[];
 declare const ReproReceipt: z.ZodObject<{
     kind: z.ZodLiteral<"factory-repro-v1">;
     issue: z.ZodString;
@@ -68,5 +70,6 @@ export interface StationRun {
 export declare function runRepro(directory: string, { session, input, signal, overrides }: StationRun): Promise<string>;
 /** Check the station's evidence at handoff, not the builder's description of it. */
 export declare function qualifyBugProof(directory: string, issue: string, config: FactoryConfig): "needsRework" | "qualified" | "unverified";
+export declare function overlayPath(directory: string, name: string): string;
 export declare function runFix(directory: string, { session, input, signal, overrides }: StationRun): Promise<string>;
 export {};

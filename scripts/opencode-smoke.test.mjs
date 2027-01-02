@@ -10,6 +10,8 @@ import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { probeBwrap } from '../dist/core/sandbox.js'
 import { createApiServer } from '../dist/core/web.js'
+import { runPhase } from '../dist/core/runner.js'
+import { appendFactoryEvent } from '../dist/core/state.js'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const fakeModel = join(root, 'scripts', 'smoke', 'fake-model')
@@ -211,6 +213,52 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
     assert.equal(triageMove?.hostSession, triage.session, 'a move keeps the OpenCode session beside the run ID')
     const approvals = readFileSync(join(project, '.git', 'factory', 'approvals.json'), 'utf8')
     assert.ok(approvals.includes(planning.session), 'a pending approval keeps it too')
+  } finally {
+    rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})
+
+// `resumeBuilder`: rework continues the builder's own session with `--session`, and reports for the new run.
+test('a real OpenCode host accepts a resumed building run and records its outcome', { skip: skipBeads, timeout: 300000 }, async () => {
+  const home = mkdtempSync(join(tmpdir(), 'factory-session-resume-'))
+  try {
+    const { env: hostEnv } = isolatedHost(home)
+    const env = { ...hostEnv, GIT_AUTHOR_NAME: 'Smoke', GIT_AUTHOR_EMAIL: 'smoke@example.com', GIT_COMMITTER_NAME: 'Smoke', GIT_COMMITTER_EMAIL: 'smoke@example.com' }
+    const project = join(home, 'project')
+    mkdirSync(project, { recursive: true })
+    const sh = (command, args) => {
+      const result = spawnSync(command, args, { cwd: project, env, encoding: 'utf8', timeout: 100000 })
+      assert.equal(result.status, 0, `${command} ${args.join(' ')}\n${result.stdout}\n${result.stderr}`)
+      return result.stdout
+    }
+    sh('git', ['init', '-q', '-b', 'main'])
+    sh('br', ['init', '--prefix', 'smk'])
+    const issue = JSON.parse(sh('br', ['create', 'Add a note', '--json'])).id
+    writeFileSync(join(project, 'factory.json'), JSON.stringify({ runner: 'opencode', phaseTimeoutSeconds: 180, resumeBuilder: true, test: ['node', '--test', '{test}'] }))
+    sh('git', ['add', 'factory.json', '.beads'])
+    sh('br', ['label', 'add', issue, 'factory:building'])
+    // A first build outside a worktree needs a clean checkout.
+    sh('git', ['add', '-A'])
+    sh('git', ['commit', '-q', '-m', 'Add factory.json'])
+    appendFactoryEvent(project, { at: new Date().toISOString(), issue, phase: 'planning', outcome: 'advance', to: 'building' })
+
+    const build = async (name, turns) => {
+      const path = join(home, `${name}.json`)
+      writeFileSync(path, JSON.stringify(turns))
+      return runPhase(project, issue, { env: { ...env, FACTORY_SMOKE_SCRIPT: path }, runEnv: { FACTORY_EPIC: 'smoke' } })
+    }
+    const report = { tool: 'factory_report_outcome', args: { issue, phase: 'building', outcome: 'review', reason: 'Built.' } }
+    const first = await build('first', [report, { text: 'Done.' }])
+    assert.equal(first.result, 'moved', readFileSync(first.log, 'utf8'))
+
+    sh('br', ['label', 'remove', issue, 'factory:review'])
+    sh('br', ['label', 'add', issue, 'factory:building'])
+    appendFactoryEvent(project, { at: new Date().toISOString(), issue, phase: 'review', outcome: 'request-changes', to: 'building' })
+    // The resumed request already holds the first run's tool result, so its first turn is the second entry.
+    const second = await build('second', [{ text: 'Unused.' }, report, { text: 'Done again.' }])
+    assert.equal(second.resumed, true)
+    assert.equal(second.result, 'moved', readFileSync(second.log, 'utf8'))
+    assert.equal(second.session, first.session)
   } finally {
     rmSync(home, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }

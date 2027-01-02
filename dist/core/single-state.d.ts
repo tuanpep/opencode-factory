@@ -10,7 +10,17 @@ export interface SingleState {
     base: string;
     createdAt: string;
     /** Why a person must look before it ships; cleared by a release or a new build. */
-    hold?: string;
+    hold?: string | undefined;
+    /** `verify`: the check before review holds it, so no phase runs until a release. */
+    holdKind?: 'verify' | undefined;
+    /** The commit that passed the `verify` command (as JSON), and when. */
+    verified?: {
+        head: string;
+        command: string;
+        at: string;
+    } | undefined;
+    /** Failed `verify` checks in a row; the building `maxAttempts` bounds them. */
+    verifyFailures?: number | undefined;
     /** The commit a guard stopped, and the commit a person released past the guards. */
     guardHead?: string;
     releasedHead?: string;

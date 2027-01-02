@@ -284,6 +284,7 @@ test('each factory-run phase agent allows only what its phase needs', () => {
     ['grep', '/home/u/.config/opencode-factory/approver/x', 'deny'], ['edit', '/home/u/.config/opencode-factory/approver/x', 'deny'],
   ]
   for (const agent of ['factory-run-triage', 'factory-run-planning', 'factory-run-building', 'factory-run-review']) expect(agent, common)
+  for (const agent of ['factory-run-triage', 'factory-run-planning', 'factory-run-building']) expect(agent, [['factory_probe', 'start', 'deny']])
   expect('factory-run-triage', [
     ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['shell', 'git status', 'allow'], ['shell', 'git log --oneline', 'allow'], ['shell', 'rm -rf src', 'deny'],
     ['shell', 'git status && touch x', 'deny'], ['factory_report_outcome', 'triage:advance', 'allow'],
@@ -300,7 +301,7 @@ test('each factory-run phase agent allows only what its phase needs', () => {
   ])
   expect('factory-run-review', [
     ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['shell', 'npm test', 'deny'], ['shell', 'git diff --stat', 'allow'], ['shell', 'git diff --output=x', 'deny'],
-    ['factory_record_review_verdict', 'review:approve', 'allow'], ['factory_report_outcome', 'review:replan', 'allow'], ['factory_report_outcome', 'building:review', 'deny'],
+    ['factory_record_review_verdict', 'review:approve', 'allow'], ['factory_report_outcome', 'review:replan', 'allow'], ['factory_report_outcome', 'building:review', 'deny'], ['factory_probe', 'start', 'allow'],
     ['skill', 'thermos', 'deny'], ['shell', 'br show app-a1 --json', 'deny'],
   ])
   for (const agent of ['factory-run-planning', 'factory-run-building', 'factory-run-review']) expect(agent, [

@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { tracker } from './tracker.ts'
-import { readFactoryConfig, type FactoryConfig, type ShipConfig } from './config.ts'
+import { readFactoryConfig, resolvePhaseLimit, type FactoryConfig, type ShipConfig } from './config.ts'
 import { isAbsolute } from './git.ts'
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from './holdout.ts'
 import { realFiles } from './intake.ts'
@@ -9,7 +9,9 @@ import { describeShip, disarmShip, realGitNet, refreshShip, shipDone, shipEpic, 
 import { commandEnv, runCommand } from './stations.ts'
 import { sandboxedRun } from './check-sandbox.ts'
 import { machineRunSlots, RunSlotsBusyError, type RunSlots } from './slots.ts'
-import { appendFactoryEvent } from './state.ts'
+import { appendFactoryEvent, readFactoryEvents } from './state.ts'
+import { phaseOf } from './board.ts'
+import { checkName, failedCheckSection, failedEvent, passedCheckLine, passedEvent, runCheck, verifiedAt, verifyFailed } from './auto/verify.ts'
 import { errorMessage, type BeadsClient, type BeadsIssue, type Clock } from './types.ts'
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './auto/guards.ts'
 import { applySync, blocksBaseMerge, hasBaseBlock, reopened, syncWithBase, verifiedShipTip } from './auto/ship-watch.ts'
@@ -143,6 +145,63 @@ export async function singleWorkdirFor(directory: string, issue: BeadsIssue, pha
   return (await prepareSingle(directory, issue, deps))?.worktree
 }
 
+export interface GateDeps {
+  config: FactoryConfig
+  runCommand?: typeof runCommand | undefined
+  beads?: Pick<BeadsClient, 'show' | 'addLabel' | 'removeLabel'> | undefined
+  now?: Clock | undefined
+  warn?: ((message: string) => void) | undefined
+}
+
+/**
+ * The `verify` check of a single issue that ships, called before a phase run that holds a run slot. Returns what to add
+ * to the phase prompt. Throws, so that nothing starts, while the check holds the issue, and when a review's check fails:
+ * the issue then goes back to building.
+ */
+export async function gateSingle(directory: string, issue: BeadsIssue, phase: string, { config, runCommand: run = runCommand, beads = tracker, now = () => new Date(), warn }: GateDeps): Promise<string> {
+  const state = readSingleState(directory, issue.id)
+  if (!state || state.landed) return ''
+  if (state.holdKind === 'verify' && state.hold) throw new Error(`${issue.id} is held: ${state.hold} Nothing started.`)
+  if (!config.verify) return ''
+  if (phase === 'building') {
+    const latest = readFactoryEvents(directory).findLast((event) => event.issue === issue.id && event.to === 'building' && event.status === undefined && event.outcome !== 'release')
+    return latest && verifyFailed(latest) ? failedCheckSection(latest) : ''
+  }
+  if (state.verified && verifiedAt(config, state.worktree, state.verified)) return passedCheckLine(config, state.verified)
+
+  const holdForPerson = (reason: string): never => {
+    state.hold = reason
+    state.holdKind = 'verify'
+    saveSingleState(directory, state)
+    singleEvent(directory, state, now, 'single-hold', reason)
+    throw new Error(`${issue.id} is held: ${reason} No review started.`)
+  }
+  const result = await runCheck({
+    toplevel: toplevelOf(directory), worktree: state.worktree, branch: state.branch, config, runCommand: sandboxedRun(run, config, { ...(warn ? { warn } : {}) }),
+    message: `${issue.id}: ${state.title}\n\nBuilt by Factory.`, release: `Then run ${releaseHint(issue.id)}.`,
+  })
+  if (result.kind === 'hold') return holdForPerson(result.reason)
+  if (result.kind === 'passed') {
+    state.verified = passedEvent(directory, issue.id, config, result.head, now().toISOString())
+    state.verifyFailures = undefined
+    saveSingleState(directory, state)
+    return passedCheckLine(config, state.verified)
+  }
+  // The check can take minutes. A person may have canceled, closed or moved the issue meanwhile; that stands.
+  const latest = await beads.show(directory, issue.id)
+  if (latest.status === 'closed' || phaseOf(latest.labels) !== 'review') throw new Error(`${issue.id} changed during its check; no review started.`)
+  const failures = (state.verifyFailures ?? 0) + 1
+  const limit = resolvePhaseLimit(config, 'building', 'maxAttempts')
+  await beads.addLabel(directory, issue.id, 'factory:building')
+  await beads.removeLabel(directory, issue.id, 'factory:review')
+  state.verifyFailures = failures
+  state.verified = undefined
+  saveSingleState(directory, state)
+  failedEvent(directory, issue.id, result, failures, limit, now().toISOString())
+  if (failures >= limit) return holdForPerson(`failed ${checkName(config)} ${failures} time(s) before review. Inspect ${state.worktree}, then run ${releaseHint(issue.id)} to build again.`)
+  throw new Error(`${issue.id} went back to building without a review: ${result.finding.split('\n')[0]}`)
+}
+
 export type LandResult =
   | { kind: 'none' }
   | { kind: 'empty' }
@@ -166,6 +225,7 @@ export function singleBody(state: SingleState, config: FactoryConfig, approvedBy
 // worktree and runs `factory release` (guards) or fixes it and approves again.
 function hold(directory: string, state: SingleState, now: Clock, reason: string, head?: string): never {
   state.hold = reason
+  state.holdKind = undefined
   if (head) state.guardHead = head
   saveSingleState(directory, state)
   singleEvent(directory, state, now, 'single-hold', reason)
@@ -345,6 +405,15 @@ export function releaseSingle(directory: string, issue: string, by: string, deps
   const state = readSingleState(directory, issue)
   if (!state || !state.hold) throw new Error(`${issue} has no hold to release.`)
   const now = deps.now ?? (() => new Date())
+  // A hold from the check before review waives no guard: the issue is built or reviewed again.
+  if (state.holdKind === 'verify') {
+    state.hold = undefined
+    state.holdKind = undefined
+    state.verifyFailures = undefined
+    saveSingleState(directory, state)
+    singleEvent(directory, state, now, 'single-release', `${by} released ${issue} from its check hold.`, { approvedBy: by })
+    return `Released ${issue}. Run factory run ${issue} to continue.`
+  }
   const toplevel = toplevelOf(directory)
   const config = deps.config ?? readFactoryConfig(directory, { requireTest: false })
   const tip = revParse(toplevel, `refs/heads/${state.branch}`)

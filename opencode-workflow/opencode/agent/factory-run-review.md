@@ -114,6 +114,9 @@ permissions:
   - action: factory_report_outcome
     resource: "review:*"
     effect: allow
+  - action: factory_probe
+    resource: "start"
+    effect: allow
   - action: factory_approve
     resource: "*"
     effect: deny

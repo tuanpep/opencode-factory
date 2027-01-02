@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { z } from 'zod'
 import { applyHostEvent, createActivityWriter, HOST_ACTIVITY_FILE, HOST_EVENT_TYPES, type ActivityWriter } from './activity.ts'
 import { checkPlan, moveIssue, parseReport, parseVerdict, type MoveOptions } from './board.ts'
+import { runProbe } from './probe.ts'
 import { runFix, runRepro, type StationOverrides } from './stations.ts'
 import { factoryStatePath } from './state.ts'
 import { errorMessage, type Clock } from './types.ts'
@@ -17,7 +18,7 @@ export const CHANNEL_MAX_BODY = 1024 * 1024
 /** Unix socket paths are limited to about 104 bytes on macOS and 108 on Linux. */
 const MAX_SOCKET_PATH = 100
 
-export const CHANNEL_ENDPOINTS = ['report', 'submit-plan', 'verdict', 'repro', 'fix', 'activity'] as const
+export const CHANNEL_ENDPOINTS = ['report', 'submit-plan', 'verdict', 'repro', 'fix', 'probe', 'activity'] as const
 export type ChannelEndpoint = (typeof CHANNEL_ENDPOINTS)[number]
 
 // The phases whose run may call each endpoint. Everything else is refused.
@@ -27,6 +28,7 @@ const ALLOWED_PHASES: Record<ChannelEndpoint, readonly string[]> = {
   verdict: ['review'],
   repro: ['planning', 'building'],
   fix: ['planning', 'building'],
+  probe: ['review'],
   activity: ['triage', 'planning', 'building', 'review'],
 }
 
@@ -50,6 +52,7 @@ const Verdict = z.object({
 })
 const Repro = z.object({ issue: text, test: text, expect: optionalText })
 const Fix = z.object({ issue: text })
+const Probe = z.object({ issue: text, test: text, content: optionalText })
 const Activity = z.object({ event: z.object({ type: z.string().refine((type) => (HOST_EVENT_TYPES as readonly string[]).includes(type)), data: z.unknown().optional(), location: z.unknown().optional() }) })
 
 export interface RunChannelOptions {
@@ -155,6 +158,11 @@ export async function startRunChannel(options: RunChannelOptions): Promise<RunCh
       const input = parseBody(Fix, raw)
       bound(input.issue)
       return runFix(directory, { session: run, input, signal, overrides: options.stations })
+    },
+    async probe(raw, signal) {
+      const input = parseBody(Probe, raw)
+      bound(input.issue)
+      return runProbe(directory, { session: run, input, signal, project: options.move?.projectDirectory, overrides: options.stations })
     },
     async activity(raw) {
       const { event } = parseBody(Activity, raw)

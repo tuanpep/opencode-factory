@@ -123,6 +123,8 @@ Decisions that shape the code, newest first. Add one when a choice would surpris
 
 | Date | Decision | Reason |
 |---|---|---|
+| 2027-01-02 | A child that asks to be replanned, or whose text is too thin, gets its own planning phase before it is built; a child with no description waits for a person | A builder that guesses the scope wastes a build and a review. The planning run is the cheap place to settle it, and replans stay bounded |
+| 2027-01-02 | Reviewer probes (`reviewChecks`) and resumed builders (`resumeBuilder`) are built but off by default, until a measured comparison shows they help | Each changes what a reviewer or builder can see or do. Neither has been measured yet |
 | 2026-12-31 | Lighter sessions: Factory agent details move to on-demand skills, harness library tools become `factory` commands only, phases can use different models, and `review: "risky"` can skip review for small changes but stays off by default | Every model call resends the prompt, and each child costs a build and a review session. Skipping review removes a safety check from unattended merges, so a person must choose it |
 | 2027-01-02 | Factory can run a committed `verify` command on an epic child before its review. It is opt-in, separate from `integrate`, and has its own failure limit | A review of code that fails the project's checks is wasted, and the builder's claim that they pass is not proof. `integrate` must still judge the merged result, and may be too slow to run twice |
 | 2027-01-02 | Beads means beads_rust (`br`); the Dolt-based `bd` is no longer supported | The user chose it. One tracker CLI keeps one wrapper and one set of claim rules |

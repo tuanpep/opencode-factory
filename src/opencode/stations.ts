@@ -80,3 +80,24 @@ async function registerStation(ctx: HostContext, id: StationID, overrides: Stati
 
 export const registerFactoryRepro = (ctx: HostContext, overrides: StationOverrides = {}) => registerStation(ctx, 'factory-repro', overrides)
 export const registerFactoryFix = (ctx: HostContext, overrides: StationOverrides = {}) => registerStation(ctx, 'factory-fix', overrides)
+
+// Only the headless review phase gets it, and only through its run's channel: the parent runs the probe.
+export async function registerFactoryProbe(ctx: HostContext, overrides: StationOverrides = {}): Promise<void> {
+  await addFactoryTool(ctx, {
+    name: 'factory_probe',
+    description: 'Confirm a suspected defect: run the committed test command on the reviewed commit in a throwaway copy. At most 5 per review; needs "reviewChecks" in factory.json.',
+    properties: {
+      issue: issue('The issue under review.'),
+      test: { type: 'string', description: 'Repo-relative path of an existing test, or a new path when content is given.' },
+      content: { type: 'string', description: 'The text of a new test file. It exists only in the throwaway copy.' },
+    },
+    required: ['issue', 'test'],
+    agents: ['factory-run-review'],
+    authorize: (context) => assertAction(ctx, { sessionID: context.sessionID, context, action: 'factory_probe', resource: 'start' }),
+    run: (_sessionID, input, context) => {
+      const env = overrides.env ?? process.env
+      if (!channelEnabled(env)) throw new Error('factory_probe works only inside a Factory review run.')
+      return channelRequest('probe', input, env, context?.signal)
+    },
+  })
+}

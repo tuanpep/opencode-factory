@@ -16,7 +16,7 @@ import { spawnGroup } from './process.ts'
 import { appendFactoryEvent, factoryStatePath, recordStateWrite } from './state.ts'
 import { isRecord, type AppendEvent, type BeadsClient } from './types.ts'
 
-const testPathPattern = /^(?!\.git\/)(?:\.?[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/
+export const testPathPattern = /^(?!\.git\/)(?:\.?[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/
 const BASE_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA']
 const OUTPUT_LIMIT = 4000
 
@@ -93,7 +93,7 @@ async function checkIssue(directory: string, key: unknown, phases: string[], bea
   return key
 }
 
-const fill = (command: string[], test: string) => command.map((part) => part.replace('{test}', test))
+export const fill = (command: string[], test: string) => command.map((part) => part.replace('{test}', test))
 
 const outcomeOf = (run: CommandResult | undefined): ReproofOutcome =>
   !run || run.timedOut || run.error || run.signal || run.exit === null ? 'error' : run.exit === 0 ? 'passed' : 'failed'
@@ -281,7 +281,7 @@ function matchesCandidate(directory: string, expected: Candidate): boolean {
   }
 }
 
-function overlayPath(directory: string, name: string): string {
+export function overlayPath(directory: string, name: string): string {
   const parts = name.split('/')
   let parent = directory
   for (const part of parts.slice(0, -1)) {

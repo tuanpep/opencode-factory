@@ -129,6 +129,11 @@ export interface RunRecord {
     log: string;
     /** The OpenCode session the run used (session runner only). Open it with `opencode --session <id>`. */
     session?: string;
+    /** The checkout and configured model of a building run, kept under `resumeBuilder` to match a later resume. */
+    workdir?: string;
+    model?: string;
+    /** This run continued an earlier building run's session (`resumeBuilder`). */
+    resumed?: true;
     /** What the session runner saw: model steps, tool calls, and cost in USD as OpenCode priced it. */
     usage?: RunUsage;
     /**

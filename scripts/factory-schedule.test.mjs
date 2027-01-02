@@ -10,6 +10,7 @@ import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { runSlotsAt } from '../dist/core/slots.js'
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents } from '../dist/core/state.js'
+import { COMPLETE } from './factory-auto-fixtures.mjs'
 
 async function fixture(t, children, max = 3, phaseLimits) {
   const root = mkdtempSync(join(tmpdir(), 'factory-schedule-'))
@@ -26,7 +27,7 @@ async function fixture(t, children, max = 3, phaseLimits) {
   git('commit', '-q', '--allow-empty', '-m', 'base')
 
   const issues = new Map([['ep', { id: 'ep', issue_type: 'epic', status: 'open' }], ...children.map(({ id, ...fields }) => [id,
-    { id, parent: 'ep', issue_type: 'task', title: id, status: 'open', labels: [], ...fields }])])
+    { id, parent: 'ep', issue_type: 'task', title: id, status: 'open', labels: [], ...fields, description: `${fields.description ?? id}${COMPLETE}` }])])
   const get = (id) => {
     const issue = issues.get(id)
     assert.ok(issue, `unknown issue ${id}`)

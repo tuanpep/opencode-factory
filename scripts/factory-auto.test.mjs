@@ -307,6 +307,10 @@ test('with autoApprove a guarded change, a done outcome, a replan, and a late ch
         await moveIssue(dir, parseReport({ issue, phase, outcome: 'replan', reason: 'Plan looked wrong.' }, 'factory'), { beads, actor })
         return { id: 'run', issue, phase, runner: 'fake', startedAt: '', endedAt: '', exit: 0, timedOut: false, result: 'moved', log: '' }
       }
+      if (phase === 'planning') {
+        await moveIssue(dir, parseReport({ issue, phase, outcome: 'advance', reason: 'New plan.' }, 'factory', 'submit_plan'), { beads, actor })
+        return { id: 'run', issue, phase, runner: 'fake', startedAt: '', endedAt: '', exit: 0, timedOut: false, result: 'pending-approval', log: '' }
+      }
       return approveRun(dir, issue, options)
     }
     const state = await startEpic(directory, 'ep', { approvedBy: 'config', beads, config })
@@ -320,10 +324,10 @@ test('with autoApprove a guarded change, a done outcome, a replan, and a late ch
     for (const id of ['ep.1', 'ep.2', 'ep.3', 'ep.4']) assert.equal(beads.db.get(id).status, 'closed', id)
     const after = readAutoState(directory, 'ep')
     assert.equal(Object.values(after.children).some((child) => child.hold), false)
-    assert.equal(after.children['ep.3'].autoReturns, 1)
+    assert.equal(after.children['ep.3'].replans, 1)
     const outcomes = readFactoryEvents(directory).map((event) => event.outcome)
     assert.ok(outcomes.includes('auto-approve-merge'))
-    assert.ok(outcomes.includes('auto-return'))
+    assert.equal(outcomes.includes('auto-return'), false)
     assert.ok(lines.some((line) => /ep\.4 joined the plan/.test(line)))
   } finally {
     cleanup()

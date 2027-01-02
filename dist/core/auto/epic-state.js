@@ -8,9 +8,11 @@ import { TRANSIENT_ERROR } from '../runner.js';
 import { describeShip } from '../ship.js';
 import { runCommand } from '../stations.js';
 import { factoryStatePath, readFactoryEvents } from '../state.js';
+import { sanitizeIssueText } from '../untrusted.js';
 import { tracker } from '../tracker.js';
 import { isTestFile } from '../worktree.js';
 import { errorCode, errorMessage, isRecord } from '../types.js';
+export const NO_DESCRIPTION_HOLD = 'no description:';
 export function issueApprovalScope(issue) {
     const dependencies = Array.isArray(issue.dependencies) ? issue.dependencies : Array.isArray(issue.deps) ? issue.deps : [];
     return JSON.stringify([issue.title ?? '', issue.description ?? '', dependencies.flatMap((dep) => {
@@ -203,6 +205,10 @@ export function issueGaps(issue) {
         open ? 'an open question' : '',
     ].filter(Boolean);
 }
+/** Nothing to plan from: under autoApprove such a child waits for a person before any agent runs. */
+export const lacksDescription = (issue) => !sanitizeIssueText(typeof issue.description === 'string' ? issue.description : '').text.trim();
+/** The gaps that get a child a planning session before its first build under autoApprove. A missing claim does not. */
+export const planFirstGaps = (issue) => issueGaps(issue).filter((gap) => gap !== 'no Files: claim');
 export const isWorkItem = (issue) => issue.issue_type !== 'epic';
 /** Open issues that block this one through a Beads `blocks` dependency, as `br show --json` lists them. */
 export function openBlockers(issue) {
@@ -368,6 +374,8 @@ export function applyReleases(rt) {
                     child.releasedHead = child.guardHead;
                 if (child.hold?.startsWith('injection suspect:'))
                     child.injectionReleased = true;
+                if (child.hold?.startsWith(NO_DESCRIPTION_HOLD))
+                    child.textReleased = true;
                 if (child.hold) {
                     child.holdRetries = 0;
                     child.mergeAttempts = 0;

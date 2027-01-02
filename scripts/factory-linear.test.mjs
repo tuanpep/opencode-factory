@@ -19,8 +19,9 @@ const M2 = '22222222-0000-4000-8000-000000000000'
 const STATES = [['backlog', 'Backlog'], ['unstarted', 'Todo'], ['started', 'In Progress'], ['started', 'In Review'], ['completed', 'Done'], ['canceled', 'Canceled']]
   .map(([type, name], position) => ({ id: name, name, type, position }))
 
+// Issue text is complete, so an unattended run builds it without a planning session first.
 function fakeLinear(issues) {
-  const db = new Map(issues.map((issue, index) => [issue.id, { description: '', labels: [], blockedBy: [], priority: 3, state: 'Todo', milestone: M1, uuid: `uuid-${index}`, comments: [], ...issue }]))
+  const db = new Map(issues.map((issue, index) => [issue.id, { labels: [], blockedBy: [], priority: 3, state: 'Todo', milestone: M1, uuid: `uuid-${index}`, comments: [], ...issue, description: `${issue.description ?? 'Build it.'}\n\nDone when: the tests pass.` }]))
   const history = []
   const type = (issue) => STATES.find((state) => state.name === issue.state).type
   const brief = (issue) => ({ identifier: issue.id, state: { type: type(issue) }, projectMilestone: issue.milestone ? { id: issue.milestone } : null })

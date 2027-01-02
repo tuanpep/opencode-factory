@@ -2,7 +2,7 @@ import { type MoveOptions } from './board.ts';
 import { type StationOverrides } from './stations.ts';
 import { type Clock } from './types.ts';
 export declare const CHANNEL_MAX_BODY: number;
-export declare const CHANNEL_ENDPOINTS: readonly ['report', 'submit-plan', 'verdict', 'repro', 'fix', 'activity'];
+export declare const CHANNEL_ENDPOINTS: readonly ['report', 'submit-plan', 'verdict', 'repro', 'fix', 'probe', 'activity'];
 export type ChannelEndpoint = (typeof CHANNEL_ENDPOINTS)[number];
 export interface RunChannelOptions {
     /** The checkout the run works in; the CLI acts here too. Factory state is shared across checkouts. */

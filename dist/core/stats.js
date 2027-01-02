@@ -381,6 +381,10 @@ export function computeStats(input, options) {
         if (Number.isFinite(at) && at < (firstSeen.get(event.issue) ?? Infinity))
             firstSeen.set(event.issue, at);
     }
+    const checked = input.events.filter((event) => inRange(eventTime(event)));
+    const passed = checked.filter((event) => event.station === 'verify' && event.verdict === 'passed').length;
+    const failed = checked.filter((event) => event.source === 'auto' && event.outcome === 'verify-failed');
+    const checks = { passed, failed: failed.length, issues: [...new Set(failed.map((event) => event.issue))].sort() };
     const doneAt = new Map();
     for (const event of moves)
         if (event.to === 'done')
@@ -444,6 +448,7 @@ export function computeStats(input, options) {
     return {
         ...(qualification.qualified || qualification.needsRework || qualification.unverified ? { qualification } : {}),
         ...(recovery ? { recovery } : {}),
+        ...(checks.passed || checks.failed ? { checks } : {}),
         diagnostics: { failures, pendingAgeSeconds, pricedRuns, spendPerDone: runs.length && pricedRuns === runs.length && doneAt.size ? round6(total.cost / doneAt.size) : null },
         since: new Date(from).toISOString(),
         until: until.toISOString(),
@@ -494,6 +499,7 @@ export function formatStats(stats) {
         '',
         ...lines,
         ...(stats.qualification ? [`Bug proof checks: ${stats.qualification.qualified} qualified, ${stats.qualification.needsRework} need rework, ${stats.qualification.unverified} unverified (${stats.qualification.blocked} blocked)`] : []),
+        ...(stats.checks ? [`Checks before review: ${stats.checks.passed} passed, ${stats.checks.failed} failed${stats.checks.issues.length ? ` (${stats.checks.issues.join(', ')})` : ''}. Each failure is a review that did not start, not a proven saving.`] : []),
         ...(stats.diagnostics ? [
             `Range spend per issue reaching done: ${stats.diagnostics.spendPerDone === null ? 'unknown' : formatCost(stats.diagnostics.spendPerDone)} (${stats.diagnostics.pricedRuns}/${stats.total.runs.total} runs priced)`,
             `Pending approval age p90: ${duration(stats.diagnostics.pendingAgeSeconds.p90)}`,

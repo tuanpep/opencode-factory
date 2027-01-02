@@ -77,6 +77,10 @@ export interface FactoryConfig extends PhaseLimits {
      */
     autoApprove: boolean;
     qualification: 'off' | 'shadow' | 'enforce';
+    /** Continue the builder's own session when an epic child comes back from review, a failed check or a merge. */
+    resumeBuilder?: true;
+    /** Let a headless reviewer run bounded probes in a throwaway copy. Absent means off. */
+    reviewChecks?: true;
     /** Opt in to a separate, non-gating review of an automated candidate. Absent means off. */
     shadowReview?: true;
     /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */

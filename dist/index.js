@@ -9,7 +9,7 @@ import { registerFactoryBoard } from './opencode/board.js';
 import { clearOldToolResults, isProtectedInInteractive } from './opencode/context.js';
 import { registerFactoryIntake } from './opencode/intake.js';
 import { registerFactoryLimits } from './opencode/limits.js';
-import { registerFactoryFix, registerFactoryRepro } from './opencode/stations.js';
+import { registerFactoryFix, registerFactoryProbe, registerFactoryRepro } from './opencode/stations.js';
 import { registerFactoryTriage } from './opencode/triage.js';
 // Daily loop and Place the change. Review gets the guardrails only.
 const LOOP_AGENTS = new Set(['code', 'factory']);
@@ -61,6 +61,7 @@ async function setupFactory(ctx) {
     await registerFactoryIntake(ctx);
     await registerFactoryRepro(ctx);
     await registerFactoryFix(ctx);
+    await registerFactoryProbe(ctx);
     await registerFactoryBoard(ctx);
     await registerFactoryAuto(ctx);
     await registerFactoryLimits(ctx);

@@ -9,13 +9,14 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { applyHostEvent, createActivityWriter, HOST_ACTIVITY_FILE, HOST_EVENT_TYPES } from './activity.js';
 import { checkPlan, moveIssue, parseReport, parseVerdict } from './board.js';
+import { runProbe } from './probe.js';
 import { runFix, runRepro } from './stations.js';
 import { factoryStatePath } from './state.js';
 import { errorMessage } from './types.js';
 export const CHANNEL_MAX_BODY = 1024 * 1024;
 /** Unix socket paths are limited to about 104 bytes on macOS and 108 on Linux. */
 const MAX_SOCKET_PATH = 100;
-export const CHANNEL_ENDPOINTS = ['report', 'submit-plan', 'verdict', 'repro', 'fix', 'activity'];
+export const CHANNEL_ENDPOINTS = ['report', 'submit-plan', 'verdict', 'repro', 'fix', 'probe', 'activity'];
 // The phases whose run may call each endpoint. Everything else is refused.
 const ALLOWED_PHASES = {
     report: ['triage', 'planning', 'building', 'review'],
@@ -23,6 +24,7 @@ const ALLOWED_PHASES = {
     verdict: ['review'],
     repro: ['planning', 'building'],
     fix: ['planning', 'building'],
+    probe: ['review'],
     activity: ['triage', 'planning', 'building', 'review'],
 };
 class ChannelError extends Error {
@@ -44,6 +46,7 @@ const Verdict = z.object({
 });
 const Repro = z.object({ issue: text, test: text, expect: optionalText });
 const Fix = z.object({ issue: text });
+const Probe = z.object({ issue: text, test: text, content: optionalText });
 const Activity = z.object({ event: z.object({ type: z.string().refine((type) => HOST_EVENT_TYPES.includes(type)), data: z.unknown().optional(), location: z.unknown().optional() }) });
 const digest = (value) => createHash('sha256').update(value).digest();
 const sameToken = (given, token) => timingSafeEqual(digest(given), digest(token));
@@ -129,6 +132,11 @@ export async function startRunChannel(options) {
             const input = parseBody(Fix, raw);
             bound(input.issue);
             return runFix(directory, { session: run, input, signal, overrides: options.stations });
+        },
+        async probe(raw, signal) {
+            const input = parseBody(Probe, raw);
+            bound(input.issue);
+            return runProbe(directory, { session: run, input, signal, project: options.move?.projectDirectory, overrides: options.stations });
         },
         async activity(raw) {
             const { event } = parseBody(Activity, raw);

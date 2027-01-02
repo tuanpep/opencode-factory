@@ -15,7 +15,7 @@ import { sandboxedRun } from './check-sandbox.js';
 import { spawnGroup } from './process.js';
 import { appendFactoryEvent, factoryStatePath, recordStateWrite } from './state.js';
 import { isRecord } from './types.js';
-const testPathPattern = /^(?!\.git\/)(?:\.?[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/;
+export const testPathPattern = /^(?!\.git\/)(?:\.?[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*\/)*[A-Za-z0-9_@+-][A-Za-z0-9._@+-]*$/;
 const BASE_ENV = ['PATH', 'HOME', 'USER', 'LANG', 'LC_ALL', 'TMPDIR', 'TEMP', 'TMP', 'SystemRoot', 'ComSpec', 'PATHEXT', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'];
 const OUTPUT_LIMIT = 4000;
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -79,7 +79,7 @@ async function checkIssue(directory, key, phases, beads) {
         throw new Error(`${key} is in phase ${phase ?? 'none'}; this station runs only in ${phases.join(' or ')}.`);
     return key;
 }
-const fill = (command, test) => command.map((part) => part.replace('{test}', test));
+export const fill = (command, test) => command.map((part) => part.replace('{test}', test));
 const outcomeOf = (run) => !run || run.timedOut || run.error || run.signal || run.exit === null ? 'error' : run.exit === 0 ? 'passed' : 'failed';
 // What a repro leaves behind for the fix check. It sits in the Git directory, so read it back with care.
 const ReproReceipt = z.object({
@@ -248,7 +248,7 @@ function matchesCandidate(directory, expected) {
         return false;
     }
 }
-function overlayPath(directory, name) {
+export function overlayPath(directory, name) {
     const parts = name.split('/');
     let parent = directory;
     for (const part of parts.slice(0, -1)) {

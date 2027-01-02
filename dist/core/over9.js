@@ -78,7 +78,7 @@ export async function planOver9(directory, options = {}) {
         lines.push(preview.text, '');
         const gaps = preview.children.filter((child) => !state?.children[child.id]).map((child) => ({ child, missing: issueGaps(child) })).filter(({ missing }) => missing.length);
         if (gaps.length) {
-            lines.push('Improve before an unattended run (a warning only; the issue text is the whole plan the agent gets):', ...gaps.map(({ child, missing }) => `  ${child.id}  ${child.title ?? ''}: ${missing.join(', ')}`), '');
+            lines.push('Improve before an unattended run. A child without a description waits for you; one without acceptance criteria or a proving test, or with an open question, is planned first; a missing Files: claim is only a warning:', ...gaps.map(({ child, missing }) => `  ${child.id}  ${child.title ?? ''}: ${missing.join(', ')}`), '');
         }
     }
     return { epics, text: lines.join('\n').trimEnd() };

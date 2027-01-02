@@ -429,3 +429,16 @@ test('the report shows the cached share of model input and tool calls per run', 
   assert.match(text, /^all .* 80% +20 +0\/40$/m)
   assert.match(formatStats(computeStats({ runs: [], events: [], approvals: [] }, { since: new Date('2026-12-19T00:00:00.000Z'), now: new Date('2026-12-20T00:00:00.000Z') })), /^all .* - +- +0\/0$/m)
 })
+
+test('checks before review are counted without changing rework, attempts or lead time', () => {
+  const passed = (day, issue) => ({ at: at(day), issue, source: 'auto', station: 'verify', verdict: 'passed' })
+  const failed = { at: at('18', '11:00:00'), issue: 'app-2', source: 'auto', phase: 'building', outcome: 'verify-failed', to: 'building' }
+  const options = { since, now: NOW }
+  const before = computeStats({ runs, events, approvals }, options)
+  const stats = computeStats({ runs, events: [...events, passed('18', 'app-1'), passed('19', 'app-2'), failed, passed('01', 'app-old')], approvals }, options)
+  assert.deepEqual(stats.checks, { passed: 2, failed: 1, issues: ['app-2'] })
+  for (const key of ['rework', 'attempts', 'leadTime']) assert.deepEqual(stats[key], before[key])
+  assert.match(formatStats(stats), /Checks before review: 2 passed, 1 failed \(app-2\)\. Each failure is a review that did not start, not a proven saving\./)
+  assert.equal('checks' in before, false)
+  assert.doesNotMatch(formatStats(before), /Checks before review/)
+})

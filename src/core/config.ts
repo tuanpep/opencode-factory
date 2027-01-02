@@ -89,6 +89,10 @@ export interface FactoryConfig extends PhaseLimits {
    */
   autoApprove: boolean
   qualification: 'off' | 'shadow' | 'enforce'
+  /** Continue the builder's own session when an epic child comes back from review, a failed check or a merge. */
+  resumeBuilder?: true
+  /** Let a headless reviewer run bounded probes in a throwaway copy. Absent means off. */
+  reviewChecks?: true
   /** Opt in to a separate, non-gating review of an automated candidate. Absent means off. */
   shadowReview?: true
   /** The OS boundary for phase runs: `none`, or `bwrap` on Linux and WSL2. */
@@ -321,6 +325,8 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
     stuckMinutes: integer(path, 'stuckMinutes', 1, 1440, 20),
     autoApprove: orDefault(z.boolean({ error: `${path} autoApprove must be true or false.` }), false),
     qualification: orDefault(z.enum(['off', 'shadow', 'enforce'], { error: `${path} qualification must be off, shadow or enforce.` }), 'off'),
+    resumeBuilder: orDefault(z.boolean({ error: `${path} resumeBuilder must be true or false.` }), false),
+    reviewChecks: orDefault(z.boolean({ error: `${path} reviewChecks must be true or false.` }), false),
     shadowReview: orDefault(z.boolean({ error: `${path} shadowReview must be true or false.` }), false),
     guardedPaths: orDefault(
       z.array(z.string({ error: `${path} guardedPaths must list path globs.` }).min(1), { error: `${path} guardedPaths must list path globs.` }),
@@ -331,7 +337,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
       [],
     ).transform((entries) => resolveHardGuardedPaths(entries)),
   })
-  const { phaseLimits, shadowReview, models, review, ...parsed } = parseWith(schema, config)
+  const { phaseLimits, shadowReview, reviewChecks, resumeBuilder, models, review, ...parsed } = parseWith(schema, config)
   // Do not change approval fingerprints for projects that do not opt in.
   const linear = config.linear === undefined ? undefined : parseWith(z.strictObject({ project: z.string({ error: `${path} linear.project must be a Linear project ID.` }).min(1, { error: `${path} linear.project must be a Linear project ID.` }) }, {
     error: `${path} linear must be { "project": "<Linear project ID>" }.`,
@@ -342,7 +348,7 @@ export function parseFactoryConfig(text: string, { path = CONFIG_PATH, requireTe
   if (models && runner && runner.host !== 'opencode') throw new Error(`${path} models needs "runner": "opencode". Put the model in your own runner.command instead.`)
   if (models?.review && shadowReview) throw new Error(`${path} models.review cannot be combined with shadowReview, which compares against the review agent's own model. Set that model in your OpenCode config instead.`)
   if (review === 'risky' && !parsed.autoApprove) throw new Error(`${path} review "risky" needs "autoApprove": true. Without it, a review approval is yours to give.`)
-  return { path, ...parsed, ...(models ? { models } : {}), ...(review === 'risky' ? { review } : {}), ...(linear ? { linear } : {}), ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), runner, ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) }
+  return { path, ...parsed, ...(models ? { models } : {}), ...(review === 'risky' ? { review } : {}), ...(linear ? { linear } : {}), ...(phaseLimits ? { phaseLimits } : {}), ...(shadowReview ? { shadowReview: true } : {}), ...(reviewChecks ? { reviewChecks: true } : {}), ...(resumeBuilder ? { resumeBuilder: true } : {}), runner, ship: parseShip(config.ship, path), sandbox: parseSandbox(config.sandbox, path), limits: parseLimits(config.limits, path) }
 }
 
 export function readCommittedFile(directory: string, path: string): string | undefined {

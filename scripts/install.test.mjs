@@ -44,13 +44,14 @@ test('V2 setup installs assets and activates workflow without changing config or
       'factory-repro',
       'factory-triage',
       'factory_auto',
+      'factory_probe',
       'factory_record_review_verdict',
       'factory_report_outcome',
       'submit_plan',
     ])
     for (const tool of tools) {
       await assert.rejects(tool.execute({}, {}), /needs the current factory session/)
-      if (['factory-intake', 'factory-triage', 'factory-repro', 'factory-fix', 'factory_auto', 'factory_report_outcome', 'submit_plan', 'factory_record_review_verdict'].includes(tool.name)) {
+      if (['factory-intake', 'factory-triage', 'factory-repro', 'factory-fix', 'factory_auto', 'factory_probe', 'factory_report_outcome', 'submit_plan', 'factory_record_review_verdict'].includes(tool.name)) {
         await assert.rejects(tool.execute({}, { agent: 'deep', sessionID: 'parent', messageID: 'message', id: 'call' }), /requires an authenticated/)
       }
     }

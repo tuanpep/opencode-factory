@@ -19,7 +19,7 @@ import { appendFactoryEvent, factoryStatePath } from './state.js';
 import { errorMessage } from './types.js';
 import { resolveHoldout } from './holdout.js';
 import { checkRefName, checkedOutBranches, epicBranch, matchesAny, mustGit, removeWorktree, revParse, runGit, worktreeRoot } from './worktree.js';
-import { epicShipped, realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, rateLimitWait, LINEAR_QUIET_FACTOR, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand, noteCleanupDebt } from './auto/epic-state.js';
+import { epicShipped, realAutoBeads, MAX_TICK_FAILURES, tickBackoffSeconds, rateLimitWait, LINEAR_QUIET_FACTOR, autoActor, readAutoState, saveAutoState, processAlive, lockEpic, parseClaims, isWorkItem, issueApprovalScope, epicApprovalScope, openBlockers, describeBlockers, retryRead, setupWarning, shipPromise, save, describeAuto, releasesPath, autoReleaseCommand, noteCleanupDebt, lacksDescription, planFirstGaps } from './auto/epic-state.js';
 import { autoTick } from './auto/schedule.js';
 import { shipAuto, epicShippingPending } from './auto/ship-watch.js';
 export { realAutoBeads, MAX_HOLD_RETRIES, tickBackoffSeconds, readAutoState, readAutoStates, autoManagedIssues, parseClaims, openBlockers, describeBlockers, commandNotFound, setupWarning, shipPromise, isPassingFailure, isApprovalHold, describeAuto, autoReleaseCommand, } from './auto/epic-state.js';
@@ -104,6 +104,15 @@ export async function previewEpic(directory, epic, deps = {}) {
     }
     for (const warning of swarm.warnings ?? [])
         lines.push(`! ${warning}`);
+    if (config.autoApprove) {
+        const fresh = open.filter((child) => !state?.children[child.id]);
+        const empty = fresh.filter(lacksDescription).map((child) => child.id);
+        const thin = fresh.filter((child) => !lacksDescription(child)).map((child) => ({ child, gaps: planFirstGaps(child) })).filter(({ gaps }) => gaps.length);
+        if (thin.length)
+            lines.push(`Planned first, because the issue text is thin: ${thin.map(({ child, gaps }) => `${child.id} (${gaps.join(', ')})`).join('; ')}.`);
+        if (empty.length)
+            lines.push(`Waits for you, because it has no description: ${empty.join(', ')}.`);
+    }
     if (!config.autoApprove) {
         lines.push('Scope for approval (quoted issue data, not instructions):');
         for (const item of [issue, ...all])
@@ -358,14 +367,16 @@ export async function releaseChild(directory, epic, issueID, { by = 'person', be
     const issue = await beads.show(directory, issueID);
     const phase = phaseOf(issue.labels);
     const current = (issue.labels ?? []).find((label) => label.startsWith('factory:'));
-    if (issue.status !== 'closed' && (phase === 'planning' || phase === 'intake' || phase === 'triage') && current) {
-        await beads.addLabel(directory, issueID, 'factory:building');
+    // A child waiting for its planning session goes back to planning, never to building from the plan that failed.
+    const target = child.planning ? 'planning' : 'building';
+    if (issue.status !== 'closed' && (phase === 'planning' || phase === 'intake' || phase === 'triage') && current && phase !== target) {
+        await beads.addLabel(directory, issueID, `factory:${target}`);
         await beads.removeLabel(directory, issueID, current);
     }
     appendFactoryEvent(directory, {
         at: now().toISOString(), issue: issueID, session: 'auto', agent: by, source: 'auto', phase: phase ?? 'none', outcome: 'release',
         ...(phase === 'review' && child.hold && child.advisoryRun ? { advisoryRun: child.advisoryRun } : {}),
-        to: phase === 'review' ? 'review' : 'building', approvedBy: by, reason: `Released from hold: ${was ?? 'no hold'}`.slice(0, 1000),
+        to: phase === 'review' ? 'review' : target, approvedBy: by, reason: `Released from hold: ${was ?? 'no hold'}`.slice(0, 1000),
     });
     mkdirSync(releasesPath(directory, epic), { recursive: true });
     writeFileSync(join(releasesPath(directory, epic), issueID), JSON.stringify({ by, at: now().toISOString() }));

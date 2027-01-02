@@ -10,7 +10,7 @@ import { clearOldToolResults, isProtectedInInteractive } from './opencode/contex
 import type { HostContext } from './opencode/host.ts'
 import { registerFactoryIntake } from './opencode/intake.ts'
 import { registerFactoryLimits } from './opencode/limits.ts'
-import { registerFactoryFix, registerFactoryRepro } from './opencode/stations.ts'
+import { registerFactoryFix, registerFactoryProbe, registerFactoryRepro } from './opencode/stations.ts'
 import { registerFactoryTriage } from './opencode/triage.ts'
 
 export type { HostContext } from './opencode/host.ts'
@@ -72,6 +72,7 @@ async function setupFactory(ctx: HostContext): Promise<(() => Promise<void>) | v
   await registerFactoryIntake(ctx)
   await registerFactoryRepro(ctx)
   await registerFactoryFix(ctx)
+  await registerFactoryProbe(ctx)
   await registerFactoryBoard(ctx)
   await registerFactoryAuto(ctx)
   await registerFactoryLimits(ctx)

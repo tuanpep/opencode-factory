@@ -359,7 +359,12 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
                 throw new Error('factory release needs a person at an interactive terminal.');
             const [issue] = need(args, 1, 'factory release <issue>');
             const { releaseSingle } = await import('../core/single.js');
+            const { readSingleState } = await import('../core/single-state.js');
+            const checkHold = readSingleState(directory, issue)?.holdKind === 'verify';
             const released = releaseSingle(directory, issue, 'person (terminal)');
+            // The check before review held it: nothing was reviewed, so there is no verdict to record.
+            if (checkHold)
+                return released;
             const { report, extra } = parseVerdict({ issue, verdict: 'approve', reason: 'A person released the guard hold after inspecting the change.' });
             return `${released} ${await moveIssue(directory, report, { actor: { ...who, approvedBy: 'person (terminal)' }, extra })}`;
         }

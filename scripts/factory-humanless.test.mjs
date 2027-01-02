@@ -11,6 +11,7 @@ import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { failedAttempts, isRunnerOf, isTransientRun, readRuns, recoverOrphanRuns, retryDelay } from '../dist/core/runner.js'
 import { appendFactoryEvent, readFactoryEvents } from '../dist/core/state.js'
+import { COMPLETE } from './factory-auto-fixtures.mjs'
 
 const T0 = Date.parse('2026-12-19T10:00:00.000Z')
 const iso = (ms) => new Date(ms).toISOString()
@@ -168,7 +169,7 @@ function project() {
 }
 
 const config = parseFactoryConfig(JSON.stringify({ runner: { command: ['agent', '{prompt}'] }, integrate: ['node', 'check.js'], autoConcurrency: 1, maxAttempts: 1, autoApprove: true }), { requireTest: false })
-const epic = [{ id: 'ep', title: 'Epic', issue_type: 'epic' }, { id: 'ep.1', parent: 'ep', issue_type: 'task', title: 'A', description: 'Files: a.txt' }]
+const epic = [{ id: 'ep', title: 'Epic', issue_type: 'epic' }, { id: 'ep.1', parent: 'ep', issue_type: 'task', title: 'A', description: `Files: a.txt${COMPLETE}` }]
 
 // Each read of the clock moves 31 s on, so every backoff (30 s for a run, 60 s for a hold after two reads) has passed.
 const jumpingClock = () => {

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Experiment, off by default: with `"resumeBuilder": true`, rework on an epic child continues the builder's last OpenCode session. The run record says `resumed`. Changing the setting changes the approved plan.
+- Experiment, off by default: with `"reviewChecks": true`, a headless reviewer can run your `test` command on a throwaway copy of the reviewed change to confirm a suspected defect (`factory_probe`, at most 5 per review). Changing the setting changes the approved plan.
+- `verify` now also runs before the review of a single issue that ships. A failing change goes back to building without a review; repeated failures hold the issue until `factory release <issue>`.
+- Under `autoApprove`, an epic child with no acceptance criteria, no proving test or an open question is now planned before its first build, and a child with no description waits for you instead of being built. The plan preview and `factory over9 --dry-run` name them. A missing `Files:` line alone changes nothing.
+- Under `autoApprove`, when a builder or reviewer asks to `replan` an epic child, Factory now runs a planning session with the old plan, the reason and any blockers, approves the new plan, and builds from it. Before, it built again from the same plan. Each child gets one replan; a second request, or a planner that stops for a person, waits for you, and `factory auto <epic> --release <issue>` allows one more. Without `autoApprove`, nothing changes.
+- `factory stats` counts the `verify` checks run before review in the chosen range: passed, failed, and the issues that failed. `--json` has them in `checks`.
 - New optional `verify` command in `factory.json`. In `factory auto` and `factory over9`, Factory runs it on each child's commit before a review starts. A failing change goes back to building without using a review, and the reviewer sees which commit passed. Without `verify`, nothing changes. Adding it changes the approved plan, so Factory asks you to approve a running epic again unless `autoApprove` is on.
 - Fixed: `factory auto` and `factory over9` retried a merge without end when the child issue was already closed and its merge or `integrate` check failed. Each retry ran the check again, and a stop signal could be ignored. Factory now tries such a child once per run, then leaves it waiting for you.
 - Shipped agents except `pure` deny `opencode_api`, the permission OpenCode 2.7 adds for scripts that call its own API. Phase agents already denied it.

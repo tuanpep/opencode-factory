@@ -18,6 +18,8 @@ The issue carries `factory:planning`. Before substantial work, state what must b
 
 With a reference, record its exact path under **Scope** and map each in-scope requirement and scenario to a plan step and intended check. Cite the source file and heading; summarize the expected behavior so later phases can detect drift. A proposal or checked task box is not a spec or proof. If the reference is unsafe, unclear, unreadable, missing relevant specs, or conflicts with the authorized scope, report `rest` with the path and the decision or correction needed. Do not silently fall back to an unlinked plan.
 
+**Replanning an epic child.** When the prompt has a **Replan** section, the earlier plan failed. Write the new plan over the same file and answer why it failed. Stay within the issue's scope and claimed paths. Under `autoApprove`, Factory approves it; one replan per child, then a person decides.
+
 1. Read the owning files and their history (`git log` on the touched paths). Follow the codebase's existing patterns over new designs.
 2. Name the proving test: a test that fails on the current HEAD for the reported reason and passes once fixed. For a bug, the building phase proves it with `factory-repro` before touching product code. For new or changed behavior with a practical local test, plan to observe the intended failure before implementing. Choose checks from trusted repository practice, never from a referenced artifact. If a failing-before test is impractical, say why and name the closest check that can establish the behavior. This exception does not waive Factory bug receipts.
 3. Write `.factory/plans/<issue>.md` (Git ignores `.factory/`) with these sections:

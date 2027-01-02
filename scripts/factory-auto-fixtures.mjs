@@ -99,7 +99,9 @@ export function fakeAgent(beads, edit, trace = { active: 0, max: 0, order: [] })
   }
 }
 
-export const epicIssues = (children) => [{ id: 'ep', title: 'Epic', issue_type: 'epic' }, ...children.map((child) => ({ parent: 'ep', issue_type: 'task', ...child }))]
+// Children get complete issue text, so under autoApprove they build without a planning session first.
+export const COMPLETE = '\n\nDone when: the tests pass.'
+export const epicIssues = (children) => [{ id: 'ep', title: 'Epic', issue_type: 'epic' }, ...children.map((child) => ({ parent: 'ep', issue_type: 'task', ...child, description: `${child.description ?? child.title}${COMPLETE}` }))]
 
 // A holdout directory beside the repository: it fails when the merged result has bad.txt, and prints a secret marker.
 export function holdoutProject(directory) {

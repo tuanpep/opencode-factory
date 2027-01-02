@@ -27,7 +27,7 @@ const MAX_SESSION_ENTRIES = 500
 // Tool names are data too. Unknown tools remain visible as calls, without echoing arbitrary strings.
 const SESSION_TOOLS = new Set([
   'read', 'glob', 'grep', 'edit', 'write', 'apply_patch', 'shell', 'bash', 'skill', 'codesearch',
-  'factory-repro', 'factory-fix', 'factory_report_outcome', 'submit_plan', 'factory_record_review_verdict',
+  'factory-repro', 'factory-fix', 'factory_report_outcome', 'submit_plan', 'factory_record_review_verdict', 'factory_probe',
 ])
 
 function sessionEntry(event: unknown, session: string): SessionEntry | undefined {

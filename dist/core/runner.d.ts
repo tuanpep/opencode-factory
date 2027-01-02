@@ -1,6 +1,7 @@
 import { type FactoryConfig, type Runner } from './config.ts';
 import { type SpawnResult } from './process.ts';
 import { type RunActivity } from './activity.ts';
+import type { runCommand } from './stations.ts';
 import { type RunSlots } from './slots.ts';
 import { type shadowModel } from './runner-shadow.ts';
 import { type ContainerProbe } from './container.ts';
@@ -26,8 +27,12 @@ export interface PromptInput {
     cli?: string;
     /** `opencode`: end the phase with the plugin's tools. `cli` (default): with `factory` shell commands. */
     host?: 'opencode' | 'cli';
+    /** `reviewChecks` is on: a native review run is told it may probe. */
+    probe?: boolean;
 }
-export declare function buildPrompt({ issue, phase, directory, events, plan, cli, host }: PromptInput): string;
+export declare function buildPrompt({ issue, phase, directory, events, plan, cli, host, probe }: PromptInput): string;
+/** The issue's plan file in a checkout, when it is a regular file there. */
+export declare function readPlanFile(workdir: string, issue: string): string | undefined;
 export declare function lockIssue(directory: string, issue: string): (() => void) | undefined;
 /** A run in progress, as the monitor sees it before runs.jsonl records the result. */
 export interface ActiveRun {
@@ -92,6 +97,12 @@ interface Slots {
     directory: string;
     agent: string;
 }
+/**
+ * The session a child's rework may continue: that of its last completed building run, when the child came back for a
+ * reviewer's rejection, a failed check or a failed merge, in the same checkout with the same model. Undefined starts
+ * fresh: after a replan, with no known session, and when a resumed run ended without an outcome.
+ */
+export declare function resumableSession(issue: string, workdir: string, model: string | undefined, { events, runs }: Required<History>): string | undefined;
 export interface RunnerInvocation extends Slots {
     env: NodeJS.ProcessEnv;
     timeoutSeconds: number;
@@ -142,6 +153,9 @@ export interface RunPhaseOverrides {
     seedStore?: typeof seedStore;
     /** Tests replace the offline OpenCode agent inspection. */
     shadowModel?: typeof shadowModel;
+    /** Tests replace the commands and the tracker of a single issue's check before review. */
+    runCommand?: typeof runCommand;
+    beads?: Pick<BeadsClient, 'show' | 'addLabel' | 'removeLabel'>;
 }
 export interface RunPhaseOptions {
     overrides?: RunPhaseOverrides;

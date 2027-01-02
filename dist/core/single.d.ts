@@ -34,6 +34,19 @@ export declare function singlePlanNote(directory: string, issue: BeadsIssue, dep
 export declare function prepareSingle(directory: string, issue: BeadsIssue, deps?: SingleDeps): Promise<SingleState | undefined>;
 /** The worktree a building or review run uses, creating it when the issue is a single one that ships. */
 export declare function singleWorkdirFor(directory: string, issue: BeadsIssue, phase: string, deps?: SingleDeps): Promise<string | undefined>;
+export interface GateDeps {
+    config: FactoryConfig;
+    runCommand?: typeof runCommand | undefined;
+    beads?: Pick<BeadsClient, 'show' | 'addLabel' | 'removeLabel'> | undefined;
+    now?: Clock | undefined;
+    warn?: ((message: string) => void) | undefined;
+}
+/**
+ * The `verify` check of a single issue that ships, called before a phase run that holds a run slot. Returns what to add
+ * to the phase prompt. Throws, so that nothing starts, while the check holds the issue, and when a review's check fails:
+ * the issue then goes back to building.
+ */
+export declare function gateSingle(directory: string, issue: BeadsIssue, phase: string, { config, runCommand: run, beads, now, warn }: GateDeps): Promise<string>;
 export type LandResult = {
     kind: 'none';
 } | {

@@ -217,6 +217,10 @@ With `sandbox: "none"` the weaknesses remain, and `factory doctor` says the audi
 
 A Unix socket needs no free port, honors file mode, works through a private network namespace, and can be bind-mounted as one file. A loopback TCP port works only with a shared network and is open to every local user. A named pipe is the Windows option, and Windows has no sandbox mode, so it is not needed.
 
+### Reviewer probes
+
+With `reviewChecks` on, the channel also serves `probe` to a review run. The run sends a test path and optionally a new test's text; the parent checks the path, makes a detached temporary worktree at the reviewed commit (a private-index snapshot when work is uncommitted), runs `setup` and then `test` through `sandboxedRun`, records a `probe` event, and removes the worktree. The reviewer never gets a shell, and `setup` runs outside the sandbox as it does for every check.
+
 ## 6. Holdout and approvals
 
 | Secret | Where it lives | Why the sandbox hides it |

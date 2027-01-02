@@ -9,6 +9,7 @@ import { TRANSIENT_ERROR, type RunPhaseOptions } from '../runner.ts'
 import { describeShip, type Gh, type GitNet, type ShipState } from '../ship.ts'
 import { runCommand } from '../stations.ts'
 import { factoryStatePath, readFactoryEvents } from '../state.ts'
+import { sanitizeIssueText } from '../untrusted.ts'
 import { tracker } from '../tracker.ts'
 import { isTestFile } from '../worktree.ts'
 import { errorCode, errorMessage, isRecord, type BeadsClient, type BeadsIssue, type Clock, type MaybePromise, type RunRecord } from '../types.ts'
@@ -53,6 +54,14 @@ export interface ChildState {
   injectionReleased?: boolean
   /** Times full auto put it back to building after it left for planning, triage, or intake. */
   autoReturns?: number
+  /** A planning session this child is waiting for or running (autoApprove only). */
+  planning?: Planning | undefined
+  /** The plan its own planning session wrote. It replaces the plan generated from the issue text. */
+  plan?: string | undefined
+  /** Replans asked for by a builder or reviewer that Factory ran itself. One; a release allows the next. */
+  replans?: number
+  /** A person released a hold for a missing description; the scheduler does not hold this child for it again. */
+  textReleased?: boolean
   /** The hold came from a passing failure (Beads busy, a git lock, a setup download): Factory retries it itself. */
   holdRetry?: boolean
   /** When the current hold began. */
@@ -62,6 +71,18 @@ export interface ChildState {
 }
 
 export type HoldKind = 'approval' | 'failure' | 'review-budget'
+export const NO_DESCRIPTION_HOLD = 'no description:'
+
+export interface Planning {
+  /** The first plan of a child whose issue text is too thin to build from; it is not a replan. */
+  first?: boolean
+  /** Why planning runs: what the builder or reviewer reported, or what the issue text is missing. */
+  reason: string
+  /** The last reviewer's blockers, if a review had rejected the change. */
+  blocking?: unknown
+  /** The plan that proved wrong. */
+  previous?: string | undefined
+}
 
 export interface AutoState {
   epic: string
@@ -363,6 +384,12 @@ export function issueGaps(issue: BeadsIssue): string[] {
   ].filter(Boolean)
 }
 
+/** Nothing to plan from: under autoApprove such a child waits for a person before any agent runs. */
+export const lacksDescription = (issue: BeadsIssue): boolean => !sanitizeIssueText(typeof issue.description === 'string' ? issue.description : '').text.trim()
+
+/** The gaps that get a child a planning session before its first build under autoApprove. A missing claim does not. */
+export const planFirstGaps = (issue: BeadsIssue): string[] => issueGaps(issue).filter((gap) => gap !== 'no Files: claim')
+
 export const isWorkItem = (issue: BeadsIssue) => issue.issue_type !== 'epic'
 
 export interface Blocker {
@@ -566,6 +593,7 @@ export function applyReleases(rt: Runtime): void {
         // Releasing a guard hold lets that exact commit merge; other releases only retry the held work.
         if (child.hold && child.guardHead) child.releasedHead = child.guardHead
         if (child.hold?.startsWith('injection suspect:')) child.injectionReleased = true
+        if (child.hold?.startsWith(NO_DESCRIPTION_HOLD)) child.textReleased = true
         if (child.hold) {
           child.holdRetries = 0
           child.mergeAttempts = 0

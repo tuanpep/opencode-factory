@@ -75,6 +75,12 @@ export interface Stats {
         unverified: number;
         blocked: number;
     };
+    /** The `verify` checks Factory ran before a review. A failure is a review that did not start, not a proven saving. */
+    checks?: {
+        passed: number;
+        failed: number; /** Issues that failed at least once. */
+        issues: string[];
+    };
     /** Episodes whose first failed primary run ended in range. Not approval wait or human effort. */
     recovery?: {
         byCause: {

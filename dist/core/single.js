@@ -1,7 +1,7 @@
 import { copyFileSync, existsSync, mkdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tracker } from './tracker.js';
-import { readFactoryConfig } from './config.js';
+import { readFactoryConfig, resolvePhaseLimit } from './config.js';
 import { isAbsolute } from './git.js';
 import { holdoutFailureCount, holdoutFinding, holdoutLogTail, resolveHoldout } from './holdout.js';
 import { realFiles } from './intake.js';
@@ -9,7 +9,9 @@ import { describeShip, disarmShip, realGitNet, refreshShip, shipDone, shipEpic }
 import { commandEnv, runCommand } from './stations.js';
 import { sandboxedRun } from './check-sandbox.js';
 import { machineRunSlots, RunSlotsBusyError } from './slots.js';
-import { appendFactoryEvent } from './state.js';
+import { appendFactoryEvent, readFactoryEvents } from './state.js';
+import { phaseOf } from './board.js';
+import { checkName, failedCheckSection, failedEvent, passedCheckLine, passedEvent, runCheck, verifiedAt, verifyFailed } from './auto/verify.js';
 import { errorMessage } from './types.js';
 import { guardReasons, hardGuardHits, hardGuardReason, weakeningFindings } from './auto/guards.js';
 import { applySync, blocksBaseMerge, hasBaseBlock, reopened, syncWithBase, verifiedShipTip } from './auto/ship-watch.js';
@@ -123,6 +125,60 @@ export async function singleWorkdirFor(directory, issue, phase, deps = {}) {
         return undefined;
     return (await prepareSingle(directory, issue, deps))?.worktree;
 }
+/**
+ * The `verify` check of a single issue that ships, called before a phase run that holds a run slot. Returns what to add
+ * to the phase prompt. Throws, so that nothing starts, while the check holds the issue, and when a review's check fails:
+ * the issue then goes back to building.
+ */
+export async function gateSingle(directory, issue, phase, { config, runCommand: run = runCommand, beads = tracker, now = () => new Date(), warn }) {
+    const state = readSingleState(directory, issue.id);
+    if (!state || state.landed)
+        return '';
+    if (state.holdKind === 'verify' && state.hold)
+        throw new Error(`${issue.id} is held: ${state.hold} Nothing started.`);
+    if (!config.verify)
+        return '';
+    if (phase === 'building') {
+        const latest = readFactoryEvents(directory).findLast((event) => event.issue === issue.id && event.to === 'building' && event.status === undefined && event.outcome !== 'release');
+        return latest && verifyFailed(latest) ? failedCheckSection(latest) : '';
+    }
+    if (state.verified && verifiedAt(config, state.worktree, state.verified))
+        return passedCheckLine(config, state.verified);
+    const holdForPerson = (reason) => {
+        state.hold = reason;
+        state.holdKind = 'verify';
+        saveSingleState(directory, state);
+        singleEvent(directory, state, now, 'single-hold', reason);
+        throw new Error(`${issue.id} is held: ${reason} No review started.`);
+    };
+    const result = await runCheck({
+        toplevel: toplevelOf(directory), worktree: state.worktree, branch: state.branch, config, runCommand: sandboxedRun(run, config, { ...(warn ? { warn } : {}) }),
+        message: `${issue.id}: ${state.title}\n\nBuilt by Factory.`, release: `Then run ${releaseHint(issue.id)}.`,
+    });
+    if (result.kind === 'hold')
+        return holdForPerson(result.reason);
+    if (result.kind === 'passed') {
+        state.verified = passedEvent(directory, issue.id, config, result.head, now().toISOString());
+        state.verifyFailures = undefined;
+        saveSingleState(directory, state);
+        return passedCheckLine(config, state.verified);
+    }
+    // The check can take minutes. A person may have canceled, closed or moved the issue meanwhile; that stands.
+    const latest = await beads.show(directory, issue.id);
+    if (latest.status === 'closed' || phaseOf(latest.labels) !== 'review')
+        throw new Error(`${issue.id} changed during its check; no review started.`);
+    const failures = (state.verifyFailures ?? 0) + 1;
+    const limit = resolvePhaseLimit(config, 'building', 'maxAttempts');
+    await beads.addLabel(directory, issue.id, 'factory:building');
+    await beads.removeLabel(directory, issue.id, 'factory:review');
+    state.verifyFailures = failures;
+    state.verified = undefined;
+    saveSingleState(directory, state);
+    failedEvent(directory, issue.id, result, failures, limit, now().toISOString());
+    if (failures >= limit)
+        return holdForPerson(`failed ${checkName(config)} ${failures} time(s) before review. Inspect ${state.worktree}, then run ${releaseHint(issue.id)} to build again.`);
+    throw new Error(`${issue.id} went back to building without a review: ${result.finding.split('\n')[0]}`);
+}
 function singleEvent(directory, state, now, outcome, reason, extra = {}) {
     appendFactoryEvent(directory, { at: now().toISOString(), issue: state.issue, ...autoActor, source: 'ship', outcome, reason: reason.slice(0, 1000), ...extra });
 }
@@ -139,6 +195,7 @@ export function singleBody(state, config, approvedBy) {
 // worktree and runs `factory release` (guards) or fixes it and approves again.
 function hold(directory, state, now, reason, head) {
     state.hold = reason;
+    state.holdKind = undefined;
     if (head)
         state.guardHead = head;
     saveSingleState(directory, state);
@@ -337,6 +394,15 @@ export function releaseSingle(directory, issue, by, deps = {}) {
     if (!state || !state.hold)
         throw new Error(`${issue} has no hold to release.`);
     const now = deps.now ?? (() => new Date());
+    // A hold from the check before review waives no guard: the issue is built or reviewed again.
+    if (state.holdKind === 'verify') {
+        state.hold = undefined;
+        state.holdKind = undefined;
+        state.verifyFailures = undefined;
+        saveSingleState(directory, state);
+        singleEvent(directory, state, now, 'single-release', `${by} released ${issue} from its check hold.`, { approvedBy: by });
+        return `Released ${issue}. Run factory run ${issue} to continue.`;
+    }
     const toplevel = toplevelOf(directory);
     const config = deps.config ?? readFactoryConfig(directory, { requireTest: false });
     const tip = revParse(toplevel, `refs/heads/${state.branch}`);

@@ -41,6 +41,10 @@ Use the build hand-off in the phase prompt when supplied. Read the receipts in `
 - A test must be able to fail: look for assertions that cannot fail and tests that pass on the base.
 - For other new or changed behavior with a practical local test, inspect the baseline failure and unchanged candidate pass, or the planned exception and substitute evidence. Headless review checks existing evidence only; do not run test commands, start another reviewer, or load an unpermitted skill to replace missing evidence.
 
+## Probe a suspected defect
+
+Use `factory_probe` only to confirm one specific defect you already suspect, not to explore or to replace missing evidence. Give an existing test path, or a new path with the test's text. It runs on a throwaway copy of the reviewed change. A probe that fails because its own expectation is wrong is not a defect: check the expectation against the issue before you report it. You have at most 5 per review.
+
 ## 4. Check quality after conformance and proof
 
 Check maintainability, ownership, and fit with the nearest analogous code after the conformance and proof pass. When conformance or required proof is blocked, report that first; do not request cosmetic cleanup in its place. In an interactive review, use the **Review by kind of change** table when it is in your agent instructions. Headless review needs no extra skill or reviewer.

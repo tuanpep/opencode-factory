@@ -10,9 +10,10 @@ import { readAutoState, setEpicWatch, startEpic } from '../dist/core/auto.js'
 import { moveIssue, parseReport, parseVerdict } from '../dist/core/board.js'
 import { parseFactoryConfig } from '../dist/core/config.js'
 import { MAX_OVER9_STALLS, planOver9, runOver9 } from '../dist/core/over9.js'
+import { COMPLETE } from './factory-auto-fixtures.mjs'
 
 const epic = (id, extra = {}) => ({ id, title: `Epic ${id}`, issue_type: 'epic', ...extra })
-const child = (id, file, extra = {}) => ({ id, parent: id.split('.')[0], title: `Child ${id}`, issue_type: 'task', description: `Files: ${file}`, ...extra })
+const child = (id, file, extra = {}) => ({ id, parent: id.split('.')[0], title: `Child ${id}`, issue_type: 'task', description: `Files: ${file}${COMPLETE}`, ...extra })
 
 function memoryBeads(issues) {
   const db = new Map(issues.map((issue) => [issue.id, { status: 'open', labels: [], blockedBy: [], ...issue }]))
@@ -67,7 +68,7 @@ function agent(beads, order, edit = () => {}) {
     order.push(`${issue}:${phase}`)
     const actor = { session: `run-${issue}`, agent: phase === 'review' ? 'review' : 'factory' }
     if (phase === 'building') {
-      const file = join(workdir, beads.db.get(issue).description.slice('Files: '.length))
+      const file = join(workdir, beads.db.get(issue).description.split('\n')[0].slice('Files: '.length))
       mkdirSync(dirname(file), { recursive: true })
       writeFileSync(file, `${issue}\n`)
       await edit(issue, workdir)
