@@ -14,7 +14,7 @@ OpenCode plugin and standalone `factory` harness for daily development: a known-
 
 - [OpenCode V2](https://opencode.ai/docs/) 2.0.27 or later (the real-host tests pass on 2.4.6 and 2.6.4). The server entry uses [`Plugin.define`](https://opencode.ai/docs/build/plugins/) from `@opencode/plugin`; OpenCode provides that package at load time.
 - Node.js 20 or later, for the `factory` command and to build or test a clone
-- [Beads](https://github.com/gastownhall/beads) (`bd`) for intake and the Factory board
+- [beads_rust](https://github.com/Dicklesworthstone/beads_rust) (`br`, 0.7.6 or later) for intake and the Factory board
 - Agents follow [SETUP.md](SETUP.md). That page is the command sequence. This README is the map.
 
 ## Install OpenCode plugins
@@ -76,19 +76,19 @@ Talk to `factory` about the task. It dispatches work and reports the results; `c
 
 Available workflow commands include `/setup-factory`, `/init`, `/factory`, `/factory-intake`, `/factory-triage`, `/factory-repro`, `/factory-fix`, `/review`, `/deep`, `/ship`, `/verify`, `/how`, and `/why`. Factory uses intake and triage when appropriate. Tracked bugs move through a phase board kept in Beads labels, modeled on Mastra Factory's: intake, triage, planning, building, review, then done or canceled. Repro and fix prove a bug with a test that fails on the unchanged base and then passes, running only the test command committed in `factory.json` and never one from an issue. See [workflow configuration](opencode-workflow/README.md#board). See [SETUP.md](SETUP.md) for install and init.
 
-Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. Beads (`bd`) must be installed and initialized in the repository. Intake and triage check permission before starting a linked child session. The child’s final reply returns to Factory. Use the normal supervised development path after triage, with a trusted project test and fresh verification. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
+Give `factory` a local Beads issue ID, or ask it to track a new task. Factory chooses the execution path for the task; a suitable bug can use intake. beads_rust (`br`) must be installed and initialized in the repository, and `.beads/` committed or ignored so that intake sees a clean checkout. Intake and triage check permission before starting a linked child session. The child’s final reply returns to Factory. Use the normal supervised development path after triage, with a trusted project test and fresh verification. Shipping requires an explicit request. See [station details](opencode-workflow/README.md#factory-pilot).
 
 Factory routes by task: a small change is edited and checked by Factory itself, while independent research or implementation slices can run concurrently. The plugin allows at most four active child sessions overall, including at most two researchers and three workers, and refuses a `subagent` call or station that would pass those limits. Parallel writers need disjoint paths, and shared-resource verification is coordinated.
 
 The Beads ready check and issue claim are separate operations: the claim protects against competing claimants, but a dependency can change between the check and claim. Recheck dependencies before implementation. Running intake again resumes Factory's own interrupted triage claim; other interrupted claims are not recovered automatically.
 
-To exercise real Beads intake against a temporary repository, install `bd`, then run `FACTORY_TEST_BEADS=1 node --test scripts/beads-integration.test.mjs` (PowerShell: `$env:FACTORY_TEST_BEADS='1'; node --test scripts/beads-integration.test.mjs; Remove-Item Env:FACTORY_TEST_BEADS`). This test initializes Beads only in the temporary repository.
+To exercise real Beads intake against a temporary repository, install `br`, then run `FACTORY_TEST_BEADS=1 node --test scripts/beads-integration.test.mjs` (PowerShell: `$env:FACTORY_TEST_BEADS='1'; node --test scripts/beads-integration.test.mjs; Remove-Item Env:FACTORY_TEST_BEADS`). This test initializes Beads only in the temporary repository.
 
 ## Standalone Factory (no OpenCode needed)
 
 The Factory board also runs on its own, from the `factory` command in this package. Install it with `npm install -g github:tuanpep/opencode-factory`, or run `npm link` in a clone. The same core drives the OpenCode plugin, so both record the same Beads labels, receipts, and event log. The board, skills, and review rules are adapted from [Mastra Factory](https://github.com/mastra-ai/mastra) under Apache-2.0 ([notice](opencode-workflow/LICENSE-MASTRA)); its server, sandboxes, and integrations are not.
 
-You need Node.js 20 or later, Git, and [Beads](https://github.com/gastownhall/beads) (`bd`) in the repository. Commit a `factory.json` (`factory init` writes a template):
+You need Node.js 20 or later, Git, and [beads_rust](https://github.com/Dicklesworthstone/beads_rust) (`br`, 0.7.6 or later), initialized in the repository with `br init`. Commit a `factory.json` (`factory init` writes a template):
 
 ```json
 {

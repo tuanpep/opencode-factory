@@ -346,7 +346,7 @@ export async function autoTick(rt: Runtime): Promise<TickResult> {
     await mergeChild(rt, owner.issue)
     return { finished: false, waiting: Boolean(state.mergeIntent), started: [] }
   }
-  // Both reads spawn `bd`; run them together. The ready queue only matters while a slot is free.
+  // Both reads spawn `br`; run them together. The ready queue only matters while a slot is free.
   const readyRead = rt.running.size < rt.config.autoConcurrency ? Promise.resolve(rt.beads.ready(rt.directory, rt.epic)) : undefined
   readyRead?.catch(() => {})
   const [children, epic] = await Promise.all([rt.beads.children(rt.directory, rt.epic), rt.beads.show(rt.directory, rt.epic)])

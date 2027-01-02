@@ -79,7 +79,7 @@ export interface OpenEpic {
     running: boolean;
     stopped: boolean;
 }
-/** Open Beads epics, with child counts and whether Factory has started them. Uses one `bd list` read. */
+/** Open Beads epics, with child counts and whether Factory has started them. Uses one `list` read of the tracker. */
 export declare function collectOpenEpics(directory: string, deps?: MonitorDeps): Promise<OpenEpic[]>;
 export declare function collectEpic(directory: string, epic: string, deps?: MonitorDeps): Promise<EpicView>;
 export interface IssueView {

@@ -56,8 +56,8 @@ export function takeOverStaleLock(path: string): void {
   rmSync(moved, { force: true })
 }
 
-// Beads' embedded store takes one writer at a time, and parallel epic children report outcomes from separate
-// processes. Every Beads write in this checkout's repository takes this lock first. Reads run unlocked.
+// Parallel epic children report outcomes from separate processes, and some Factory writes follow a read. Every Beads
+// write in this checkout's repository takes this lock first. Reads run unlocked.
 export function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs = 60000 }: { timeoutMs?: number } = {}): T {
   let path: string
   try {
@@ -91,51 +91,61 @@ export function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs = 6
   }
 }
 
-/** The oldest `bd` this package is tested against: Factory's close on `done` follows 1.3's close-by-assignee rule. */
-export const MIN_BEADS_VERSION = '1.3.0'
+/** The oldest beads_rust (`br`) this package is tested against: releasing a claim needs `update --if-unchanged`. */
+export const MIN_BEADS_VERSION = '0.7.6'
 
-/** A warning when `bd --version` output names an untested or missing Beads version, else undefined. */
+/** A warning when `br --version` output names an untested or missing beads_rust version, else undefined. */
 export function beadsVersionWarning(output: string | undefined): string | undefined {
-  if (output === undefined) return 'Beads (bd) is not installed or did not run. Install it from https://github.com/gastownhall/beads to use intake and the board.'
-  const match = /(\d+)\.(\d+)\.(\d+)/.exec(output)
-  if (!match) return `Cannot read the Beads version from "${output.trim()}". Factory is tested with bd ${MIN_BEADS_VERSION} or later.`
-  const [major, minor, patch] = match.slice(1).map(Number) as [number, number, number]
-  const version = `${major}.${minor}.${patch}`
-  if (major === 1 && minor === 2 && patch < 2) return `bd ${version} was published without release testing and later superseded. Install bd ${MIN_BEADS_VERSION} or later.`
-  const [minMajor, minMinor] = MIN_BEADS_VERSION.split('.').map(Number) as [number, number]
-  if (major < minMajor || (major === minMajor && minor < minMinor)) return `bd ${version} is older than ${MIN_BEADS_VERSION}, the oldest version Factory is tested with. Upgrade Beads before relying on claims and closes.`
-  return undefined
+  if (output === undefined) return 'Beads (br) is not installed or did not run. Install beads_rust from https://github.com/Dicklesworthstone/beads_rust to use intake and the board.'
+  const match = /^br (\d+)\.(\d+)\.(\d+)/.exec(output.trim())
+  if (!match) return `Cannot read the Beads version from "${output.trim()}". Factory is tested with br ${MIN_BEADS_VERSION} or later.`
+  const version = match.slice(1).map(Number)
+  const minimum = MIN_BEADS_VERSION.split('.').map(Number)
+  const at = version.findIndex((part, index) => part !== minimum[index])
+  if (at < 0 || version[at]! > minimum[at]!) return undefined
+  return `br ${version.join('.')} is older than ${MIN_BEADS_VERSION}, the oldest version Factory is tested with. Upgrade beads_rust before relying on claims and closes.`
 }
 
-/** Runs `bd --version` and returns its output, or undefined when bd is missing or fails. */
+/** Runs `br --version` and returns its output, or undefined when br is missing or fails. */
 export function readBeadsVersion(directory: string): string | undefined {
-  const result = spawnSync('bd', ['--version'], { cwd: directory, encoding: 'utf8', timeout: 10000, windowsHide: true })
+  const result = spawnSync('br', ['--version'], { cwd: directory, encoding: 'utf8', timeout: 10000, windowsHide: true })
   return result.error || result.status !== 0 ? undefined : result.stdout
 }
 
-// A blocking call holds the event loop, so it gives up sooner. A read that does not block may wait longer: Beads'
-// embedded store answers one process at a time, and with several `factory auto` runs and the board polling one
-// store, a read spends most of its time queued behind the others (two seconds alone, twenty or more under load).
+// A blocking call holds the event loop, so it gives up sooner. A read that does not block may wait longer.
 const SYNC_TIMEOUT_MS = 30000
 const READ_TIMEOUT_MS = 120000
 
-const BEADS_FAILED = 'Beads command failed. Check bd, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.'
+const BEADS_FAILED = 'Beads command failed. Check br, the local repository, issue readiness, and ownership; no claim is forcibly overwritten.'
 
 interface BeadsFailure {
   error?: (Error & { code?: unknown; killed?: boolean; signal?: unknown }) | null | undefined
   status?: number | null
   signal?: unknown
+  stdout?: string | Buffer
   stderr?: string | Buffer
 }
 
-/** Why a `bd` call failed, in one line: a timeout, a missing program, or the first lines of its stderr. */
-export function beadsFailureCause(args: string[], { error, status, signal, stderr }: BeadsFailure, timeoutMs = SYNC_TIMEOUT_MS): string {
-  const command = `bd ${args[0] ?? ''}`.trim()
-  const text = String(stderr ?? '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' | ')
+/** With `--json`, `br` prints a failure to stdout as `{ "error": { "message" } }`, sometimes after a partial result. */
+function errorText(stdout: string, stderr: string): string {
+  const start = stdout.search(/^\{\s*"error"/m)
+  if (start < 0) return stderr
+  try {
+    const { error } = JSON.parse(stdout.slice(start)) as { error?: { message?: unknown } }
+    return typeof error?.message === 'string' ? error.message : stderr
+  } catch {
+    return stderr
+  }
+}
+
+/** Why a `br` call failed, in one line: a timeout, a missing program, or the first lines of its error. */
+export function beadsFailureCause(args: string[], { error, status, signal, stdout, stderr }: BeadsFailure, timeoutMs = SYNC_TIMEOUT_MS): string {
+  const command = `br ${args[0] ?? ''}`.trim()
+  const text = errorText(String(stdout ?? ''), String(stderr ?? '')).split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' | ')
   const detail = text.length > 300 ? `${text.slice(0, 300)}…` : text
-  if (error && errorCode(error) === 'ENOENT') return `${command}: bd is not installed or not on PATH`
+  if (error && errorCode(error) === 'ENOENT') return `${command}: br is not installed or not on PATH`
   if ((error && (errorCode(error) === 'ETIMEDOUT' || error.killed)) || signal === 'SIGTERM') {
-    return `${command} timed out after ${Math.round(timeoutMs / 1000)}s; the Beads store is busy (it answers one process at a time)${detail ? `: ${detail}` : ''}`
+    return `${command} timed out after ${Math.round(timeoutMs / 1000)}s; the Beads store is busy${detail ? `: ${detail}` : ''}`
   }
   const code = typeof status === 'number' ? status : typeof error?.code === 'number' ? error.code : undefined
   const head = code === undefined ? command : `${command} exited ${code}`
@@ -147,11 +157,14 @@ function beadsFailed(args: string[], failure: BeadsFailure, timeoutMs = SYNC_TIM
   return new Error(`${BEADS_FAILED} (${beadsFailureCause(args, failure, timeoutMs)})`)
 }
 
-const READ_ONLY = new Set(['show', 'ready', 'children', 'list', 'swarm'])
+const READ_ONLY = new Set(['show', 'ready', 'list'])
 
+// Writes keep `br` from exporting to .beads/issues.jsonl. A project may commit that file, and a claim must not make the
+// checkout dirty. The database has every change; a person's next `br` write or `br sync --flush-only` exports them.
 export function runBeads(directory: string, args: string[]): unknown {
-  const call = () => spawnSync('bd', args, { cwd: directory, encoding: 'utf8', timeout: SYNC_TIMEOUT_MS, windowsHide: true })
-  const result = READ_ONLY.has(args[0] ?? '') ? call() : withBeadsLock(directory, call)
+  const read = READ_ONLY.has(args[0] ?? '')
+  const call = () => spawnSync('br', read ? args : [...args, '--no-auto-flush'], { cwd: directory, encoding: 'utf8', timeout: SYNC_TIMEOUT_MS, windowsHide: true })
+  const result = read ? call() : withBeadsLock(directory, call)
   if (result.error || result.status !== 0) {
     throw beadsFailed(args, result)
   }
@@ -162,13 +175,13 @@ export function runBeads(directory: string, args: string[]): unknown {
   }
 }
 
-// A read-only `bd` call that does not block the event loop: epic automation reads every tick while agents stream
-// output, and `bd` takes a few hundred milliseconds to start.
+// A read-only `br` call that does not block the event loop: epic automation reads every tick while agents stream
+// output.
 export function runBeadsRead(directory: string, args: string[]): Promise<unknown> {
-  if (!READ_ONLY.has(args[0] ?? '')) return Promise.reject(new Error(`bd ${args[0] ?? ''} is not a read.`))
+  if (!READ_ONLY.has(args[0] ?? '')) return Promise.reject(new Error(`br ${args[0] ?? ''} is not a read.`))
   return new Promise((resolve, reject) => {
-    execFile('bd', args, { cwd: directory, encoding: 'utf8', timeout: READ_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
-      if (error) return reject(beadsFailed(args, { error, stderr }, READ_TIMEOUT_MS))
+    execFile('br', args, { cwd: directory, encoding: 'utf8', timeout: READ_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+      if (error) return reject(beadsFailed(args, { error, stdout, stderr }, READ_TIMEOUT_MS))
       try {
         resolve(JSON.parse(stdout))
       } catch {
@@ -180,49 +193,89 @@ export function runBeadsRead(directory: string, args: string[]): Promise<unknown
 
 /** `show` without blocking the event loop. */
 export async function readBeadsIssueAsync(directory: string, key: string): Promise<BeadsIssue> {
-  const data = await runBeadsRead(directory, ['show', key, '--json', '--readonly', '--sandbox'])
+  const data = await runBeadsRead(directory, ['show', key, '--json'])
   const issues = Array.isArray(data) ? data : [data]
   if (issues.length !== 1) throw new Error('Beads did not return exactly one issue.')
   return issues[0] as BeadsIssue
 }
 
-const SHOW_BATCH = 200
+const BATCH = 200
 
-/**
- * Many issues in as few `bd list --id` calls as possible, without blocking the event loop. Beads' embedded store
- * answers one process at a time, so a call per board card queues them all, and `bd show` loads dependencies and
- * comments (about a third of a second an issue) where `list` returns id, title, status, and labels at once.
- * An unknown ID is left out of the map.
- */
+function batches(ids: string[]): string[][] {
+  const out: string[][] = []
+  for (let start = 0; start < ids.length; start += BATCH) out.push(ids.slice(start, start + BATCH))
+  return out
+}
+
+function listed(data: unknown): BeadsIssue[] {
+  const issues = (data as { issues?: unknown } | null)?.issues
+  if (!Array.isArray(issues)) throw new Error('Beads returned an invalid issue list.')
+  return issues as BeadsIssue[]
+}
+
+/** Many issues in as few `br list --id` calls as possible. An unknown ID is left out of the map. */
 export async function readBeadsIssuesAsync(directory: string, keys: string[]): Promise<Map<string, BeadsIssue>> {
-  const unique = [...new Set(keys)].filter(isIssueID)
   const found = new Map<string, BeadsIssue>()
-  for (let start = 0; start < unique.length; start += SHOW_BATCH) {
-    const data = await runBeadsRead(directory, ['list', '--all', '--limit', '0', '--id', unique.slice(start, start + SHOW_BATCH).join(','), '--json', '--readonly', '--sandbox'])
-    for (const issue of Array.isArray(data) ? data : [data]) {
-      if (issue && typeof issue === 'object' && typeof (issue as BeadsIssue).id === 'string') found.set((issue as BeadsIssue).id, issue as BeadsIssue)
-    }
+  for (const ids of batches([...new Set(keys)].filter(isIssueID))) {
+    for (const issue of listed(await runBeadsRead(directory, ['list', '--all', '--limit', '0', ...ids.flatMap((id) => ['--id', id]), '--json']))) found.set(issue.id, issue)
   }
   return found
 }
 
-/** Every issue, closed ones included, in one read without blocking the event loop. */
-export async function listBeadsIssuesAsync(directory: string): Promise<BeadsIssue[]> {
-  const data = await runBeadsRead(directory, ['list', '--all', '--limit', '0', '--brief', '--json', '--readonly', '--sandbox'])
-  if (!Array.isArray(data)) throw new Error('Beads returned an invalid issue list.')
-  return data as BeadsIssue[]
+/** `br show` for many issues: unlike `list`, it returns each one's parent and dependencies. An unknown ID fails the read. */
+async function showAll(directory: string, ids: string[]): Promise<BeadsIssue[]> {
+  const found: BeadsIssue[] = []
+  for (const batch of batches(ids)) {
+    const data = await runBeadsRead(directory, ['show', ...batch, '--json'])
+    if (!Array.isArray(data)) throw new Error('Beads returned an invalid issue list.')
+    found.push(...(data as BeadsIssue[]))
+  }
+  return found
 }
 
-/** An epic's children, closed ones included, without blocking the event loop. */
+/** Every issue, closed ones included, each with its parent, without blocking the event loop. */
+export async function listBeadsIssuesAsync(directory: string): Promise<BeadsIssue[]> {
+  const issues = listed(await runBeadsRead(directory, ['list', '--all', '--limit', '0', '--json']))
+  // `list` only counts dependencies, and a parent link is one of them.
+  const linked = await showAll(directory, issues.filter((issue) => Number(issue.dependency_count) > 0).map((issue) => issue.id))
+  const parents = new Map(linked.map((issue) => [issue.id, issue.parent]))
+  return issues.map((issue) => {
+    const parent = parents.get(issue.id)
+    return typeof parent === 'string' ? { ...issue, parent } : issue
+  })
+}
+
+interface Linked {
+  id: string
+  status?: unknown
+  dependency_type?: unknown
+}
+
+function links(value: unknown): Linked[] {
+  return Array.isArray(value) ? value.filter((item): item is Linked => typeof item?.id === 'string') : []
+}
+
+async function readEpic(directory: string, epic: string): Promise<{ issue: BeadsIssue; children: BeadsIssue[] }> {
+  const issue = await readBeadsIssueAsync(directory, epic)
+  const ids = links(issue.dependents).filter((item) => item.dependency_type === 'parent-child').map((item) => item.id)
+  const children = await showAll(directory, ids.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })))
+  return { issue, children }
+}
+
+/** An epic's direct children, closed ones included, without blocking the event loop. Their dependencies are bare edges. */
 export async function listBeadsChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]> {
-  const data = await runBeadsRead(directory, ['children', epic, '--json', '--readonly', '--sandbox'])
-  if (!Array.isArray(data)) throw new Error('Beads returned an invalid child list.')
-  return data as BeadsIssue[]
+  const { children } = await readEpic(directory, epic)
+  // `show` copies each blocker's title and status into the dependency. An approval compares the children it saw with the
+  // current ones, and a blocker that closes meanwhile must not void it.
+  return children.map((child) => ({
+    ...child,
+    dependencies: links(child.dependencies).map((dep) => ({ issue_id: child.id, depends_on_id: dep.id, type: dep.dependency_type })),
+  }))
 }
 
 /** The epic's ready descendants, without blocking the event loop. */
 export async function listReadyChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]> {
-  const data = await runBeadsRead(directory, ['ready', '--parent', epic, '--json', '--readonly', '--sandbox', '--limit', '0'])
+  const data = await runBeadsRead(directory, ['ready', '--epic', epic, '--json', '--limit', '0'])
   if (!Array.isArray(data)) throw new Error('Beads returned an invalid ready queue.')
   return data as BeadsIssue[]
 }
@@ -252,7 +305,7 @@ export function cachedBeadsShow(show: BeadsClient['show'], ttlMs = 3000, now: ()
 }
 
 export function readBeadsIssue(directory: string, key: string): BeadsIssue {
-  const data = runBeads(directory, ['show', key, '--json', '--readonly', '--sandbox'])
+  const data = runBeads(directory, ['show', key, '--json'])
   const issues = Array.isArray(data) ? data : [data]
   if (issues.length !== 1) throw new Error('Beads did not return exactly one issue.')
   return issues[0] as BeadsIssue
@@ -261,23 +314,23 @@ export function readBeadsIssue(directory: string, key: string): BeadsIssue {
 export const boardBeadsShow = cachedBeadsShow(readBeadsIssue)
 
 export function isBeadsIssueReady(directory: string, key: string): boolean {
-  const issues = runBeads(directory, ['ready', '--json', '--readonly', '--sandbox', '--limit', '0'])
+  const issues = runBeads(directory, ['ready', '--json', '--limit', '0'])
   if (!Array.isArray(issues)) throw new Error('Beads returned an invalid ready queue.')
   return issues.some((issue: { id?: unknown } | null) => issue?.id === key)
 }
 
 export function claimBeadsIssue(directory: string, key: string, sessionID: string): void {
   if (!/^ses_[a-zA-Z0-9_-]+$/.test(sessionID)) throw new Error('Factory needs a valid session ID to claim Beads work.')
-  runBeads(directory, ['update', key, '--claim', '--actor', `factory-${sessionID}`, '--json', '--sandbox'])
+  runBeads(directory, ['update', key, '--claim', '--actor', `factory-${sessionID}`, '--json'])
 }
 
 // Claims an issue for a named Factory actor, such as the epic automation.
 export function claimBeadsIssueAs(directory: string, key: string, actor: string): void {
   if (!/^factory-[a-zA-Z0-9_.-]+$/.test(actor)) throw new Error('Factory claims Beads work only as a factory-<name> actor.')
-  runBeads(directory, ['update', key, '--claim', '--actor', actor, '--json', '--sandbox'])
+  runBeads(directory, ['update', key, '--claim', '--actor', actor, '--json'])
 }
 
-/** The issue's blocking dependencies that are not closed, from a `bd show` read. Parent links and related links do not block. */
+/** The issue's blocking dependencies that are not closed, from a `br show` read. Parent links and related links do not block. */
 export function openBlockers(issue: BeadsIssue): string[] {
   const deps = (issue as { dependencies?: unknown }).dependencies
   if (!Array.isArray(deps)) return []
@@ -287,24 +340,13 @@ export function openBlockers(issue: BeadsIssue): string[] {
     .map((dep) => dep.id)
 }
 
-// Gives a claim back: open and unassigned again, only while the named actor still holds it.
+// Gives a claim back: open and unassigned again, only while the named actor still holds it. `--if-unchanged` refuses the
+// write when anyone changed the issue after this read.
 export function releaseBeadsClaim(directory: string, key: string, actor: string): void {
   if (!/^factory-[a-zA-Z0-9_.-]+$/.test(actor)) throw new Error('Factory releases Beads claims only for a factory-<name> actor.')
-  runBeads(directory, ['update', key, '--status', 'open', '--assignee', '', '--if-assignee', actor, '--json', '--sandbox'])
-}
-
-/** An epic's children, closed ones included. */
-export function listBeadsChildren(directory: string, epic: string): BeadsIssue[] {
-  const data = runBeads(directory, ['children', epic, '--json', '--readonly', '--sandbox'])
-  if (!Array.isArray(data)) throw new Error('Beads returned an invalid child list.')
-  return data as BeadsIssue[]
-}
-
-/** The epic's descendants that are open with no open blocker. */
-export function listReadyChildren(directory: string, epic: string): BeadsIssue[] {
-  const data = runBeads(directory, ['ready', '--parent', epic, '--json', '--readonly', '--sandbox', '--limit', '0'])
-  if (!Array.isArray(data)) throw new Error('Beads returned an invalid ready queue.')
-  return data as BeadsIssue[]
+  const issue = readBeadsIssue(directory, key)
+  if (issue.assignee !== actor) throw new Error(`${actor} no longer holds ${key}; Factory left its claim alone.`)
+  runBeads(directory, ['update', key, '--status', 'open', '--assignee', '', '--if-unchanged', String(issue.updated_at), '--json'])
 }
 
 export interface SwarmPlan {
@@ -320,42 +362,66 @@ export interface SwarmPlan {
   ready_fronts: { wave: number; issues: string[]; titles?: string[] }[] | null
 }
 
-/** `bd swarm validate`: cycles, orphans, and the waves of parallel work in an epic. */
-export function validateSwarm(directory: string, epic: string): SwarmPlan {
-  return swarmPlan(runBeads(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']))
+/** The waves that can run in parallel, from each open issue's blockers among them, and the issues left in a cycle. */
+export function dependencyWaves(blockers: Map<string, string[]>): { fronts: NonNullable<SwarmPlan['ready_fronts']>; cycle: string[] } {
+  const waiting = new Map(blockers)
+  const fronts: NonNullable<SwarmPlan['ready_fronts']> = []
+  while (waiting.size) {
+    const issues = [...waiting].filter(([, deps]) => !deps.some((id) => waiting.has(id))).map(([id]) => id)
+    if (!issues.length) break
+    for (const id of issues) waiting.delete(id)
+    fronts.push({ wave: fronts.length, issues })
+  }
+  return { fronts, cycle: [...waiting.keys()] }
 }
 
-/** `bd swarm validate` without blocking the event loop: it can take seconds on a busy store. */
+/** The waves of parallel work in an epic, its dependency cycles, and blockers outside it. `br` has no command for this. */
 export async function validateSwarmAsync(directory: string, epic: string): Promise<SwarmPlan> {
-  return swarmPlan(await runBeadsRead(directory, ['swarm', 'validate', epic, '--json', '--readonly', '--sandbox']))
-}
-
-function swarmPlan(data: unknown): SwarmPlan {
-  if (!data || typeof data !== 'object' || !('swarmable' in data)) throw new Error('Beads returned an invalid swarm plan.')
-  return data as SwarmPlan
+  const { issue, children } = await readEpic(directory, epic)
+  const inside = new Set(children.map((child) => child.id))
+  const open = children.filter((child) => child.status !== 'closed')
+  const blockers = new Map(open.map((child) => [child.id, openBlockers(child)]))
+  const { fronts, cycle } = dependencyWaves(blockers)
+  const warnings = [...blockers].flatMap(([id, deps]) => deps.filter((dep) => !inside.has(dep)).map((dep) => `${id} depends on ${dep} (outside epic)`))
+  return {
+    epic_id: epic, ...(issue.title === undefined ? {} : { epic_title: issue.title }), swarmable: !cycle.length,
+    errors: cycle.length ? [`dependencies form a cycle: ${cycle.join(', ')}`] : null, warnings: warnings.length ? warnings : null,
+    total_issues: children.length, closed_issues: children.length - open.length,
+    max_parallelism: Math.max(0, ...fronts.map((front) => front.issues.length)), ready_fronts: fronts,
+  }
 }
 
 export function addBeadsLabel(directory: string, key: string, label: string): void {
-  runBeads(directory, ['label', 'add', key, label, '--json', '--sandbox'])
+  runBeads(directory, ['label', 'add', key, label, '--json'])
 }
 
 export function removeBeadsLabel(directory: string, key: string, label: string): void {
-  runBeads(directory, ['label', 'remove', key, label, '--json', '--sandbox'])
+  runBeads(directory, ['label', 'remove', key, label, '--json'])
 }
 
-// Beads lets only the assignee close a claimed issue. When Factory holds the claim, close as that claim's actor;
-// a claim by anyone else is never overridden.
+/** The names `br` may have recorded for the person at this computer. */
+function ownNames(directory: string): string[] {
+  const git = spawnSync('git', ['config', 'user.name'], { cwd: directory, encoding: 'utf8', timeout: 10000, windowsHide: true })
+  return [process.env.BEADS_ACTOR, process.env.USER, process.env.USERNAME, git.stdout?.trim()].filter((name): name is string => Boolean(name))
+}
+
+// `br` lets anyone close a claimed issue, so Factory checks the claim itself. When Factory holds it, close as that
+// claim's actor. A claim by anyone but the person running Factory is never overridden.
 export function closeBeadsIssue(directory: string, key: string, reason: string): void {
-  const assignee = readBeadsIssue(directory, key).assignee
-  const actor = typeof assignee === 'string' && /^factory-[a-zA-Z0-9_.-]+$/.test(assignee) ? ['--actor', assignee] : []
-  runBeads(directory, ['close', key, '--reason', reason, ...actor, '--json', '--sandbox'])
+  const { assignee, status } = readBeadsIssue(directory, key)
+  // `br close` fails on a closed issue, and callers retry a close that may already have happened.
+  if (status === 'closed') return
+  const held = typeof assignee === 'string' && assignee !== ''
+  const factory = held && /^factory-[a-zA-Z0-9_.-]+$/.test(assignee)
+  if (held && !factory && !ownNames(directory).includes(assignee)) throw new Error(`${BEADS_FAILED} (${key} is claimed by ${assignee})`)
+  runBeads(directory, ['close', key, '--reason', reason, ...(factory ? ['--actor', assignee] : []), '--json'])
 }
 
 // Reopens a closed issue as the actor that claimed it, as closing does.
 export function reopenBeadsIssue(directory: string, key: string, reason: string): void {
   const assignee = readBeadsIssue(directory, key).assignee
   const actor = typeof assignee === 'string' && /^factory-[a-zA-Z0-9_.-]+$/.test(assignee) ? ['--actor', assignee] : []
-  runBeads(directory, ['reopen', key, '--reason', reason, ...actor, '--json', '--sandbox'])
+  runBeads(directory, ['reopen', key, '--reason', reason, ...actor, '--json'])
 }
 
 export interface NewChild {
@@ -368,7 +434,7 @@ export interface NewChild {
 
 /** Creates a task under a parent issue and returns its id. */
 export function createBeadsChild(directory: string, { parent, title, description, priority = 2 }: NewChild): string {
-  const created = runBeads(directory, ['create', '--title', title, '--parent', parent, '--type', 'task', '--priority', String(priority), '--description', description, '--json', '--sandbox'])
+  const created = runBeads(directory, ['create', '--title', title, '--parent', parent, '--type', 'task', '--priority', String(priority), '--description', description, '--json'])
   const id = created && typeof created === 'object' && 'id' in created ? created.id : undefined
   if (!isIssueID(id)) throw new Error('Beads did not return the new issue id.')
   return id

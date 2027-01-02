@@ -224,7 +224,7 @@ A Unix socket needs no free port, honors file mode, works through a private netw
 | Holdout tests (`of-82v.3`) | A path outside the worktree, for example `~/.factory/holdout/<repo>` or a path in `factory.json` | Nothing under `$HOME` is mounted except the named paths, and the holdout path is never one of them. `integrate` runs the holdout on the host (or in a second sandbox with the holdout bound read-only and the worktree read-only) |
 | Console API token and approver credentials (`of-jvw.6`) | A file under `~/.factory` or `~/.config` that the API and `factory approve` read | Same: not bound, so not visible. The approval path also needs no secret from the agent, because the channel has no approve endpoint |
 | `gh` auth | `~/.config/gh`, or `GH_TOKEN` | Hidden by the empty home and already scrubbed from the environment. Shipping runs in Factory's own process, outside the sandbox |
-| Beads data (`.beads/`) | In the worktree | It sits in the worktree, so it is not hidden. The agent does not need `bd`, and the channel has no Beads endpoint. A tracked `.beads/` is in the checkout either way |
+| Beads data (`.beads/`) | In the worktree | It sits in the worktree, so it is not hidden. The agent does not need `br`, and the channel has no Beads endpoint. A tracked `.beads/` is in the checkout either way |
 
 A rule in `doctor`: warn when a configured holdout path is inside the worktree or inside a path the sandbox binds, since the sandbox cannot hide that. Without a sandbox (`none`), a holdout is not secret, and `of-82v.3` says so.
 

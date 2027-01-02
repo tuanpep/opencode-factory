@@ -367,7 +367,7 @@ export interface Blocker {
   status: string
 }
 
-/** Open issues that block this one through a Beads `blocks` dependency, as `bd show --json` lists them. */
+/** Open issues that block this one through a Beads `blocks` dependency, as `br show --json` lists them. */
 export function openBlockers(issue: BeadsIssue | undefined): Blocker[] {
   const deps: unknown[] = Array.isArray(issue?.dependencies) ? issue.dependencies : []
   const blockers: Blocker[] = []
@@ -385,7 +385,7 @@ export function openBlockers(issue: BeadsIssue | undefined): Blocker[] {
 }
 
 export const describeBlockers = (issue: string, blockers: Blocker[]): string =>
-  `${issue} is blocked by ${blockers.map((blocker) => `${blocker.id} (${blocker.status}${blocker.title ? `: ${blocker.title}` : ''})`).join(', ')}. Finish ${blockers.length === 1 ? 'it' : 'them'} first, or remove the dependency with bd dep remove ${issue} ${blockers[0]?.id ?? '<blocker>'}.`
+  `${issue} is blocked by ${blockers.map((blocker) => `${blocker.id} (${blocker.status}${blocker.title ? `: ${blocker.title}` : ''})`).join(', ')}. Finish ${blockers.length === 1 ? 'it' : 'them'} first, or remove the dependency with br dep remove ${issue} ${blockers[0]?.id ?? '<blocker>'}.`
 
 /** A missing program: the shell's exit 127, or a spawn that found no executable. */
 export const commandNotFound = (result: { exit: number | null; error?: string | undefined }): boolean =>

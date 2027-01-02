@@ -11,11 +11,11 @@ export declare function takeOverStaleLock(path: string): void;
 export declare function withBeadsLock<T>(directory: string, fn: () => T, { timeoutMs }?: {
     timeoutMs?: number;
 }): T;
-/** The oldest `bd` this package is tested against: Factory's close on `done` follows 1.3's close-by-assignee rule. */
-export declare const MIN_BEADS_VERSION = "1.3.0";
-/** A warning when `bd --version` output names an untested or missing Beads version, else undefined. */
+/** The oldest beads_rust (`br`) this package is tested against: releasing a claim needs `update --if-unchanged`. */
+export declare const MIN_BEADS_VERSION = "0.7.6";
+/** A warning when `br --version` output names an untested or missing beads_rust version, else undefined. */
 export declare function beadsVersionWarning(output: string | undefined): string | undefined;
-/** Runs `bd --version` and returns its output, or undefined when bd is missing or fails. */
+/** Runs `br --version` and returns its output, or undefined when br is missing or fails. */
 export declare function readBeadsVersion(directory: string): string | undefined;
 interface BeadsFailure {
     error?: (Error & {
@@ -25,24 +25,20 @@ interface BeadsFailure {
     }) | null | undefined;
     status?: number | null;
     signal?: unknown;
+    stdout?: string | Buffer;
     stderr?: string | Buffer;
 }
-/** Why a `bd` call failed, in one line: a timeout, a missing program, or the first lines of its stderr. */
-export declare function beadsFailureCause(args: string[], { error, status, signal, stderr }: BeadsFailure, timeoutMs?: number): string;
+/** Why a `br` call failed, in one line: a timeout, a missing program, or the first lines of its error. */
+export declare function beadsFailureCause(args: string[], { error, status, signal, stdout, stderr }: BeadsFailure, timeoutMs?: number): string;
 export declare function runBeads(directory: string, args: string[]): unknown;
 export declare function runBeadsRead(directory: string, args: string[]): Promise<unknown>;
 /** `show` without blocking the event loop. */
 export declare function readBeadsIssueAsync(directory: string, key: string): Promise<BeadsIssue>;
-/**
- * Many issues in as few `bd list --id` calls as possible, without blocking the event loop. Beads' embedded store
- * answers one process at a time, so a call per board card queues them all, and `bd show` loads dependencies and
- * comments (about a third of a second an issue) where `list` returns id, title, status, and labels at once.
- * An unknown ID is left out of the map.
- */
+/** Many issues in as few `br list --id` calls as possible. An unknown ID is left out of the map. */
 export declare function readBeadsIssuesAsync(directory: string, keys: string[]): Promise<Map<string, BeadsIssue>>;
-/** Every issue, closed ones included, in one read without blocking the event loop. */
+/** Every issue, closed ones included, each with its parent, without blocking the event loop. */
 export declare function listBeadsIssuesAsync(directory: string): Promise<BeadsIssue[]>;
-/** An epic's children, closed ones included, without blocking the event loop. */
+/** An epic's direct children, closed ones included, without blocking the event loop. Their dependencies are bare edges. */
 export declare function listBeadsChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]>;
 /** The epic's ready descendants, without blocking the event loop. */
 export declare function listReadyChildrenAsync(directory: string, epic: string): Promise<BeadsIssue[]>;
@@ -53,13 +49,9 @@ export declare const boardBeadsShow: (directory: string, key: string) => MaybePr
 export declare function isBeadsIssueReady(directory: string, key: string): boolean;
 export declare function claimBeadsIssue(directory: string, key: string, sessionID: string): void;
 export declare function claimBeadsIssueAs(directory: string, key: string, actor: string): void;
-/** The issue's blocking dependencies that are not closed, from a `bd show` read. Parent links and related links do not block. */
+/** The issue's blocking dependencies that are not closed, from a `br show` read. Parent links and related links do not block. */
 export declare function openBlockers(issue: BeadsIssue): string[];
 export declare function releaseBeadsClaim(directory: string, key: string, actor: string): void;
-/** An epic's children, closed ones included. */
-export declare function listBeadsChildren(directory: string, epic: string): BeadsIssue[];
-/** The epic's descendants that are open with no open blocker. */
-export declare function listReadyChildren(directory: string, epic: string): BeadsIssue[];
 export interface SwarmPlan {
     epic_id: string;
     epic_title?: string;
@@ -76,9 +68,12 @@ export interface SwarmPlan {
         titles?: string[];
     }[] | null;
 }
-/** `bd swarm validate`: cycles, orphans, and the waves of parallel work in an epic. */
-export declare function validateSwarm(directory: string, epic: string): SwarmPlan;
-/** `bd swarm validate` without blocking the event loop: it can take seconds on a busy store. */
+/** The waves that can run in parallel, from each open issue's blockers among them, and the issues left in a cycle. */
+export declare function dependencyWaves(blockers: Map<string, string[]>): {
+    fronts: NonNullable<SwarmPlan['ready_fronts']>;
+    cycle: string[];
+};
+/** The waves of parallel work in an epic, its dependency cycles, and blockers outside it. `br` has no command for this. */
 export declare function validateSwarmAsync(directory: string, epic: string): Promise<SwarmPlan>;
 export declare function addBeadsLabel(directory: string, key: string, label: string): void;
 export declare function removeBeadsLabel(directory: string, key: string, label: string): void;

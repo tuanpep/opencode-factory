@@ -29,7 +29,7 @@ test('factory epic routing describes config approval and the holds that still ap
 test('factory.md stays small and names the skill that holds each on-demand part', () => {
   const factory = agentText('opencode-workflow', 'factory')
   assert.ok(factory.length + read('opencode-workflow/WORKFLOW.md').length < 10_400, 'about 2,600 tokens on every call; move detail to a skill')
-  for (const [id, marker] of [['factory-board', /factory_record_review_verdict[\s\S]*bd update <id> --claim/], ['factory-epic', /action: plan[\s\S]*Linear MCP[\s\S]*over9/], ['factory-dispatch', /starts with none of this conversation[\s\S]*## Review rounds[\s\S]*## Results/]]) {
+  for (const [id, marker] of [['factory-board', /factory_record_review_verdict[\s\S]*br update <id> --claim/], ['factory-epic', /action: plan[\s\S]*Linear MCP[\s\S]*over9/], ['factory-dispatch', /starts with none of this conversation[\s\S]*## Review rounds[\s\S]*## Results/]]) {
     assert.ok(factory.includes(`\`${id}\``), id)
     const text = read(`opencode-workflow/skills/${id}/SKILL.md`)
     assert.match(frontmatter(text), /^disable-model-invocation: true$/m)
@@ -289,7 +289,7 @@ test('each factory-run phase agent allows only what its phase needs', () => {
   expect('factory-run-review', [
     ['edit', 'src/cart.ts', 'deny'], ['edit', '.git/factory/approvals.json', 'deny'], ['shell', 'npm test', 'deny'], ['shell', 'git diff --stat', 'allow'], ['shell', 'git diff --output=x', 'deny'],
     ['factory_record_review_verdict', 'review:approve', 'allow'], ['factory_report_outcome', 'review:replan', 'allow'], ['factory_report_outcome', 'building:review', 'deny'],
-    ['skill', 'thermos', 'deny'], ['shell', 'bd show app-a1 --json', 'deny'],
+    ['skill', 'thermos', 'deny'], ['shell', 'br show app-a1 --json', 'deny'],
   ])
   for (const agent of ['factory-run-planning', 'factory-run-building', 'factory-run-review']) expect(agent, [
     ['read', 'openspec/changes/add-cart/specs/cart/spec.md', 'allow'],

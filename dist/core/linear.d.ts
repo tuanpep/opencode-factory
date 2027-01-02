@@ -1,4 +1,4 @@
-import type { NewChild, SwarmPlan } from './beads.ts';
+import { type NewChild, type SwarmPlan } from './beads.ts';
 import { type BeadsIssue } from './types.ts';
 export interface LinearConfig {
     /** The project's UUID or the ID at the end of its URL. */

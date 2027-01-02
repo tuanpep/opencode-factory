@@ -1,7 +1,7 @@
 import { claimBeadsIssueAs, createBeadsChild, listBeadsChildrenAsync, listBeadsIssuesAsync, listReadyChildrenAsync, readBeadsIssueAsync, readBeadsIssuesAsync, realBeads, reopenBeadsIssue, validateSwarmAsync } from './beads.js';
 import { readFactoryConfig } from './config.js';
 import { createLinear } from './linear.js';
-// Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
+// Reads spawn `br` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
 const beads = {
     ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, list: listBeadsIssuesAsync, create: createBeadsChild,
 };

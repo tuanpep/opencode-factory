@@ -44,7 +44,7 @@ test('the retry delay doubles with each transient failure in a row and resets af
 })
 
 test('only a passing cause makes a hold retry itself', () => {
-  assert.equal(isPassingFailure('could not set up its worktree: Beads command failed (bd label exited 1)'), true)
+  assert.equal(isPassingFailure('could not set up its worktree: Beads command failed (br label exited 1)'), true)
   assert.equal(isPassingFailure("fatal: Unable to create '/r/.git/index.lock': File exists."), true)
   assert.equal(isPassingFailure('the setup command failed: npm ERR! network ECONNRESET'), true)
   assert.equal(isPassingFailure('could not set up its worktree: /r-factory/ep.1 already exists; remove it or release the child.'), false)
@@ -225,7 +225,7 @@ test('a hold from a passing failure clears itself and the child lands', async ()
     beads.addLabel = (dir, id, label) => {
       if (label === 'factory:building' && refused < 1) {
         refused++
-        throw new Error('Beads command failed (bd label exited 1: database is locked)')
+        throw new Error('Beads command failed (br label exited 1: database is locked)')
       }
       return addLabel(dir, id, label)
     }

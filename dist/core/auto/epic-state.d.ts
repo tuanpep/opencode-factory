@@ -211,7 +211,7 @@ export interface Blocker {
     title: string;
     status: string;
 }
-/** Open issues that block this one through a Beads `blocks` dependency, as `bd show --json` lists them. */
+/** Open issues that block this one through a Beads `blocks` dependency, as `br show --json` lists them. */
 export declare function openBlockers(issue: BeadsIssue | undefined): Blocker[];
 export declare const describeBlockers: (issue: string, blockers: Blocker[]) => string;
 /** A missing program: the shell's exit 127, or a spawn that found no executable. */

@@ -69,7 +69,7 @@ jobs:
     timeout-minutes: 15
     env:
       OPENCODE_VERSION: 2.6.4
-      BEADS_VERSION: 1.3.4
+      BEADS_VERSION: 0.7.6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -77,22 +77,17 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      # @beads/bd downloads its Go binary in a postinstall script, but the script skips the download when CI is set,
-      # and newer npm skips install scripts that allowScripts does not cover. Either leaves bin/bd missing, so rerun
-      # the package's postinstall with CI unset, a few times in case the download fails.
-      - run: npm install -g --allow-scripts=@beads/bd "@opencode/cli@${OPENCODE_VERSION}" "@beads/bd@${BEADS_VERSION}"
-      - name: Ensure the Beads binary is installed
+      - run: npm install -g "@opencode/cli@${OPENCODE_VERSION}"
+      - name: Install beads_rust (br)
         run: |
-          bd_pkg="$(npm root -g)/@beads/bd"
-          for attempt in 1 2 3; do
-            if [ -x "$bd_pkg/bin/bd" ]; then
-              exit 0
-            fi
-            echo "bd binary missing at $bd_pkg/bin/bd; running postinstall (attempt $attempt)"
-            (cd "$bd_pkg" && env -u CI node scripts/postinstall.js) || sleep $((attempt * 5))
-          done
-          test -x "$bd_pkg/bin/bd"
-      - run: opencode --version && bd --version
+          file="br-${BEADS_VERSION}-linux_amd64.tar.gz"
+          base="https://github.com/Dicklesworthstone/beads_rust/releases/download/v${BEADS_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O "$base/$file" -O "$base/$file.sha256"
+          sha256sum -c "$file.sha256"
+          mkdir -p br-bin && tar -xzf "$file" -C br-bin br
+          echo "$RUNNER_TEMP/br-bin" >> "$GITHUB_PATH"
+      - run: opencode --version && br --version
       - run: node --test scripts/opencode-smoke.test.mjs
         env:
           FACTORY_TEST_OPENCODE: '1'
@@ -105,7 +100,7 @@ jobs:
     timeout-minutes: 20
     env:
       OPENCODE_VERSION: 2.6.4
-      BEADS_VERSION: 1.3.4
+      BEADS_VERSION: 0.7.6
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -123,17 +118,16 @@ jobs:
           if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
-      - run: npm install -g --allow-scripts=@beads/bd "@opencode/cli@${OPENCODE_VERSION}" "@beads/bd@${BEADS_VERSION}"
-      - name: Ensure the Beads binary is installed
+      - run: npm install -g "@opencode/cli@${OPENCODE_VERSION}"
+      - name: Install beads_rust (br)
         run: |
-          bd_pkg="$(npm root -g)/@beads/bd"
-          for attempt in 1 2 3; do
-            if [ -x "$bd_pkg/bin/bd" ]; then
-              exit 0
-            fi
-            (cd "$bd_pkg" && env -u CI node scripts/postinstall.js) || sleep $((attempt * 5))
-          done
-          test -x "$bd_pkg/bin/bd"
+          file="br-${BEADS_VERSION}-linux_amd64.tar.gz"
+          base="https://github.com/Dicklesworthstone/beads_rust/releases/download/v${BEADS_VERSION}"
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 -O "$base/$file" -O "$base/$file.sha256"
+          sha256sum -c "$file.sha256"
+          mkdir -p br-bin && tar -xzf "$file" -C br-bin br
+          echo "$RUNNER_TEMP/br-bin" >> "$GITHUB_PATH"
       - name: Report the sandbox probe
         run: node scripts/check-host.mjs || true
       - name: Sandbox tests under real bwrap

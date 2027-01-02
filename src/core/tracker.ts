@@ -5,7 +5,7 @@ import { createLinear, type LinearTracker } from './linear.ts'
 
 type Tracker = Required<Omit<AutoBeads, 'shipped'>> & Pick<AutoBeads, 'shipped'>
 
-// Reads spawn `bd` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
+// Reads spawn `br` asynchronously, so the scheduler (and the Console) keep serving running agents meanwhile.
 const beads: Tracker = {
   ...realBeads, show: readBeadsIssueAsync, children: listBeadsChildrenAsync, ready: listReadyChildrenAsync, claimAs: claimBeadsIssueAs, swarm: validateSwarmAsync, reopen: reopenBeadsIssue, showMany: readBeadsIssuesAsync, list: listBeadsIssuesAsync, create: createBeadsChild,
 }

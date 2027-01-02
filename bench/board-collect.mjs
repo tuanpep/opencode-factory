@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Measures collectBoard with a simulated slow Beads show (models bd subprocess cost).
+// Measures collectBoard with a simulated slow Beads show (models br subprocess cost).
 // Usage: node bench/board-collect.mjs [--issues n] [--delay-ms n] [--json]
 import { performance } from 'node:perf_hooks'
 import { collectBoard } from '../dist/core/daemon.js'

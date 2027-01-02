@@ -36,7 +36,7 @@ export interface IntakeOverrides {
     getIssue?: BeadsClient['show'];
     isReady?: BeadsClient['isReady'];
     claim?: BeadsClient['claim'];
-    /** Gives the claim back (default: bd update --status open with no assignee, only while Factory still holds it). */
+    /** Gives the claim back (default: br update --status open with no assignee, only while Factory still holds it). */
     release?: (directory: string, key: string, actor: string) => void | Promise<void>;
     addLabel?: BeadsClient['addLabel'];
     appendEvent?: AppendEvent;

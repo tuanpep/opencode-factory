@@ -197,7 +197,7 @@ export interface OpenEpic {
   stopped: boolean
 }
 
-/** Open Beads epics, with child counts and whether Factory has started them. Uses one `bd list` read. */
+/** Open Beads epics, with child counts and whether Factory has started them. Uses one `list` read of the tracker. */
 export async function collectOpenEpics(directory: string, deps: MonitorDeps = {}): Promise<OpenEpic[]> {
   const beads = deps.beads ?? realAutoBeads
   if (!beads.list) throw new Error('Beads list is unavailable.')
@@ -422,14 +422,14 @@ function safe<T>(fn: () => T, fallback: T): T {
   }
 }
 
-// Beads reads spawn `bd`, which is slow and blocks the server; pages and live refreshes share answers for a few
+// Beads reads spawn `br`; pages and live refreshes share answers for a few
 // seconds. Any write clears the cache.
 export function cachedBeads(base: AutoBeads, ttlMs = 3000, now: () => number = Date.now): AutoBeads {
   const cache = new Map<string, { at: number; value: unknown }>()
   const read = <A extends unknown[], R>(name: string, fn: (...args: A) => R) => (...args: A): R => {
     const key = `${name}\0${args.slice(1).join('\0')}`
     const hit = cache.get(key)
-    // A read still in flight is shared, however long Beads takes, so a slow store does not pile up `bd` processes.
+    // A read still in flight is shared, however long Beads takes, so a slow store does not pile up `br` processes.
     // An answer is kept for ttlMs after it arrives.
     if (hit && (hit.value instanceof Promise || now() - hit.at < ttlMs)) return hit.value as R
     const value = fn(...args)

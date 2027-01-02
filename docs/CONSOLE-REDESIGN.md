@@ -163,11 +163,11 @@ The plan lives in the local Beads database (prefix `of`, kept out of git), label
 Run order: `of-6qt` and `of-5us` together, then `of-adw`, then `of-q3v` and `of-dko` together, then `of-s5g`. The epic-level links matter: `factory auto` closes a child when it lands on `factory/<epic>`, not on `main`, so a later epic must wait for the earlier epic's pull request to merge. Two children change the lockfile (`of-6qt.5`, `of-s5g.1`), a guarded path, so expect a hold for a person there.
 
 ```bash
-bd ready
+br ready
 ```
 
 ```bash
-bd swarm validate of-6qt
+factory auto-plan of-6qt
 ```
 
 ## Decisions for the owner

@@ -324,8 +324,8 @@ test('the board reads every card in one Beads call and shares a slow read instea
     assert.deepEqual(board.columns.building.map((card) => card.id), ['app-1', 'app-2'])
     assert.deepEqual(board.problems, [{ id: 'app-gone', error: 'Beads has no issue app-gone.' }])
 
-    const busy = await collectBoard(directory, { showMany: async () => { throw new Error('Beads command failed. (bd list timed out after 120s)') }, events, runs: [] })
-    assert.deepEqual(busy.problems, [{ id: 'beads', error: 'Beads command failed. (bd list timed out after 120s)' }], 'a failed store read is one problem, not one per card')
+    const busy = await collectBoard(directory, { showMany: async () => { throw new Error('Beads command failed. (br list timed out after 120s)') }, events, runs: [] })
+    assert.deepEqual(busy.problems, [{ id: 'beads', error: 'Beads command failed. (br list timed out after 120s)' }], 'a failed store read is one problem, not one per card')
 
     let clock = 0
     let started = 0

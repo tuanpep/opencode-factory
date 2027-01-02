@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **Breaking:** Factory uses [beads_rust](https://github.com/Dicklesworthstone/beads_rust) (`br` 0.7.6 or later) for local issues instead of the Dolt-based `bd`, which it no longer calls. To move a project: run `bd export -o issues.jsonl`, move the old `.beads/` away, run `br init --prefix <prefix>`, copy the export to `.beads/issues.jsonl`, and run `br sync --import-only`. `bd` gives comments UUIDs and `br` needs integers, so if the export has comments, number each comment `id` first. Commit or ignore `.beads/`. Factory's own writes do not touch the exported `issues.jsonl`; run `br sync --flush-only` before committing it.
 - The benchmark grader reads reviewer tool output recorded as a list of text parts, so a completed review is no longer reported missing.
 
 - The `factory` command starts about 20 ms sooner on Node releases with a compile cache. Rerun `npm link` if you linked it from a clone.

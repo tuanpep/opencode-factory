@@ -90,7 +90,7 @@ Ranked by risk removed per unit of work. Sizes as in the profile backlog: S, M, 
 
 ## Beads issues
 
-Filed 2026-12-20. `of-m4d` (land the uncommitted working tree) blocks every epic. Run `bd ready` for what can start.
+Filed 2026-12-20. `of-m4d` (land the uncommitted working tree) blocks every epic. Run `br ready` for what can start.
 
 | Epic | Children | Proposal items |
 |---|---|---|

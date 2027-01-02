@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
-import type { NewChild, SwarmPlan } from './beads.ts'
+import { dependencyWaves, type NewChild, type SwarmPlan } from './beads.ts'
 import { writeJsonAtomic } from './json.ts'
 import { factoryStatePath } from './state.ts'
 import { errorMessage, isRecord, type BeadsIssue } from './types.ts'
@@ -322,18 +322,11 @@ export function createLinear({ project }: LinearConfig, deps: LinearDeps = {}) {
     },
     async swarm(directory: string, epic: string): Promise<SwarmPlan> {
       const { children, left } = await plan(directory, epic)
-      const waiting = new Map(children.filter((issue) => issue.status !== 'closed').map((issue) => [issue.id, openDeps(issue)]))
-      const total = waiting.size
-      const fronts: NonNullable<SwarmPlan['ready_fronts']> = []
-      while (waiting.size) {
-        const issues = [...waiting].filter(([, deps]) => !deps.some((id) => waiting.has(id))).map(([id]) => id)
-        if (!issues.length) break
-        for (const id of issues) waiting.delete(id)
-        fronts.push({ wave: fronts.length, issues })
-      }
+      const open = children.filter((issue) => issue.status !== 'closed')
+      const { fronts, cycle } = dependencyWaves(new Map(open.map((issue) => [issue.id, openDeps(issue)])))
       return {
-        epic_id: epic, swarmable: waiting.size === 0, errors: waiting.size ? [`blocking relations form a cycle: ${[...waiting.keys()].join(', ')}`] : null, warnings: left.length ? left : null,
-        total_issues: children.length, closed_issues: children.length - total, max_parallelism: Math.max(0, ...fronts.map((front) => front.issues.length)), ready_fronts: fronts,
+        epic_id: epic, swarmable: !cycle.length, errors: cycle.length ? [`blocking relations form a cycle: ${cycle.join(', ')}`] : null, warnings: left.length ? left : null,
+        total_issues: children.length, closed_issues: children.length - open.length, max_parallelism: Math.max(0, ...fronts.map((front) => front.issues.length)), ready_fronts: fronts,
       }
     },
     /** The project's milestones in order, then its issues. Only issues that count as planned work name their milestone. */

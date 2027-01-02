@@ -111,7 +111,7 @@ export function inspectHost({ version, config = {}, beadsVersion, installedWorkf
       )
     }
   }
-  // Beads is optional for OpenCode-only use, so a missing bd is reported by run() as a note, not a finding.
+  // Beads is optional for OpenCode-only use, so a missing br is reported by run() as a note, not a finding.
   if (beadsVersion !== undefined) {
     const warning = beadsVersionWarning(beadsVersion)
     if (warning) findings.push(warning)

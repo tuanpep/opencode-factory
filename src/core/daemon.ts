@@ -60,7 +60,7 @@ function groupByIssue<T>(items: T[], issueOf: (item: T) => string | undefined): 
 export async function collectBoard(directory: string, { show, showMany, runScope = 'issue', events = readFactoryEvents(directory), runs = readRuns(directory), nowMs = Date.now() }: CollectOptions = {}): Promise<Board> {
   const eventsByIssue = groupByIssue(events, (event) => event.issue)
   const ids = [...eventsByIssue.keys()]
-  // One `bd show` for every card: Beads answers one process at a time, so a call per card queues them all.
+  // One `br list` read for every card instead of a process per card.
   const bulk = showMany ?? (show ? undefined : trackerFor(directory).showMany)
   let lookup: (id: string) => MaybePromise<BeadsIssue> = (id) => (show ?? boardBeadsShow)(directory, id)
   if (bulk) {

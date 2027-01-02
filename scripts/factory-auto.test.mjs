@@ -347,7 +347,7 @@ test('a released child whose worktree setup failed gets its worktree and phase b
       if (id === 'ep.2' && !beads.db.get(id).refusedOnce) {
         beads.db.get(id).refusedOnce = true
         // Not a passing failure, so Factory does not retry it by itself: a person releases it.
-        throw new Error('bd label refused')
+        throw new Error('br label refused')
       }
       return addLabel(dir, id, label)
     }
@@ -356,7 +356,7 @@ test('a released child whose worktree setup failed gets its worktree and phase b
     await runAuto(directory, 'ep', { beads, config, runPhase, intervalSeconds: 0.05, log: () => {} })
     const held = readAutoState(directory, 'ep').children
     assert.match(held['ep.1'].hold, /could not set up its worktree/)
-    assert.match(held['ep.2'].hold, /could not set up its worktree: bd label refused/)
+    assert.match(held['ep.2'].hold, /could not set up its worktree: br label refused/)
     assert.deepEqual(beads.db.get('ep.2').labels, [], 'the refused label left ep.2 off the board')
 
     await releaseChild(directory, 'ep', 'ep.1', { by: 'tester', beads, resume: false })

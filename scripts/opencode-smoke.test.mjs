@@ -31,8 +31,8 @@ function supported(version) {
 const enabled = process.env.FACTORY_TEST_OPENCODE === '1'
 const version = enabled ? hostVersion() : undefined
 const skip = !enabled ? 'set FACTORY_TEST_OPENCODE=1 to run against a real OpenCode host' : !supported(version) ? 'needs OpenCode 2.4.4 or later on PATH' : false
-const hasBeads = enabled && spawnSync('bd', ['--version'], { encoding: 'utf8', timeout: 15000, shell: process.platform === 'win32' }).status === 0
-const skipBeads = skip || (hasBeads ? false : 'needs Beads (bd) on PATH')
+const hasBeads = enabled && spawnSync('br', ['--version'], { encoding: 'utf8', timeout: 15000, shell: process.platform === 'win32' }).status === 0
+const skipBeads = skip || (hasBeads ? false : 'needs Beads (br) on PATH')
 
 // A temporary home with its own OpenCode config: this plugin, the fake model plugin, and a provider it answers for.
 function isolatedHost(home) {
@@ -125,10 +125,10 @@ test('factory run drives each phase as an OpenCode session whose agent permissio
     }
     const factory = (args, extra) => sh(process.execPath, [join(root, 'dist', 'cli', 'factory.js'), ...args, '--dir', project], extra)
     sh('git', ['init', '-q', '-b', 'main'])
-    sh('bd', ['init', '--non-interactive', '--skip-agents', '--skip-hooks', '-p', 'smk'])
-    const issue = JSON.parse(sh('bd', ['create', 'Cart total ignores discounts', '--json'])).id
+    sh('br', ['init', '--prefix', 'smk'])
+    const issue = JSON.parse(sh('br', ['create', 'Cart total ignores discounts', '--json'])).id
     writeFileSync(join(project, 'factory.json'), JSON.stringify({ runner: 'opencode', phaseTimeoutSeconds: 180, models: { planning: 'smoke/planner' } }, null, 2))
-    sh('git', ['add', 'factory.json'])
+    sh('git', ['add', 'factory.json', '.beads'])
     sh('git', ['commit', '-q', '-m', 'Add factory.json'])
     factory(['intake', issue])
 
@@ -234,10 +234,10 @@ test('factory run under sandbox bwrap: a real OpenCode session reports through t
     }
     const factory = (args, extra) => sh(process.execPath, [join(root, 'dist', 'cli', 'factory.js'), ...args, '--dir', project], extra)
     sh('git', ['init', '-q', '-b', 'main'])
-    sh('bd', ['init', '--non-interactive', '--skip-agents', '--skip-hooks', '-p', 'smk'])
-    const issue = JSON.parse(sh('bd', ['create', 'Cart total ignores discounts', '--json'])).id
+    sh('br', ['init', '--prefix', 'smk'])
+    const issue = JSON.parse(sh('br', ['create', 'Cart total ignores discounts', '--json'])).id
     writeFileSync(join(project, 'factory.json'), JSON.stringify({ runner: 'opencode', sandbox: { mode: 'bwrap', required: true, network: 'full' }, phaseTimeoutSeconds: 180 }, null, 2))
-    sh('git', ['add', 'factory.json'])
+    sh('git', ['add', 'factory.json', '.beads'])
     sh('git', ['commit', '-q', '-m', 'Add factory.json'])
     factory(['intake', issue])
     // The plugin installs its agents and skills into the config on load, and the sandbox binds the config read-only:

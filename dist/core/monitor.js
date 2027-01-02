@@ -112,7 +112,7 @@ export function epicSummaries(directory) {
 const depsOf = (issue) => (Array.isArray(issue.dependencies) ? issue.dependencies : [])
     .filter((dep) => dep?.type === 'blocks' && typeof dep.depends_on_id === 'string')
     .map((dep) => dep.depends_on_id);
-/** Open Beads epics, with child counts and whether Factory has started them. Uses one `bd list` read. */
+/** Open Beads epics, with child counts and whether Factory has started them. Uses one `list` read of the tracker. */
 export async function collectOpenEpics(directory, deps = {}) {
     const beads = deps.beads ?? realAutoBeads;
     if (!beads.list)
@@ -327,14 +327,14 @@ function safe(fn, fallback) {
         return fallback;
     }
 }
-// Beads reads spawn `bd`, which is slow and blocks the server; pages and live refreshes share answers for a few
+// Beads reads spawn `br`; pages and live refreshes share answers for a few
 // seconds. Any write clears the cache.
 export function cachedBeads(base, ttlMs = 3000, now = Date.now) {
     const cache = new Map();
     const read = (name, fn) => (...args) => {
         const key = `${name}\0${args.slice(1).join('\0')}`;
         const hit = cache.get(key);
-        // A read still in flight is shared, however long Beads takes, so a slow store does not pile up `bd` processes.
+        // A read still in flight is shared, however long Beads takes, so a slow store does not pile up `br` processes.
         // An answer is kept for ttlMs after it arrives.
         if (hit && (hit.value instanceof Promise || now() - hit.at < ttlMs))
             return hit.value;

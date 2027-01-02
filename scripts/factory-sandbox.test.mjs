@@ -175,9 +175,9 @@ test('probeBwrap and decideSandbox: ready, missing, blocked, and unsupported', (
 
 // --- runPhase -------------------------------------------------------------------------------------------------------
 
-const FAKE_BD = `#!/usr/bin/env node
+const FAKE_BR = `#!/usr/bin/env node
 const fs = require('fs')
-const file = process.env.FAKE_BD_DB
+const file = process.env.FAKE_BR_DB
 const db = JSON.parse(fs.readFileSync(file, 'utf8'))
 const [cmd, ...rest] = process.argv.slice(2)
 const args = rest.filter((arg) => !arg.startsWith('--'))
@@ -185,7 +185,7 @@ const flag = (name) => { const i = rest.indexOf(name); return i < 0 ? undefined 
 const save = () => fs.writeFileSync(file, JSON.stringify(db))
 const out = (value) => fs.writeSync(1, JSON.stringify(value))
 const get = (id) => { const issue = db.find((item) => item.id === id); if (!issue) { process.stderr.write('no issue'); process.exit(1) } return issue }
-if (cmd === 'list') { const ids = (flag('--id') || '').split(','); out(db.filter((item) => ids.includes(item.id))) }
+if (cmd === 'list') { const ids = rest.filter((_, i) => rest[i - 1] === '--id'); out({ issues: db.filter((item) => ids.includes(item.id)) }) }
 else if (cmd === 'show') out(get(args[0]))
 else if (cmd === 'label') { const [op, id, label] = args; const issue = get(id); issue.labels = (issue.labels || []).filter((item) => item !== label); if (op === 'add') issue.labels.push(label); save(); out(issue) }
 else if (cmd === 'close') { const issue = get(args[0]); issue.status = 'closed'; save(); out(issue) }
@@ -202,17 +202,17 @@ function project(sandbox, runner = { command: [process.execPath, '-e', '0', '{pr
   git('init', '-q')
   git('config', 'user.email', 'factory@example.invalid')
   git('config', 'user.name', 'Factory test')
-  writeFileSync(join(bin, 'bd'), FAKE_BD)
-  chmodSync(join(bin, 'bd'), 0o755)
+  writeFileSync(join(bin, 'br'), FAKE_BR)
+  chmodSync(join(bin, 'br'), 0o755)
   writeFileSync(join(directory, 'factory.json'), JSON.stringify({ test: ['node', '--test', '{test}'], runner, sandbox, phaseTimeoutSeconds: 60 }))
   git('add', '.')
   git('commit', '-qm', 'base')
   const db = join(root, 'beads.json')
   writeFileSync(db, JSON.stringify([{ id: 'app-1', title: 'Issue', status: 'open', labels: ['factory:building'], description: 'x' }]))
   appendFactoryEvent(directory, { at: new Date().toISOString(), issue: 'app-1', session: 'ses_seed', agent: 'person', phase: 'planning', outcome: 'advance', to: 'building', status: 'moved' })
-  const saved = { PATH: process.env.PATH, FAKE_BD_DB: process.env.FAKE_BD_DB }
+  const saved = { PATH: process.env.PATH, FAKE_BR_DB: process.env.FAKE_BR_DB }
   process.env.PATH = `${bin}${delimiter}${process.env.PATH}`
-  process.env.FAKE_BD_DB = db
+  process.env.FAKE_BR_DB = db
   const restore = () => {
     for (const [name, value] of Object.entries(saved)) {
       if (value === undefined) delete process.env[name]

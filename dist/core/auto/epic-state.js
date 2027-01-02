@@ -204,7 +204,7 @@ export function issueGaps(issue) {
     ].filter(Boolean);
 }
 export const isWorkItem = (issue) => issue.issue_type !== 'epic';
-/** Open issues that block this one through a Beads `blocks` dependency, as `bd show --json` lists them. */
+/** Open issues that block this one through a Beads `blocks` dependency, as `br show --json` lists them. */
 export function openBlockers(issue) {
     const deps = Array.isArray(issue?.dependencies) ? issue.dependencies : [];
     const blockers = [];
@@ -224,7 +224,7 @@ export function openBlockers(issue) {
     }
     return blockers;
 }
-export const describeBlockers = (issue, blockers) => `${issue} is blocked by ${blockers.map((blocker) => `${blocker.id} (${blocker.status}${blocker.title ? `: ${blocker.title}` : ''})`).join(', ')}. Finish ${blockers.length === 1 ? 'it' : 'them'} first, or remove the dependency with bd dep remove ${issue} ${blockers[0]?.id ?? '<blocker>'}.`;
+export const describeBlockers = (issue, blockers) => `${issue} is blocked by ${blockers.map((blocker) => `${blocker.id} (${blocker.status}${blocker.title ? `: ${blocker.title}` : ''})`).join(', ')}. Finish ${blockers.length === 1 ? 'it' : 'them'} first, or remove the dependency with br dep remove ${issue} ${blockers[0]?.id ?? '<blocker>'}.`;
 /** A missing program: the shell's exit 127, or a spawn that found no executable. */
 export const commandNotFound = (result) => result.exit === 127 || /\bENOENT\b/.test(result.error ?? '');
 /** Retries a Beads read that may fail for a moment (a busy or locked database), as the scheduler does during a run. */

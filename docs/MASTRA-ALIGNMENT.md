@@ -36,7 +36,7 @@ Waves indicate readiness, not permission to edit shared files concurrently. Seri
 
 ## Verification and rollout
 
-1. Check `bd --sandbox ready --json` and inspect the selected child before claiming it. Factory alone dispatches work. Write a failing behavior check first where practical. Map any explicitly supplied local OpenSpec scenarios to checks; none is required for this epic.
+1. Check `br ready --json` and inspect the selected child before claiming it. Factory alone dispatches work. Write a failing behavior check first where practical. Map any explicitly supplied local OpenSpec scenarios to checks; none is required for this epic.
 2. Use one fixture across CLI, API and Console: exhaust retries, inspect the matching evidence, recover, then re-enter the phase. Confirm that no stale action remains. Repeat with an active run, a pending approval and an Auto-managed child. None should offer a manual retry.
 3. For each child use `npm run check:fast -- scripts/factory-daemon.test.mjs` with the relevant test files. Run the full [project definition of done](PROJECT-PROFILE.md#definition-of-done) once at integration, not per child. Console work also needs `npm run console:check` and browser verification. Host changes need a real OpenCode smoke test.
 4. When the local fixtures are on the implementation branch, run `scripts/factory-shadow.test.mjs` for session isolation and the cart delivery rehearsal in `scripts/factory-e2e.test.mjs` for partial fix, review rework and approval. Report unavailable fixtures as unverified. A simulated review is not proof of live sandbox isolation.

@@ -140,7 +140,7 @@ Run these in your shell. They check the board and record every move; never edit 
 function toolSection(phase: WorkingPhase): string {
   return `## Factory tools
 
-Call these tools; they check the board and record every move. Never edit \`factory:\` labels or run \`bd\` yourself. This session can call only this phase's tools:
+Call these tools; they check the board and record every move. Never edit \`factory:\` labels or run \`br\` yourself. This session can call only this phase's tools:
 
 ${PHASE_TOOLS[phase].map((line) => `- ${line}`).join('\n')}`
 }

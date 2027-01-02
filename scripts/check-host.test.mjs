@@ -56,13 +56,12 @@ test('matches plugin sources the way npm records them', () => {
   assert.equal(pluginAllowed([{ action: 'plugin.use', resource: 'github:tuanpep/opencode-factory', effect: 'deny' }], pluginSource('tuanpep/opencode-factory')), false)
 })
 
-test('flags Beads versions older than the tested minimum and the untested 1.2.0 and 1.2.1', () => {
+test('flags beads_rust versions older than the tested minimum and the old bd', () => {
   const host = { version: '2.5.0', installedWorkflow: 'workflow', installedCode: 'code', installedPure: 'pure', ...assets }
-  assert.deepEqual(inspectHost({ ...host, beadsVersion: 'bd version 1.3.4 (7ef2fd05e)' }), [])
-  assert.deepEqual(inspectHost({ ...host, beadsVersion: 'bd version 1.4.0' }), [])
-  assert.match(inspectHost({ ...host, beadsVersion: 'bd version 0.60.0' }).join('\n'), /older than 1\.3\.0/)
-  assert.match(inspectHost({ ...host, beadsVersion: 'bd version 1.2.1' }).join('\n'), /without release testing/)
-  assert.match(inspectHost({ ...host, beadsVersion: 'bd version 1.2.2' }).join('\n'), /older than 1\.3\.0/)
+  for (const ok of ['br 0.7.6', 'br 0.7.10', 'br 0.8.0', 'br 1.0.0']) assert.deepEqual(inspectHost({ ...host, beadsVersion: `${ok}\n` }), [])
+  assert.match(inspectHost({ ...host, beadsVersion: 'br 0.7.5' }).join('\n'), /older than 0\.7\.6/)
+  assert.match(inspectHost({ ...host, beadsVersion: 'br 0.6.9' }).join('\n'), /older than 0\.7\.6/)
+  assert.match(inspectHost({ ...host, beadsVersion: 'bd version 1.3.4' }).join('\n'), /Cannot read the Beads version/)
   assert.match(inspectHost({ ...host, beadsVersion: 'garbage' }).join('\n'), /Cannot read the Beads version/)
 })
 
