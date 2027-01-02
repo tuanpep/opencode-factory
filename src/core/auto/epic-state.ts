@@ -43,6 +43,10 @@ export interface ChildState {
   releasedHead?: string
   /** The commit that merges without an independent review (`review: "risky"`). */
   reviewSkipped?: string | undefined
+  /** The commit that passed the `verify` command (as JSON), and when. */
+  verified?: { head: string; command: string; at: string } | undefined
+  /** Failed `verify` checks in a row; the building `maxAttempts` bounds them. */
+  verifyFailures?: number | undefined
   /** Before releasedHead: a person allowed its guarded changes. Honoured for the current build only. */
   released?: boolean
   /** A person released an injection-suspect hold; the scheduler does not hold this child for it again. */
@@ -565,6 +569,7 @@ export function applyReleases(rt: Runtime): void {
         if (child.hold) {
           child.holdRetries = 0
           child.mergeAttempts = 0
+          child.verifyFailures = undefined
         }
       }
       clearHold(child)

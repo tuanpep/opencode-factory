@@ -43,6 +43,8 @@ export interface FactoryConfig extends PhaseLimits {
     review?: 'risky' | undefined;
     /** What a phase run inherits from Factory's environment: `scrub` drops credentials, `allowlist` keeps only a base set. `runner.env` names always pass. */
     runEnv: RunEnvPolicy;
+    /** The check `factory auto` runs on an epic child's own commit before it starts a review. Absent means none. */
+    verify?: string[] | undefined;
     /** The check `factory auto` runs on each merged result before it moves the epic branch. */
     integrate?: string[] | undefined;
     /** Tests outside the repository that the building agent never sees; run after `integrate` on each merged result. */

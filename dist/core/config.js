@@ -199,6 +199,7 @@ export function parseFactoryConfig(text, { path = CONFIG_PATH, requireTest = tru
         }).optional(),
         review: orDefault(z.enum(['always', 'risky'], { error: `${path} review must be "always" or "risky".` }), 'always'),
         runEnv: orDefault(z.enum(['scrub', 'allowlist'], { error: `${path} runEnv must be "scrub" or "allowlist".` }), 'scrub'),
+        verify: argv(path, 'verify').optional(),
         integrate: argv(path, 'integrate').optional(),
         holdout: z.object({
             command: argv(path, 'holdout.command'),

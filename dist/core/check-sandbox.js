@@ -44,7 +44,7 @@ export function checkArgv(command, cwd, config, env, hostEnv = process.env) {
     return wrapCommand(args, command);
 }
 /**
- * `run`, with `test`, `integrate`, and `holdout` under bwrap when `config.sandbox` asks for it and `checks` is on, and
+ * `run`, with `test`, `verify`, `integrate`, and `holdout` under bwrap when `config.sandbox` asks for it and `checks` is on, and
  * under `config.limits` (systemd-run or prlimit) when limits are set. The holdout command is the one whose environment
  * has `FACTORY_HOLDOUT`; `setup` is the configured setup argv and is neither sandboxed nor limited.
  * Without a working bwrap it falls back to `run` with one warning, or refuses when `sandbox.required`. Limits that
@@ -69,7 +69,7 @@ export function sandboxedRun(run, config, { probe = probeBwrap, limiterProbe = p
                 return { exit: null, signal: null, timedOut: false, error: decision.refuse, output: decision.refuse };
             if (decision.mode !== 'bwrap') {
                 if (!warned)
-                    warn?.(`factory: sandbox "bwrap" was not used for checks (${decision.reason}); test, integrate, and holdout run on the host.`);
+                    warn?.(`factory: sandbox "bwrap" was not used for checks (${decision.reason}); test, verify, integrate, and holdout run on the host.`);
                 warned = true;
             }
             else {

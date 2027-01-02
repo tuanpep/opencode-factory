@@ -371,6 +371,7 @@ export function applyReleases(rt) {
                 if (child.hold) {
                     child.holdRetries = 0;
                     child.mergeAttempts = 0;
+                    child.verifyFailures = undefined;
                 }
             }
             clearHold(child);

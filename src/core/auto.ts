@@ -164,6 +164,7 @@ export async function previewEpic(directory: string, epic: string, deps: AutoDep
   const head = deps.startAt ?? runGit(directory, ['rev-parse', 'HEAD']).stdout.trim()
   const base = runGit(directory, ['symbolic-ref', '--short', '-q', 'HEAD']).stdout.trim()
   const shipping = config.ship ? shipPromise(config.ship, epicBranch(epic), state?.baseRef ?? (base || 'the current commit')) : 'It never pushes and never touches your current branch.'
+  if (config.verify) lines.push(`Factory runs ${config.verify.join(' ')} before each review. A failure goes back to building.`)
   if (problems.length) lines.push('', 'Cannot start:', ...problems.map((problem) => `  - ${problem}`))
   else if (config.autoApprove) {
     lines.push(

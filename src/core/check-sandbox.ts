@@ -9,7 +9,7 @@ import { checkBwrapArgs, decideSandbox, probeBwrap, sandboxReadOnlyPaths, wrapCo
 import type { CommandOptions, CommandResult } from './stations.ts'
 import { runGit } from './worktree.ts'
 
-// Runs the commands that execute agent-written code (`test`, `integrate`, `holdout`) under bwrap (design: docs/SANDBOX.md,
+// Runs the commands that execute agent-written code (`test`, `verify`, `integrate`, `holdout`) under bwrap (design: docs/SANDBOX.md,
 // issue C). It wraps any `runCommand`, so the merge queue, the ship watch, a single issue's landing, and the repro and
 // fix checks share one rule. `setup` is passed through unchanged: it needs the network and writes dependencies.
 
@@ -63,7 +63,7 @@ export function checkArgv(command: readonly string[], cwd: string, config: Facto
 }
 
 /**
- * `run`, with `test`, `integrate`, and `holdout` under bwrap when `config.sandbox` asks for it and `checks` is on, and
+ * `run`, with `test`, `verify`, `integrate`, and `holdout` under bwrap when `config.sandbox` asks for it and `checks` is on, and
  * under `config.limits` (systemd-run or prlimit) when limits are set. The holdout command is the one whose environment
  * has `FACTORY_HOLDOUT`; `setup` is the configured setup argv and is neither sandboxed nor limited.
  * Without a working bwrap it falls back to `run` with one warning, or refuses when `sandbox.required`. Limits that
@@ -84,7 +84,7 @@ export function sandboxedRun(run: Run, config: FactoryConfig, { probe = probeBwr
       decision ??= decideSandbox(config.sandbox, probe)
       if (decision.refuse) return { exit: null, signal: null, timedOut: false, error: decision.refuse, output: decision.refuse }
       if (decision.mode !== 'bwrap') {
-        if (!warned) warn?.(`factory: sandbox "bwrap" was not used for checks (${decision.reason}); test, integrate, and holdout run on the host.`)
+        if (!warned) warn?.(`factory: sandbox "bwrap" was not used for checks (${decision.reason}); test, verify, integrate, and holdout run on the host.`)
         warned = true
       } else {
         const wrapped = checkArgv(command, options.cwd, config, options.env, hostEnv)

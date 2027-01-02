@@ -16,7 +16,7 @@ export interface CheckSandboxOptions {
 /** The command-line for `cwd`: the bwrap argv, or why it cannot be built. */
 export declare function checkArgv(command: readonly string[], cwd: string, config: FactoryConfig, env: NodeJS.ProcessEnv, hostEnv?: NodeJS.ProcessEnv): string[] | undefined;
 /**
- * `run`, with `test`, `integrate`, and `holdout` under bwrap when `config.sandbox` asks for it and `checks` is on, and
+ * `run`, with `test`, `verify`, `integrate`, and `holdout` under bwrap when `config.sandbox` asks for it and `checks` is on, and
  * under `config.limits` (systemd-run or prlimit) when limits are set. The holdout command is the one whose environment
  * has `FACTORY_HOLDOUT`; `setup` is the configured setup argv and is neither sandboxed nor limited.
  * Without a working bwrap it falls back to `run` with one warning, or refuses when `sandbox.required`. Limits that

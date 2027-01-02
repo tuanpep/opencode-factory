@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- New optional `verify` command in `factory.json`. In `factory auto` and `factory over9`, Factory runs it on each child's commit before a review starts. A failing change goes back to building without using a review, and the reviewer sees which commit passed. Without `verify`, nothing changes. Adding it changes the approved plan, so Factory asks you to approve a running epic again unless `autoApprove` is on.
 - Fixed: `factory auto` and `factory over9` retried a merge without end when the child issue was already closed and its merge or `integrate` check failed. Each retry ran the check again, and a stop signal could be ignored. Factory now tries such a child once per run, then leaves it waiting for you.
 - Shipped agents except `pure` deny `opencode_api`, the permission OpenCode 2.7 adds for scripts that call its own API. Phase agents already denied it.
 - This repository's own checks: `npm test -- <file>` runs only that file (it ran every file, so an unrelated failure could pass as a repro), `integrate` no longer runs the suite twice, and the Windows CI jobs no longer hang on a short temporary path. The weekly benchmark shows as skipped until `BENCH_MODEL` is set, and fails when only the key is missing.
