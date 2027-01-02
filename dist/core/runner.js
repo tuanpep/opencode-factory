@@ -1,9 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { homedir } from 'node:os';
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isIssueID } from './beads.js';
+import { isIssueID, takeOverStaleLock } from './beads.js';
 import { tracker } from './tracker.js';
 import { BOARD, phaseOf } from './board.js';
 import { readFactoryConfig, resolvePhaseLimit } from './config.js';
@@ -22,7 +22,7 @@ import { holdoutReach, resolveHoldoutPath } from './holdout.js';
 import { containerArgs, containerEnvNames, decideContainer, probeContainer, wrapContainer, CONTAINER_CONFIG_HOME } from './container.js';
 import { decideLimits, probeLimiter, wrapLimits } from './limits.js';
 import { bwrapArgs, decideSandbox, prepareRefPaths, probeBwrap, sandboxReadOnlyPaths, seedStore, wrapCommand } from './sandbox.js';
-import { currentBranchRef, describeProblems, findMovedRefs, looseSiblings, ownGitDir, restoreRefs, snapshotRefs } from './refs.js';
+import { currentBranchRef, describeProblems, findMovedRefs, looseSiblings, noteRefMove, ownGitDir, settleMovedRefs, snapshotRefs } from './refs.js';
 import { findTampering, restoreApprovals, snapshotFactoryState } from './tamper.js';
 import { appendFactoryEvent, factoryStatePath, readFactoryEvents, readJsonLinesCached } from './state.js';
 import { sanitizeIssueText } from './untrusted.js';
@@ -200,28 +200,82 @@ function processAlive(pid) {
         return errorCode(error) === 'EPERM';
     }
 }
-// One run per issue at a time, across processes. A lock whose process has gone is taken over.
+/** A lock file without a PID is a claim being written, unless it is older than this: then a crash left it. */
+const LOCK_WRITE_GRACE_MS = 10_000;
+/** True when a lock file's owner is gone. A missing file is not dead: someone released or replaced it. */
+function lockIsDead(path) {
+    try {
+        const pid = Number(readFileSync(path, 'utf8'));
+        if (Number.isInteger(pid) && pid > 0)
+            return !processAlive(pid);
+        return Date.now() - statSync(path).mtimeMs > LOCK_WRITE_GRACE_MS;
+    }
+    catch {
+        return false;
+    }
+}
+function claimFile(path) {
+    try {
+        writeFileSync(path, String(process.pid), { flag: 'wx' });
+        return true;
+    }
+    catch (error) {
+        if (errorCode(error) === 'EEXIST')
+            return false;
+        throw error;
+    }
+}
+/** Removes a claim file only while it is ours. */
+function releaseFile(path) {
+    try {
+        if (readFileSync(path, 'utf8') === String(process.pid))
+            rmSync(path, { force: true });
+    }
+    catch { }
+}
+/**
+ * One run per issue at a time, across processes. A lock whose process has gone is taken over under a recovery guard:
+ * without it, two processes that both saw the dead lock could each remove one, the second removing the first's new lock.
+ * Undefined means another process holds the lock or is taking it over.
+ */
 export function lockIssue(directory, issue) {
     const path = join(runsDirectory(directory), `${issue}.lock`);
+    const guard = `${path}.recovery`;
     mkdirSync(dirname(path), { recursive: true });
     for (let attempt = 0; attempt < 2; attempt++) {
-        try {
-            writeFileSync(path, String(process.pid), { flag: 'wx' });
-            return () => rmSync(path, { force: true });
-        }
-        catch (error) {
-            if (errorCode(error) !== 'EEXIST')
-                throw error;
-            const pid = Number(readFileSync(path, 'utf8'));
-            if (Number.isInteger(pid) && pid > 0 && processAlive(pid))
+        if (claimFile(path))
+            return () => releaseFile(path);
+        if (!lockIsDead(path))
+            return undefined;
+        if (!claimFile(guard)) {
+            // The guard lives for microseconds, so an old one is a crash's leftover: clear it for the next attempt.
+            if (guardIsStale(guard))
+                takeOverStaleLock(guard);
+            if (!claimFile(guard))
                 return undefined;
-            rmSync(path, { force: true });
+        }
+        try {
+            // Judge again: another process may have taken the lock over before we held the guard.
+            if (lockIsDead(path))
+                rmSync(path, { force: true });
+        }
+        finally {
+            releaseFile(guard);
         }
     }
     return undefined;
 }
+function guardIsStale(path) {
+    try {
+        return Date.now() - statSync(path).mtimeMs > LOCK_WRITE_GRACE_MS;
+    }
+    catch {
+        return false;
+    }
+}
 const activePath = (directory, issue) => join(runsDirectory(directory), `${issue}.active.json`);
-export function readActiveRuns(directory) {
+/** Runs in progress. `orphans` adds the ones whose Factory process died and that nobody has recorded yet. */
+export function readActiveRuns(directory, { orphans = false } = {}) {
     let dir;
     try {
         dir = runsDirectory(directory);
@@ -239,7 +293,7 @@ export function readActiveRuns(directory) {
     return names.flatMap((name) => {
         try {
             const run = JSON.parse(readFileSync(join(dir, name), 'utf8'));
-            return processAlive(run.pid) ? [run] : [];
+            return orphans || processAlive(run.pid) ? [run] : [];
         }
         catch {
             return [];
@@ -367,6 +421,8 @@ export function recoverOrphanRuns(directory, { now = () => new Date(), kill = ki
         // Its PID may belong to another program by now: kill only a process that is still this run's runner.
         if (Number.isInteger(active.childPid) && active.childPid > 0 && isRunner(active.childPid, active.id, active.startedAt))
             kill(active.childPid);
+        if (active.branch)
+            noteRefMove(directory, active.branch);
         // Startup and advisory work are not primary attempts, even if Factory dies during them.
         if (active.primaryStartedAt === null) {
             rmSync(claimed, { force: true });
@@ -569,6 +625,8 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     const logPath = join(runs, `${id}.log`);
     const startedAt = now().toISOString();
     let channel;
+    let ownBranch;
+    let refsBefore;
     try {
         // Before any session: a failing check returns the issue to building, and no review is spent on it.
         const checked = single
@@ -623,7 +681,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
         let sandboxArgs;
         let bwrap;
         let wrap;
-        const ownBranch = currentBranchRef(workdir);
+        ownBranch = currentBranchRef(workdir);
+        if (ownBranch)
+            updateActive({ branch: ownBranch });
         let store;
         if (config.sandbox.mode === 'bwrap' && sandbox.mode === 'none')
             appendFileSync(logPath, `factory: sandbox "bwrap" was not used (${sandbox.reason}); this run is not isolated.\n`);
@@ -692,7 +752,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             }
         }
         const before = snapshotFactoryState(directory);
-        const refsBefore = snapshotRefs(directory);
+        refsBefore = snapshotRefs(directory);
         const invocation = {
             prompt, promptFile, issue: issueID, phase, directory: workdir, agent: PHASE_AGENTS[phase], env: runEnv, timeoutSeconds: resolvePhaseLimit(config, phase, 'phaseTimeoutSeconds'), logPath,
             eventsPath: join(runs, `${id}.events.jsonl`), onSession, onSpawn, activity: { path: factoryStatePath(directory, ACTIVITY_FILE(id)), run: id },
@@ -740,8 +800,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
             tampered.push(...advisoryChanges.map(line => `git: ${line}`));
         const refProblems = !paused && refsBefore ? findMovedRefs(directory, refsBefore, { own: ownBranch, excuse: otherRunBranches(directory, id) }) : undefined;
         if (refProblems && (refProblems.moved.length > 0 || refProblems.worktrees.length > 0)) {
-            const failed = restoreRefs(directory, refProblems.moved);
-            tampered.push(...describeProblems(refProblems).map((line) => `git: ${line}${failed.some((ref) => line.startsWith(`${ref} `)) ? ' NOT RESTORED' : ''}`));
+            tampered.push(...settleMovedRefs(directory, refProblems).map((line) => `git: ${line}`));
         }
         const resumeFields = resumes
             ? { workdir, ...(config.models?.building ? { model: config.models.building } : {}), ...(resume ? { resumed: true } : {}) } : {};
@@ -754,7 +813,7 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
                 restoreApprovals(directory, before);
             const reason = paused
                 ? `Unexpected changes during advisory review (${tampered.join(', ')}). The primary review did not start. Git changes were left intact; inspect ${issueID} before retrying.`
-                : `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored, approvals.json was restored, and moved branches were put back; a person must look at ${issueID}.`;
+                : `Factory state changed during the run by something other than Factory (${tampered.join(', ')}). The run's outcome was ignored, approvals.json was restored, and only factory/ branches were put back; a person must look at ${issueID}.`;
             const run = {
                 id, issue: issueID, phase, runner: runner.name, startedAt, endedAt: now().toISOString(), exit: result.exit, timedOut: result.timedOut,
                 error: reason, result: 'tampered', log: logPath, ...resumeFields, ...sandboxFields, ...(result.session ? { session: result.session } : {}), ...(usage ? { usage } : {}),
@@ -799,6 +858,9 @@ export async function runPhase(directory, issueID, { overrides = {}, now = () =>
     }
     finally {
         await channel?.close();
+        // Before the run stops counting as active: another run still going must not blame this branch's commits on someone.
+        if (ownBranch && refsBefore && snapshotRefs(directory)?.refs[ownBranch] !== refsBefore.refs[ownBranch])
+            noteRefMove(directory, ownBranch);
         rmSync(activePath(directory, issueID), { force: true });
         freeSlot?.();
         unlock();
@@ -812,13 +874,13 @@ const safeReal = (path) => {
         return resolve(path);
     }
 };
-// The branches other active runs have checked out: those runs commit to them while this one works.
+// The branches other unfinished runs work on: those runs commit to them while this one works.
 function otherRunBranches(directory, id) {
     const branches = [];
-    for (const run of readActiveRuns(directory)) {
+    for (const run of readActiveRuns(directory, { orphans: true })) {
         if (run.id === id)
             continue;
-        const branch = currentBranchRef(run.workdir);
+        const branch = run.branch ?? currentBranchRef(run.workdir);
         if (branch)
             branches.push(branch);
     }

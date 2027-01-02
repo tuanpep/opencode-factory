@@ -12,11 +12,13 @@ import { factoryStatePath } from './state.ts'
  * run, `findMovedRefs` lists each ref that moved or vanished, other than:
  *
  *  - the run's own branch;
- *  - a branch another active run works on (its workdir's HEAD), which that run commits to;
+ *  - a branch another unfinished run works on, which that run commits to;
  *  - a ref Factory itself moved: moveBranch, commitAll, and the in-place base merge append the new value to a ledger
- *    (ref-moves.jsonl under .git/factory), and a ref whose value is the last ledger entry is Factory's.
+ *    (ref-moves.jsonl under .git/factory), and a ref whose value is the last ledger entry is Factory's. A run that
+ *    ends adds its own branch there, so a longer run does not blame it on someone else.
  *
- * `restoreRefs` puts the rest back with `git update-ref`. New refs are not flagged: a new branch moves nothing. Remote
+ * `restoreRefs` puts `factory/` branches back with `git update-ref`, because the merge queue trusts them. Any other ref
+ * may have been moved by a person working in the repository, so it is reported and left alone. New refs are not flagged: a new branch moves nothing. Remote
  * tracking refs and `refs/factory/` are Factory's own fetches and are not watched. A deleted worktree directory is
  * reported, not restored.
  */
@@ -190,6 +192,27 @@ export function findMovedRefs(directory: string, before: RefSnapshot, { own, exc
     before.worktrees = [...nowNames]
   }
   return { moved, worktrees }
+}
+
+/** A branch Factory owns (`factory/<epic>` or `factory/<issue>`). Only these may be put back after a run. */
+export const isFactoryBranch = (ref: string): boolean => ref.startsWith('refs/heads/factory/')
+
+/**
+ * Puts Factory's own moved branches back, leaves every other ref alone, and says for each what happened and which
+ * commit it had, so no work is lost.
+ */
+export function settleMovedRefs(directory: string, problems: RefProblems): string[] {
+  const failed = new Set(restoreRefs(directory, problems.moved.filter(({ ref }) => isFactoryBranch(ref))))
+  const short = (sha: string | undefined) => sha?.slice(0, 12)
+  const lines = describeProblems(problems)
+  // describeProblems lists the moved refs first, in order.
+  return lines.map((line, index) => {
+    const item = problems.moved[index]
+    if (!item) return line
+    if (!isFactoryBranch(item.ref)) return `${line} left as it is; it was at ${short(item.before)}`
+    if (failed.has(item.ref)) return `${line} NOT RESTORED; it was at ${short(item.before)}`
+    return `${line} put back${item.after ? `; it had ${short(item.after)}` : ''}`
+  })
 }
 
 /** Puts the moved refs back at their snapshot values. Returns the refs it could not restore. */

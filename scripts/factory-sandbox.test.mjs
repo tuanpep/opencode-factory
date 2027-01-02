@@ -316,7 +316,7 @@ test('runPhase: for the opencode runner the store is seeded, bound over the data
 
 // --- ref snapshot (of-gci.9) ----------------------------------------------------------------------------------------
 
-test('runPhase: a run that moves another branch is tampered, the ref is restored, and its own branch may move', { skip: linuxOnly }, async () => {
+test('runPhase: a run that moves another branch is tampered, only factory/ branches are restored, and its own branch may move', { skip: linuxOnly }, async () => {
   const p = project('none')
   try {
     const git = (...args) => execFileSync('git', args, { cwd: p.directory, encoding: 'utf8' }).trim()
@@ -341,10 +341,11 @@ test('runPhase: a run that moves another branch is tampered, the ref is restored
     assert.equal(run.result, 'tampered')
     assert.match(run.error, new RegExp(`refs/heads/${main} \\(moved\\)`))
     assert.match(run.error, /refs\/heads\/factory\/epic-1 \(moved\)/)
-    assert.equal(git('rev-parse', main), second, 'main is back where it was')
+    assert.equal(git('rev-parse', main), base, 'main is left alone: a person may have moved it')
+    assert.ok(run.error.includes(`it was at ${second.slice(0, 12)}`), 'the report names the commit main had')
     assert.equal(git('rev-parse', 'factory/epic-1'), base, 'the epic branch is back where it was')
     assert.notEqual(git('rev-parse', 'work'), second, 'the own branch kept its commit')
-    // Moving only the own branch is fine, and a deleted branch is put back.
+    // Moving only the own branch is fine, and a deleted factory/ branch is put back.
     const ok = await runPhase(p.directory, 'app-1', { overrides: { spawn: async () => { git('commit', '-q', '--allow-empty', '-m', 'more'); return { exit: 0, timedOut: false } } } })
     assert.notEqual(ok.result, 'tampered')
     const gone = await runPhase(p.directory, 'app-1', { overrides: { spawn: async () => { git('branch', '-D', 'factory/epic-1'); return { exit: 0, timedOut: false } } } })

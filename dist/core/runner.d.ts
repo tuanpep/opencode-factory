@@ -33,6 +33,11 @@ export interface PromptInput {
 export declare function buildPrompt({ issue, phase, directory, events, plan, cli, host, probe }: PromptInput): string;
 /** The issue's plan file in a checkout, when it is a regular file there. */
 export declare function readPlanFile(workdir: string, issue: string): string | undefined;
+/**
+ * One run per issue at a time, across processes. A lock whose process has gone is taken over under a recovery guard:
+ * without it, two processes that both saw the dead lock could each remove one, the second removing the first's new lock.
+ * Undefined means another process holds the lock or is taking it over.
+ */
 export declare function lockIssue(directory: string, issue: string): (() => void) | undefined;
 /** A run in progress, as the monitor sees it before runs.jsonl records the result. */
 export interface ActiveRun {
@@ -44,13 +49,18 @@ export interface ActiveRun {
     primaryStartedAt?: string | null;
     log: string;
     workdir: string;
+    /** The branch the run started on, which it may move. */
+    branch?: string;
     pid: number;
     /** The OpenCode session, once the session runner has seen it. */
     session?: string;
     /** The runner's process group, so a run whose owner died can be stopped instead of left running unrecorded. */
     childPid?: number;
 }
-export declare function readActiveRuns(directory: string): ActiveRun[];
+/** Runs in progress. `orphans` adds the ones whose Factory process died and that nobody has recorded yet. */
+export declare function readActiveRuns(directory: string, { orphans }?: {
+    orphans?: boolean;
+}): ActiveRun[];
 export declare function readRuns(directory: string): RunRecord[];
 export interface History {
     events?: FactoryEvent[];

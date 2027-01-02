@@ -92,7 +92,7 @@ function fixture(t, { shadowReview, runner = 'opencode', sandboxAvailable = true
 for (const during of ['factory-run-shadow', 'factory-run-review']) {
   test(`branch protection preserves advisory changes and restores primary changes: ${during}`, async (t) => {
     const f = fixture(t, { shadowReview: true })
-    f.git('branch', 'independent', f.base)
+    f.git('branch', 'factory/independent', f.base)
     const stages = []
     let advanced
     const run = await f.result({
@@ -100,17 +100,17 @@ for (const during of ['factory-run-shadow', 'factory-run-review']) {
         stages.push(invocation.agent)
         if (invocation.agent === during) {
           advanced = f.git('commit-tree', 'HEAD^{tree}', '-p', f.base, '-m', 'independent progress')
-          f.git('update-ref', 'refs/heads/independent', advanced, f.base)
+          f.git('update-ref', 'refs/heads/factory/independent', advanced, f.base)
         }
         return { exit: 0, timedOut: false }
       },
     })
     const primary = during === 'factory-run-review'
-    assert.equal(f.git('rev-parse', 'independent'), primary ? f.base : advanced)
+    assert.equal(f.git('rev-parse', 'factory/independent'), primary ? f.base : advanced)
     assert.deepEqual(stages, primary ? ['factory-run-shadow', 'factory-run-review'] : ['factory-run-shadow'])
     assert.equal(run.result, 'tampered')
     if (!primary) {
-      assert.match(run.error, /refs\/heads\/independent/)
+      assert.match(run.error, /refs\/heads\/factory\/independent/)
       assert.match(run.error, /primary review did not start/)
       assert.equal(run.session, undefined)
       assert.equal(run.advisoryHold, true)
@@ -121,8 +121,8 @@ for (const during of ['factory-run-shadow', 'factory-run-review']) {
 
 test('branch protection rolls back to the authorized advisory advance', async (t) => {
   const f = fixture(t, { shadowReview: true })
-  const ref = 'refs/heads/independent'
-  f.git('branch', 'independent', f.base)
+  const ref = 'refs/heads/factory/independent'
+  f.git('branch', 'factory/independent', f.base)
   const advance = f.git('commit-tree', 'HEAD^{tree}', '-p', f.base, '-m', 'Factory advance')
   const run = await f.result({ async spawn(_runner, invocation) {
     if (invocation.agent === 'factory-run-shadow') {

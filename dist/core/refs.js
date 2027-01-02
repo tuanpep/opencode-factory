@@ -141,6 +141,28 @@ export function findMovedRefs(directory, before, { own, excuse = [], advanceBase
     }
     return { moved, worktrees };
 }
+/** A branch Factory owns (`factory/<epic>` or `factory/<issue>`). Only these may be put back after a run. */
+export const isFactoryBranch = (ref) => ref.startsWith('refs/heads/factory/');
+/**
+ * Puts Factory's own moved branches back, leaves every other ref alone, and says for each what happened and which
+ * commit it had, so no work is lost.
+ */
+export function settleMovedRefs(directory, problems) {
+    const failed = new Set(restoreRefs(directory, problems.moved.filter(({ ref }) => isFactoryBranch(ref))));
+    const short = (sha) => sha?.slice(0, 12);
+    const lines = describeProblems(problems);
+    // describeProblems lists the moved refs first, in order.
+    return lines.map((line, index) => {
+        const item = problems.moved[index];
+        if (!item)
+            return line;
+        if (!isFactoryBranch(item.ref))
+            return `${line} left as it is; it was at ${short(item.before)}`;
+        if (failed.has(item.ref))
+            return `${line} NOT RESTORED; it was at ${short(item.before)}`;
+        return `${line} put back${item.after ? `; it had ${short(item.after)}` : ''}`;
+    });
+}
 /** Puts the moved refs back at their snapshot values. Returns the refs it could not restore. */
 export function restoreRefs(directory, moved) {
     const failed = [];

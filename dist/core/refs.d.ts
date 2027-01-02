@@ -43,6 +43,13 @@ export interface FindOptions {
 }
 /** The refs that moved or vanished during the run, apart from the ones that may. */
 export declare function findMovedRefs(directory: string, before: RefSnapshot, { own, excuse, advanceBaseline }?: FindOptions): RefProblems;
+/** A branch Factory owns (`factory/<epic>` or `factory/<issue>`). Only these may be put back after a run. */
+export declare const isFactoryBranch: (ref: string) => boolean;
+/**
+ * Puts Factory's own moved branches back, leaves every other ref alone, and says for each what happened and which
+ * commit it had, so no work is lost.
+ */
+export declare function settleMovedRefs(directory: string, problems: RefProblems): string[];
 /** Puts the moved refs back at their snapshot values. Returns the refs it could not restore. */
 export declare function restoreRefs(directory: string, moved: readonly MovedRef[]): string[];
 /** Report lines such as `refs/heads/main (moved)`, for the tamper event. */

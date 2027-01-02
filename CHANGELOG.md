@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: a commit you made on `main` (or any branch outside `factory/`) while an agent was running was rolled back. Factory now leaves it, names the commit the branch had before, and still holds the issue, because it cannot tell who moved the branch.
+- Fixed: an agent that committed on its own branch and finished first made a longer-running agent look tampered with, and lost its commit.
+- Fixed: two Factory processes could start the same issue when they took over a dead lock together, or when one read the lock before its owner had written to it.
+
 ## 0.21.0
 
 - Experiment, off by default: with `"resumeBuilder": true`, rework on an epic child continues the builder's last OpenCode session. The run record says `resumed`. Changing the setting changes the approved plan.
