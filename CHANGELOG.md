@@ -5,6 +5,10 @@
 - Fixed: a commit you made on `main` (or any branch outside `factory/`) while an agent was running was rolled back. Factory now leaves it, names the commit the branch had before, and still holds the issue, because it cannot tell who moved the branch.
 - Fixed: an agent that committed on its own branch and finished first made a longer-running agent look tampered with, and lost its commit.
 - Fixed: two Factory processes could start the same issue when they took over a dead lock together, or when one read the lock before its owner had written to it.
+- New `blast-radius` skill and `/blast-radius` command: find what a change could break outside its diff, and prove the fact that makes it safe by running real code.
+- `/thermos` and deep reviews report a correctness or security finding as confirmed only after Factory reproduces it. Findings that could not be run are listed as unproven, and security and data-loss risks are never dropped.
+- The `real-world-testing` skill and the `review` agent ask for tests that fail when the behavior breaks and still pass when only the internals change.
+- The skill and review changes above apply to interactive sessions. The prompts and permissions of unattended phase runs (`factory run`, `factory auto`, `factory over9`, and the daemon) are unchanged.
 
 ## 0.21.0
 

@@ -72,6 +72,8 @@ Treat missing fixtures as evidence blockers, not a reason to escalate to another
 
 Review when the user asked, the change is large (more than about five files or 200 changed lines of non-test code), it touches security, shared-state concurrency, or persisted data, or it breaks an API, CLI, or data format that other code depends on. An issue in the board's `review` phase is always reviewed. Otherwise a passing check is enough, including for visual, copy, and layout changes, small features, and small fixes.
 
+When the user asks what a change could break, or a small diff rests on a fact you have not checked, follow the `blast-radius` skill. It adds evidence; it is not a review.
+
 Finish every check first, then dispatch one `@review`. Never pass the implementer's reasoning to a reviewer.
 
 ## Finish

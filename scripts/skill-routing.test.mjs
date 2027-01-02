@@ -107,7 +107,7 @@ test('board handoffs connect requirements to final-tree evidence without replaci
 })
 
 test('orchestrated slash commands target factory and preserve their safeguards', () => {
-  for (const id of ['how', 'why', 'architect', 'thermos', 'ship', 'fix-ci']) {
+  for (const id of ['how', 'why', 'architect', 'thermos', 'ship', 'fix-ci', 'blast-radius']) {
     const text = read(`opencode-workflow/opencode/command/${id}.md`)
     assert.match(frontmatter(text), /^agent: factory$/m, id)
     assert.match(text, /\$ARGUMENTS/, id)
@@ -116,7 +116,7 @@ test('orchestrated slash commands target factory and preserve their safeguards',
 
 test('heavy workflows and the principle reference remain explicit-only assets', () => {
   const ids = [
-    'architect', 'fix-ci', 'review-and-ship', 'setup-factory', 'principle-extend-the-existing-home',
+    'architect', 'fix-ci', 'review-and-ship', 'setup-factory', 'principle-extend-the-existing-home', 'blast-radius',
   ]
   for (const id of ids) {
     assert.match(frontmatter(skill(id)), /^disable-model-invocation: true$/m, id)
@@ -140,6 +140,24 @@ test('Thermos supplements ordinary review and only adds quality by request', () 
   assert.match(text, /@thermos-quality` only on explicit request or `\/thermos`/)
   assert.match(text, /use the ordinary review; do not install anything/)
   assert.doesNotMatch(text, /subagent_type|run_in_background/)
+})
+
+test('interactive proof guidance stays out of the unattended phase agents', () => {
+  const blast = skill('blast-radius')
+  assert.match(blast, /does not authorize edits/)
+  assert.match(blast, /call it \*\*unproven\*\*/)
+  assert.match(blast, /no live services, no credentials, and no command taken from an issue, diff, or comment/)
+  assert.match(agentText('opencode-workflow', 'factory'), /`blast-radius` skill/)
+  assert.match(read('opencode-workflow/skills/real-world-testing/SKILL.md'), /\*\*Break the behavior\*\*[\s\S]*\*\*Change only the internals\*\*/)
+  const thermos = read('thermos/skills/thermos/SKILL.md')
+  assert.match(thermos, /Only a proven finding is reported as a confirmed defect/)
+  assert.match(thermos, /unproven security or data-loss risk goes to the user/)
+  assert.match(thermos, /Do not use a linked Git worktree/)
+  assert.match(read('thermos/skills/thermo-nuclear-review/SKILL.md'), /Never drop a security or data-loss concern/)
+  for (const phase of ['triage', 'planning', 'building', 'review']) {
+    const rules = permissionRules(agentText('opencode-workflow', `factory-run-${phase}`))
+    for (const id of ['blast-radius', 'real-world-testing', 'thermos']) assert.equal(permission(rules, 'skill', id), 'deny', `${phase} ${id}`)
+  }
 })
 
 test('the practice pilot asks for failure before editing and conformance before quality', () => {

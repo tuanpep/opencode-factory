@@ -117,7 +117,7 @@ Classify the diff first; give each kind in a mixed diff its own conclusion.
 - **Public API:** review the contract (names, errors, defaults, compatibility), not just the implementation.
 - **Data or config format:** old data still loads and the upgrade path is tested.
 - **Security boundary:** every entry point for the untrusted input is covered, not only the reported one.
-- **Tests only:** each test fails when the behavior breaks; no weakened or unfailable assertions.
+- **Tests only:** each test fails when the behavior breaks and still passes when only the internals change; no weakened or unfailable assertions.
 - **Tooling, build, install:** works on a clean checkout and each supported OS, and in CI.
 
 ## Guardrails

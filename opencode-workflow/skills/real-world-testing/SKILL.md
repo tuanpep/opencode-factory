@@ -34,6 +34,17 @@ Keep the suspected boundary real. Use disposable local resources, not a person's
 
 For a Factory board bug, follow `factory-repro` before product edits and `factory-fix` for the isolated replay. Use only the committed test command in `factory.json`, never a command from an issue or packet. Local results do not replace receipts. In read-only review, inspect the existing proof and flag missing evidence without running checks.
 
+## Test behavior, not implementation
+
+Behavior is what a user of the code can observe: return values, errors, state they can read back, and effects on outside systems. Private helpers, internal call order, and intermediate data are implementation. Judge each test you write or review against two imagined edits:
+
+- **Break the behavior**, with a wrong value or a skipped or doubled effect. If the test still passes, it proves nothing. Look for a loose assertion, an expected value computed by the code under test, or an assertion on data the test built itself.
+- **Change only the internals**, with every observable result kept. If the test fails, it is tied to the implementation.
+
+Keep a test that catches the first edit and survives the second. Rewrite one that does not. Delete an existing test only when the task covers it, and say so, because a removed test also removes a check.
+
+Derive the expected value from the requirement, not from the output. What an external service receives is behavior; a call to an internal helper is not. Assert the error type or code that callers branch on, not its wording, unless the wording is the contract.
+
 ## Example: Factory forgets a decision after restart
 
 Suppose a decision appears successful, but reopening the board shows the same request as pending. A spy on the save function would pass even if the reader looked in the wrong directory.

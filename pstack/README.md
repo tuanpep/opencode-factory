@@ -22,6 +22,7 @@ Restart OpenCode, then run `/setup-factory` to map roles to models you can use. 
 | [`typescript-best-practices`](./skills/typescript-best-practices/SKILL.md) | you read or edit TypeScript. |
 | [`cli-for-agents`](./skills/cli-for-agents/SKILL.md) | you build a CLI that agents run without prompts. |
 | [`verify-this`](./skills/verify-this/SKILL.md) | you need a claim proved with baseline and treatment evidence. |
+| [`blast-radius`](./skills/blast-radius/SKILL.md) | you want to know what a change could break elsewhere, with proof. |
 | [`deslop`](./skills/deslop/SKILL.md) | you clean needless code from a diff. |
 | [`unslop`](./skills/unslop/SKILL.md) | you clean up prose. |
 | [`review-and-ship`](./skills/review-and-ship/SKILL.md) | you asked to review and ship the current branch. |
