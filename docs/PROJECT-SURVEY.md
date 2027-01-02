@@ -94,6 +94,7 @@ The install source is `github:tuanpep/opencode-factory`. The old name `tuanpep/o
 | `turbo.json` | Turborepo tasks for the console: `dev`, `build`, `check`, `test` |
 | `src/index.ts` (92 lines) | Plugin entry. `Plugin.define({ id, setup })`: installs assets, registers the adapters, adds the context hook. The hook sends every `WORKFLOW.md` section to `factory` and `code`. `review` gets every section except **Daily loop** and **Place the change**. Other agents get none. It also clears old tool-result payloads above the context budget in `opencode/context.ts`: for every agent in a phase run (`FACTORY_RUN`), otherwise for `factory`, `code`, `deep`, and `worker`. Setup returns the run activity watcher's stop function as the plugin cleanup |
 | `src/install.ts` (479) | Asset installer: config-directory resolution (XDG, Windows, `OPENCODE_CONFIG_DIR`), ownership records, refreshing only unchanged files, removing unchanged files that no bundle ships any more (`reconcile`), JSONC merge |
+| `src/cli/bin.ts` | The installed `factory` entry: turns on Node's compile cache, then loads `factory.ts` |
 | `src/cli/factory.ts` (598) | The `factory` command (argument parsing, actor guard for `FACTORY_RUN`, interactive approvals) |
 | `src/core/` | Board, Beads, config, intake, stations, runner, daemon, auto, harness library, API server (see below) |
 | `src/opencode/` | Thin adapters from core to OpenCode tools, commands, and hooks |

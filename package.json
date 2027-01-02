@@ -7,7 +7,7 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "bin": {
-    "factory": "dist/cli/factory.js"
+    "factory": "dist/cli/bin.js"
   },
   "exports": {
     ".": {

@@ -655,7 +655,7 @@ function isMain(): boolean {
   }
 }
 
-if (isMain()) {
+export function runCli(): void {
   main().then(
     (output) => {
       if (output) console.log(output)
@@ -666,3 +666,5 @@ if (isMain()) {
     },
   )
 }
+
+if (isMain()) runCli()

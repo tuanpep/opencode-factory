@@ -4,6 +4,7 @@
 
 - The benchmark grader reads reviewer tool output recorded as a list of text parts, so a completed review is no longer reported missing.
 
+- The `factory` command starts about 20 ms sooner on Node releases with a compile cache. Rerun `npm link` if you linked it from a clone.
 - `factory`, `worker`, and `deep` prompts ask for fewer model round trips: batched reads, one job per child, and servers in the background.
 - Interactive `factory`, `code`, `deep`, and `worker` sessions also clear old tool results above about 100,000 tokens, in batches. Loaded skills and your answers to questions are kept.
 - A plugin load now removes installed files that no bundle ships any more. It removes only files the installer recorded and you have not changed. Narrowing the `plugins` option removes nothing.

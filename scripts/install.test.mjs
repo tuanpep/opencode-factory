@@ -496,7 +496,7 @@ test('the published package ships the built plugin, its CLI, and every source mo
   const pkg = JSON.parse(readFileSync(join(packageRoot(), 'package.json'), 'utf8'))
   const published = (path) => pkg.files.some((entry) => path === entry || path.startsWith(`${entry}/`))
   assert.equal(pkg.exports['.'].import, './dist/index.js')
-  assert.equal(pkg.bin.factory, 'dist/cli/factory.js')
+  assert.equal(pkg.bin.factory, 'dist/cli/bin.js')
   assert.ok(published('dist/index.js'))
   const seen = new Set()
   const visit = (path) => {
@@ -511,6 +511,7 @@ test('the published package ships the built plugin, its CLI, and every source mo
   }
   visit('src/index.ts')
   visit('src/cli/factory.ts')
+  visit('src/cli/bin.ts')
   assert.ok(seen.has('src/opencode/stations.ts'))
   for (const path of seen) assert.ok(published(path.replace(/^src\//, 'dist/').replace(/\.ts$/, '.js')), `${path} is not published`)
 })

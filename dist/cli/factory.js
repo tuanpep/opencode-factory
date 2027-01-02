@@ -703,7 +703,7 @@ function isMain() {
         return false;
     }
 }
-if (isMain()) {
+export function runCli() {
     main().then((output) => {
         if (output)
             console.log(output);
@@ -712,3 +712,5 @@ if (isMain()) {
         process.exitCode = 1;
     });
 }
+if (isMain())
+    runCli();
